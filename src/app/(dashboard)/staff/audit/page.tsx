@@ -41,12 +41,16 @@ export default function StaffBlindAuditPage() {
     setIsAuditOpen(isBlindAuditActive());
     const handleSync = () => setIsAuditOpen(isBlindAuditActive());
     window.addEventListener("hkn_blind_audit_changed", handleSync);
-    return () => window.removeEventListener("hkn_blind_audit_changed", handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener("hkn_blind_audit_changed", handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
   }, []);
 
   const [selectedShelf, setSelectedShelf] = useState("D1-A-04-02");
   const [barcodeInput, setBarcodeInput] = useState("");
-  const [countedQty, setCountedQty] = useState<number>(1);
+  const [countedQty, setCountedQty] = useState<number | "">("");
   const [scannedPart, setScannedPart] = useState<PartWithInventory | null>(null);
   const [partsCatalog, setPartsCatalog] = useState<PartWithInventory[]>(MOCK_PARTS);
   const [auditList, setAuditList] = useState<AuditItem[]>([
@@ -77,7 +81,7 @@ export default function StaffBlindAuditPage() {
     const match = partsCatalog.find(
       (p) =>
         p.oem_number.toLowerCase() === clean ||
-        p.hkn_sku.toLowerCase() === clean ||
+        ((p.sku || "") || p.hkn_sku || "").toLowerCase() === clean ||
         p.barcodes.some((b) => b.toLowerCase() === clean)
     );
 
@@ -93,11 +97,11 @@ export default function StaffBlindAuditPage() {
 
   const handleAddAuditItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!scannedPart || countedQty < 0) return;
+    if (!scannedPart || countedQty === "" || countedQty < 0) return;
 
     const newItem: AuditItem = {
       partId: scannedPart.id,
-      sku: scannedPart.hkn_sku,
+      sku: (scannedPart.sku || scannedPart.hkn_sku || ""),
       name: scannedPart.name,
       oem: scannedPart.oem_number,
       countedQty: Number(countedQty),
@@ -261,10 +265,10 @@ export default function StaffBlindAuditPage() {
                 <Input
                   type="number"
                   min="0"
-                  value={countedQty === 0 ? "" : countedQty}
+                  value={countedQty}
                   placeholder="0"
                   onFocus={(e) => e.target.select()}
-                  onChange={(e) => setCountedQty(e.target.value === "" ? 0 : Number(e.target.value))}
+                  onChange={(e) => setCountedQty(e.target.value === "" ? "" : Number(e.target.value))}
                   className="h-11 liquid-glass-input font-mono font-black text-lg text-slate-900 rounded-xl"
                   required
                 />

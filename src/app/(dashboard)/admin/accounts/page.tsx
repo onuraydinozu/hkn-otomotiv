@@ -111,10 +111,10 @@ export default function AdminAccountsPage() {
     type: "YETKILI_SERVIS" as AccountItem["type"],
     taxNo: "",
     phone: "",
-    initialBalance: 0,
+    initialBalance: "" as number | "",
   });
 
-  const [paymentAmount, setPaymentAmount] = useState<number>(5000);
+  const [paymentAmount, setPaymentAmount] = useState<number | "">(5000);
   const [paymentType, setPaymentType] = useState<"TAHSILAT" | "ODEME">("TAHSILAT");
   const [paymentDesc, setPaymentDesc] = useState("");
 
@@ -164,7 +164,7 @@ export default function AdminAccountsPage() {
   // 2. Tahsilat / Ödeme İşleme
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!paymentModalAccount || paymentAmount <= 0) return;
+    if (!paymentModalAccount || paymentAmount === "" || paymentAmount <= 0) return;
 
     // Supabase üzerinde bakiyeyi güncelle
     processAccountPayment(paymentModalAccount.id, paymentAmount, paymentType);
@@ -481,7 +481,7 @@ export default function AdminAccountsPage() {
                   type="number"
                   min="1"
                   value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(Number(e.target.value))}
+                  onChange={(e) => setPaymentAmount(e.target.value === "" ? "" : Number(e.target.value))}
                   className="h-11 liquid-glass-input text-lg font-black font-mono text-slate-900 rounded-xl"
                   required
                 />
@@ -589,7 +589,7 @@ export default function AdminAccountsPage() {
                   <Input
                     type="number"
                     value={newAcc.initialBalance}
-                    onChange={(e) => setNewAcc({ ...newAcc, initialBalance: Number(e.target.value) })}
+                    onChange={(e) => setNewAcc({ ...newAcc, initialBalance: e.target.value === "" ? "" : Number(e.target.value) })}
                     className="h-10 liquid-glass-input text-xs font-mono"
                   />
                 </div>

@@ -10,6 +10,15 @@ export interface PartWithInventory extends Part {
   available_stock: number;
   quarantine_stock: number;
   barcodes: string[];
+  hkn_sku?: string;
+  category?: string;
+  condition?: string;
+  description?: string;
+  unit?: string;
+  superseded_by_id?: string | null;
+  cost_price?: number;
+  sale_price?: number;
+  critical_stock_threshold?: number;
   locations: {
     location_id: string;
     location_code: string;

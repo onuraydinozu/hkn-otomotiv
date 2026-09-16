@@ -129,9 +129,9 @@ export default function AdminInventoryPage() {
     hkn_sku: "",
     category: "Fren Sistemi",
     shelf: "",
-    quantity: 10,
-    critical_threshold: 3,
-    sale_price: 750,
+    quantity: "" as number | "",
+    critical_threshold: 3 as number | "",
+    sale_price: "" as number | "",
   });
 
   const showToast = (msg: string) => {
@@ -164,7 +164,7 @@ export default function AdminInventoryPage() {
         ],
         // Veri satırları
         ...filteredData.map((item) => [
-          item.hkn_sku,
+          item.sku,
           item.name,
           item.brand,
           item.oem_number,
@@ -174,8 +174,8 @@ export default function AdminInventoryPage() {
           item.quarantine_stock,
           item.total_stock,
           item.critical_stock_threshold,
-          item.sale_price,
-          item.cost_price,
+          item.sale_price_try,
+          item.purchase_price_eur,
           (item.barcodes || []).join(", "),
           item.created_at ? new Date(item.created_at).toLocaleDateString("tr-TR") : "-",
         ]),
@@ -231,24 +231,30 @@ export default function AdminInventoryPage() {
     const sku = newPart.hkn_sku.trim() || `HKN-${Math.floor(1000 + Math.random() * 9000)}`;
     const created: PartWithInventory = {
       id: `p-${Date.now()}`,
+      sku: sku,
+      barcode: null,
       hkn_sku: sku,
       name: newPart.name,
-      description: "Yeni eklenen stok kartı.",
+      description: (newPart as any).description || "Yeni eklenen stok kartı.",
       brand: newPart.brand || "Orijinal / Muadil",
       oem_number: newPart.oem_number.toUpperCase().trim(),
       superseded_by_id: null,
       category: newPart.category,
       condition: "NEW_AFTERMARKET",
       unit: "ADET",
-      cost_price: Math.round(newPart.sale_price * 0.65),
+      purchase_price_eur: Number((newPart as any).cost_price) || Math.round(Number(newPart.sale_price) * 0.65),
+      sale_price_try: Number(newPart.sale_price),
+      cost_price: Number((newPart as any).cost_price) || Math.round(Number(newPart.sale_price) * 0.65),
       sale_price: Number(newPart.sale_price),
-      critical_stock_threshold: Number(newPart.critical_threshold),
+      stock_quantity: Number((newPart as any).initial_stock) || Number(newPart.quantity),
+      critical_stock_threshold: Number((newPart as any).critical_stock_threshold) || Number(newPart.critical_threshold),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       total_stock: Number(newPart.quantity),
-      available_stock: Number(newPart.quantity),
+      available_stock: Number((newPart as any).initial_stock) || 0,
       quarantine_stock: 0,
-      barcodes: [newPart.oem_number.toUpperCase().trim()],
+      barcodes: [],
+      location_id: null,
       locations: [
         {
           location_id: `loc-${Date.now()}`,
@@ -290,7 +296,7 @@ export default function AdminInventoryPage() {
       type: delta > 0 ? "GIRIS" : "SATIS",
       payment_method: "NAKIT_KART",
       quantity: Math.abs(delta),
-      unit_price: part.sale_price,
+      unit_price: part.sale_price_try,
       total_price: 0,
       shelf_code: part.locations[0]?.location_code ?? "GENEL",
       notes: "Hızlı Stok Düzeltme (Admin)",
@@ -313,7 +319,7 @@ export default function AdminInventoryPage() {
   const filteredData = useMemo(() => {
     return data.filter((item) => {
       const matchCategory = categoryFilter === "ALL" || item.category === categoryFilter;
-      const matchCritical = onlyCritical ? item.available_stock <= item.critical_stock_threshold : true;
+      const matchCritical = onlyCritical ? item.available_stock <= (item.critical_stock_threshold || 3) : true;
       return matchCategory && matchCritical;
     });
   }, [data, categoryFilter, onlyCritical]);
@@ -390,7 +396,7 @@ export default function AdminInventoryPage() {
         ),
         cell: ({ row }) => {
           const stock = row.original.available_stock;
-          const critical = row.original.critical_stock_threshold;
+          const critical = row.original.critical_stock_threshold || 3;
           const isCritical = stock <= critical;
           const isOut = stock === 0;
           return (
@@ -484,7 +490,7 @@ export default function AdminInventoryPage() {
             </h1>
             <p className="text-xs text-slate-500 mt-1">
               Toplam <strong className="text-slate-900">{filteredData.length}</strong> parça •{" "}
-              <strong className="text-amber-700">{data.filter((d) => d.available_stock <= d.critical_stock_threshold).length}</strong> kritik seviyede
+              <strong className="text-amber-700">{data.filter((d) => d.available_stock <= (d.critical_stock_threshold || 3)).length}</strong> kritik seviyede
             </p>
           </div>
 
@@ -550,7 +556,7 @@ export default function AdminInventoryPage() {
               }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Kritik Seviyeler ({data.filter((d) => d.available_stock <= d.critical_stock_threshold).length})</span>
+              <span>Kritik Seviyeler ({data.filter((d) => d.available_stock <= (d.critical_stock_threshold || 3)).length})</span>
             </button>
           </div>
 
@@ -811,16 +817,16 @@ export default function AdminInventoryPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Başlangıç Stoğu</label>
-                  <Input type="number" min="0" value={newPart.quantity === 0 ? "" : newPart.quantity} onFocus={(e) => e.target.select()} onChange={(e) => setNewPart({ ...newPart, quantity: e.target.value === "" ? 0 : Number(e.target.value) })} className="h-10 liquid-glass-input text-xs font-mono" />
+                  <Input type="number" min="0" value={newPart.quantity} onFocus={(e) => e.target.select()} onChange={(e) => setNewPart({ ...newPart, quantity: e.target.value === "" ? "" : Number(e.target.value) })} className="h-10 liquid-glass-input text-xs font-mono" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Kritik Eşik</label>
-                  <Input type="number" min="1" value={newPart.critical_threshold} onFocus={(e) => e.target.select()} onChange={(e) => setNewPart({ ...newPart, critical_threshold: Number(e.target.value) })} className="h-10 liquid-glass-input text-xs font-mono" />
+                  <Input type="number" min="1" value={newPart.critical_threshold} onFocus={(e) => e.target.select()} onChange={(e) => setNewPart({ ...newPart, critical_threshold: e.target.value === "" ? "" : Number(e.target.value) })} className="h-10 liquid-glass-input text-xs font-mono" />
                 </div>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Satış Fiyatı (TL) *</label>
-                <Input type="number" min="0" value={newPart.sale_price === 0 ? "" : newPart.sale_price} onFocus={(e) => e.target.select()} onChange={(e) => setNewPart({ ...newPart, sale_price: e.target.value === "" ? 0 : Number(e.target.value) })} className="h-10 liquid-glass-input text-xs font-mono" required />
+                <Input type="number" min="0" value={newPart.sale_price} onFocus={(e) => e.target.select()} onChange={(e) => setNewPart({ ...newPart, sale_price: e.target.value === "" ? "" : Number(e.target.value) })} className="h-10 liquid-glass-input text-xs font-mono" required />
               </div>
               <div className="flex gap-2 pt-3 border-t border-slate-200">
                 <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)} className="w-1/2 h-11 rounded-xl bg-white border-slate-200">Vazgeç</Button>
@@ -858,7 +864,7 @@ export default function AdminInventoryPage() {
               </div>
               <div className="p-3 rounded-2xl bg-white/90 border border-slate-200 text-center">
                 <span className="text-[10px] text-slate-500 block font-bold uppercase">Satış Fiyatı</span>
-                <span className="text-base font-extrabold font-mono text-slate-900">{selectedPart.sale_price.toLocaleString("tr-TR")} ₺</span>
+                <span className="text-base font-extrabold font-mono text-slate-900">{(selectedPart.sale_price || 0).toLocaleString("tr-TR")} ₺</span>
               </div>
             </div>
 

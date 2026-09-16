@@ -19,12 +19,17 @@ import {
   Flame,
   Store,
   Users,
+  Fingerprint,
+  Clock,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
 
 // Tüm menü öğelerinin tanımı (izin anahtarıyla birlikte)
 const ALL_NAV_ITEMS = [
+  { title: "Tezgâh (Yeni Faz 3)",      href: "/pos",            icon: Store,          permKey: "counter" as keyof UserPermissions },
+  { title: "Personel QR & Selfie",     href: "/staff/attendance", icon: Fingerprint,  permKey: "counter" as keyof UserPermissions },
+  { title: "Canlı Yoklama (Yönetici)", href: "/admin/attendance", icon: Clock,        permKey: "users" as keyof UserPermissions },
   { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter",   icon: Store,          permKey: "counter" as keyof UserPermissions },
   { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa",    icon: Store,          permKey: "yedpa" as keyof UserPermissions },
   { title: "Barkodlu Stok Girişi",     href: "/staff/scanner",  icon: QrCode,         permKey: "scanner" as keyof UserPermissions },
@@ -37,7 +42,38 @@ const ALL_NAV_ITEMS = [
 ];
 
 function readPermissionsCookie(): UserPermissions | null {
-  if (typeof document === "undefined") return null;
+  if (typeof window === "undefined") return null;
+  
+  // Önce Admin mi diye cookie'den bakalım, Admin ise her şeye yetkili.
+  const roleMatch = document.cookie.match(/hkn_role=([^;]+)/);
+  const role = roleMatch ? roleMatch[1] : "staff";
+  
+  if (role === "admin") {
+    // Admin yetkilerini direkt döndür
+    return {
+      counter: true, yedpa: true, scanner: true, audit_staff: true,
+      red_list: true, inventory: true, audit_admin: true, accounts: true, users: true,
+    };
+  }
+
+  // Staff ise güncel permissions verisini active user objesinden (hkn_user) çekelim
+  // Ancak sistemde aktif kullanıcıyı net bilmek için cookie'ye bakıp, LocalStorage'daki güncel halini alalım.
+  const userMatch = document.cookie.match(/hkn_user=([^;]+)/);
+  if (userMatch) {
+    const userName = decodeURIComponent(userMatch[1]);
+    const stored = localStorage.getItem("hkn_system_users");
+    if (stored) {
+      try {
+        const users = JSON.parse(stored);
+        const currentUser = users.find((u: any) => u.fullName === userName);
+        if (currentUser && currentUser.permissions) {
+          return currentUser.permissions;
+        }
+      } catch {}
+    }
+  }
+
+  // Fallback olarak cookie'ye bakalım
   try {
     const raw = document.cookie
       .split("; ")
@@ -82,10 +118,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [userInitials, setUserInitials] = useState("HK");
 
   useEffect(() => {
-    const perms = readPermissionsCookie();
-    setPermissions(perms);
-    setUserRole(readRoleCookie());
-    setUserInitials(readUserCookie());
+    const syncUser = () => {
+      setPermissions(readPermissionsCookie());
+      setUserRole(readRoleCookie());
+      setUserInitials(readUserCookie());
+    };
+    
+    syncUser();
+    
+    window.addEventListener("hkn_users_updated", syncUser);
+    return () => window.removeEventListener("hkn_users_updated", syncUser);
   }, []);
 
   // İzin kontrolü: admin her şeyi görebilir, diğerleri sadece izinli sayfaları

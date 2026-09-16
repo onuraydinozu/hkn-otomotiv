@@ -4,166 +4,231 @@ export type Json =
   | boolean
   | null
   | { [key: string]: Json | undefined }
-  | Json[];
-
-export type UserRole = "admin" | "warehouse_staff" | "counter_sales" | "customer";
-export type MovementType = "STOCK_IN" | "STOCK_OUT" | "RETURN_INSPECT" | "TRANSFER" | "WASTE_SCRAP" | "ADJUSTMENT";
-export type PartCondition = "NEW_OEM" | "NEW_AFTERMARKET" | "REFURBISHED" | "USED";
-export type StockStatus = "AVAILABLE" | "RESERVED" | "QUARANTINE" | "DAMAGED";
+  | Json[]
 
 export interface Database {
   public: {
     Tables: {
-      warehouse_locations: {
+      attendance: {
         Row: {
-          id: string;
-          warehouse_code: string;
-          aisle: string;
-          shelf: string;
-          bin: string;
-          barcode: string;
-          is_active: boolean;
-          created_at: string;
-        };
+          id: string
+          user_id: string
+          check_in: string
+          check_out: string | null
+          notes: string | null
+          created_at: string
+        }
         Insert: {
-          id?: string;
-          warehouse_code: string;
-          aisle: string;
-          shelf: string;
-          bin: string;
-          barcode: string;
-          is_active?: boolean;
-          created_at?: string;
-        };
-        Update: Partial<Database["public"]["Tables"]["warehouse_locations"]["Insert"]>;
-      };
+          id?: string
+          user_id: string
+          check_in?: string
+          check_out?: string | null
+          notes?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          check_in?: string
+          check_out?: string | null
+          notes?: string | null
+          created_at?: string
+        }
+      }
+      customers: {
+        Row: {
+          id: string
+          code: string
+          name: string
+          type: "CUSTOMER" | "SUPPLIER"
+          phone: string | null
+          tax_number: string | null
+          balance: number
+          credit_limit: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          code: string
+          name: string
+          type: "CUSTOMER" | "SUPPLIER"
+          phone?: string | null
+          tax_number?: string | null
+          balance?: number
+          credit_limit?: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          code?: string
+          name?: string
+          type?: "CUSTOMER" | "SUPPLIER"
+          phone?: string | null
+          tax_number?: string | null
+          balance?: number
+          credit_limit?: number
+          created_at?: string
+        }
+      }
+      locations: {
+        Row: {
+          id: string
+          code: string
+          description: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          code: string
+          description?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          code?: string
+          description?: string | null
+          created_at?: string
+        }
+      }
+      part_equivalents: {
+        Row: {
+          part_id_1: string
+          part_id_2: string
+        }
+        Insert: {
+          part_id_1: string
+          part_id_2: string
+        }
+        Update: {
+          part_id_1?: string
+          part_id_2?: string
+        }
+      }
       parts: {
         Row: {
-          id: string;
-          hkn_sku: string;
-          name: string;
-          description: string | null;
-          brand: string;
-          oem_number: string;
-          superseded_by_id: string | null;
-          category: string;
-          condition: PartCondition;
-          unit: string;
-          cost_price: number;
-          sale_price: number;
-          critical_stock_threshold: number;
-          created_at: string;
-          updated_at: string;
-        };
+          id: string
+          sku: string
+          oem_number: string
+          name: string
+          brand: string
+          barcode: string | null
+          purchase_price_eur: number
+          sale_price_try: number
+          stock_quantity: number
+          location_id: string | null
+          created_at: string
+          updated_at: string
+        }
         Insert: {
-          id?: string;
-          hkn_sku: string;
-          name: string;
-          description?: string | null;
-          brand: string;
-          oem_number: string;
-          superseded_by_id?: string | null;
-          category: string;
-          condition?: PartCondition;
-          unit?: string;
-          cost_price?: number;
-          sale_price?: number;
-          critical_stock_threshold?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: Partial<Database["public"]["Tables"]["parts"]["Insert"]>;
-      };
-      part_barcodes: {
+          id?: string
+          sku: string
+          oem_number: string
+          name: string
+          brand: string
+          barcode?: string | null
+          purchase_price_eur?: number
+          sale_price_try?: number
+          stock_quantity?: number
+          location_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          sku?: string
+          oem_number?: string
+          name?: string
+          brand?: string
+          barcode?: string | null
+          purchase_price_eur?: number
+          sale_price_try?: number
+          stock_quantity?: number
+          location_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      profiles: {
         Row: {
-          id: string;
-          part_id: string;
-          barcode: string;
-          is_primary: boolean;
-          created_at: string;
-        };
+          id: string
+          email: string
+          full_name: string
+          role: "ADMIN" | "STAFF"
+          created_at: string
+          updated_at: string
+        }
         Insert: {
-          id?: string;
-          part_id: string;
-          barcode: string;
-          is_primary?: boolean;
-          created_at?: string;
-        };
-        Update: Partial<Database["public"]["Tables"]["part_barcodes"]["Insert"]>;
-      };
-      vehicle_compatibility: {
+          id: string
+          email: string
+          full_name: string
+          role: "ADMIN" | "STAFF"
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          email?: string
+          full_name?: string
+          role?: "ADMIN" | "STAFF"
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      transactions: {
         Row: {
-          id: string;
-          part_id: string;
-          make: string;
-          model: string;
-          year_start: number;
-          year_end: number | null;
-          engine_code: string | null;
-          chassis_prefix: string | null;
-          notes: string | null;
-          created_at: string;
-        };
+          id: string
+          part_id: string
+          customer_id: string | null
+          user_id: string | null
+          type: "IN" | "OUT" | "RETURN_IN" | "ADJUSTMENT"
+          payment_method: "CASH" | "CREDIT_CARD" | "CARI" | null
+          quantity: number
+          unit_price: number
+          total_price: number
+          created_at: string
+        }
         Insert: {
-          id?: string;
-          part_id: string;
-          make: string;
-          model: string;
-          year_start: number;
-          year_end?: number | null;
-          engine_code?: string | null;
-          chassis_prefix?: string | null;
-          notes?: string | null;
-          created_at?: string;
-        };
-        Update: Partial<Database["public"]["Tables"]["vehicle_compatibility"]["Insert"]>;
-      };
-      inventory_stocks: {
+          id?: string
+          part_id: string
+          customer_id?: string | null
+          user_id?: string | null
+          type: "IN" | "OUT" | "RETURN_IN" | "ADJUSTMENT"
+          payment_method?: "CASH" | "CREDIT_CARD" | "CARI" | null
+          quantity: number
+          unit_price: number
+          total_price: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          part_id?: string
+          customer_id?: string | null
+          user_id?: string | null
+          type?: "IN" | "OUT" | "RETURN_IN" | "ADJUSTMENT"
+          payment_method?: "CASH" | "CREDIT_CARD" | "CARI" | null
+          quantity?: number
+          unit_price?: number
+          total_price?: number
+          created_at?: string
+        }
+      }
+    }
+    Views: {
+      parts_staff_view: {
         Row: {
-          id: string;
-          part_id: string;
-          location_id: string;
-          quantity: number;
-          status: StockStatus;
-          last_counted_at: string | null;
-        };
-        Insert: {
-          id?: string;
-          part_id: string;
-          location_id: string;
-          quantity?: number;
-          status?: StockStatus;
-          last_counted_at?: string | null;
-        };
-        Update: Partial<Database["public"]["Tables"]["inventory_stocks"]["Insert"]>;
-      };
-      stock_movements: {
-        Row: {
-          id: string;
-          part_id: string;
-          from_location_id: string | null;
-          to_location_id: string | null;
-          quantity: number;
-          type: MovementType;
-          document_no: string | null;
-          user_id: string;
-          notes: string | null;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          part_id: string;
-          from_location_id?: string | null;
-          to_location_id?: string | null;
-          quantity: number;
-          type: MovementType;
-          document_no?: string | null;
-          user_id: string;
-          notes?: string | null;
-          created_at?: string;
-        };
-        Update: Partial<Database["public"]["Tables"]["stock_movements"]["Insert"]>;
-      };
-    };
-  };
+          id: string
+          sku: string
+          oem_number: string
+          name: string
+          brand: string
+          barcode: string | null
+          sale_price_try: number
+          stock_quantity: number
+          location_id: string | null
+          created_at: string
+          updated_at: string
+        }
+      }
+    }
+  }
 }

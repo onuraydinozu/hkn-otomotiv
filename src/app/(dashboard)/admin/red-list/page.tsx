@@ -21,17 +21,17 @@ import {
 } from "lucide-react";
 
 interface RedListItem extends PartWithInventory {
-  orderQty: number;
+  orderQty: number | "";
 }
 
 export default function RedListPage() {
   // Stoğu 2'nin veya kritik eşiğin altında olan parçalar
   const [redList, setRedList] = useState<RedListItem[]>(() => {
     return MOCK_PARTS
-      .filter((p) => p.available_stock <= 2 || p.available_stock <= p.critical_stock_threshold)
+      .filter((p) => p.available_stock <= 2 || p.available_stock <= (p.critical_stock_threshold || 3))
       .map((p) => ({
         ...p,
-        orderQty: Math.max(5, (p.critical_stock_threshold * 2) - p.available_stock),
+        orderQty: Math.max(5, ((p.critical_stock_threshold || 3) * 2) - p.available_stock),
       }));
   });
 
@@ -41,10 +41,10 @@ export default function RedListPage() {
       const liveParts = await getPartsWithInventory();
       if (liveParts && liveParts.length > 0) {
         const filtered = liveParts
-          .filter((p) => p.available_stock <= 2 || p.available_stock <= p.critical_stock_threshold)
+          .filter((p) => p.available_stock <= 2 || p.available_stock <= (p.critical_stock_threshold || 3))
           .map((p) => ({
             ...p,
-            orderQty: Math.max(5, (p.critical_stock_threshold * 2) - p.available_stock),
+            orderQty: Math.max(5, ((p.critical_stock_threshold || 3) * 2) - p.available_stock),
           }));
         setRedList(filtered);
       }
@@ -61,13 +61,13 @@ export default function RedListPage() {
 
   // Toplam Tahmini Sipariş Tutarı
   const totalEstimatedCost = useMemo(() => {
-    return redList.reduce((sum, item) => sum + (item.cost_price * item.orderQty), 0);
+    return redList.reduce((sum, item) => sum + ((item.cost_price || 0) * (Number(item.orderQty || 0) || 0)), 0);
   }, [redList]);
 
   // Sipariş Miktarını Değiştir
-  const handleQtyChange = (partId: string, qty: number) => {
+  const handleQtyChange = (partId: string, qty: number | "") => {
     setRedList((prev) =>
-      prev.map((item) => (item.id === partId ? { ...item, orderQty: Math.max(1, qty) } : item))
+      prev.map((item) => (item.id === partId ? { ...item, orderQty: qty === "" ? "" : Math.max(1, qty) } : item))
     );
   };
 
@@ -77,7 +77,7 @@ export default function RedListPage() {
       `*HKN OTOMOTİV - ACİL YEDEK PARÇA TEDARİK SİPARİŞİ*`,
       `Tarih: ${new Date().toLocaleDateString("tr-TR")}`,
       `------------------------------------------`,
-      ...redList.map((item, idx) => `${idx + 1}. [OEM: ${item.oem_number}] - ${item.name} (${item.brand}) -> *${item.orderQty} ${item.unit}*`),
+      ...redList.map((item, idx) => `${idx + 1}. [OEM: ${item.oem_number}] - ${item.name} (${item.brand}) -> *${Number(item.orderQty || 0)} ${item.unit}*`),
       `------------------------------------------`,
       `Lütfen teyit edip sevkiyat saatini bildiriniz. Teşekkürler.`,
     ];
@@ -97,9 +97,9 @@ export default function RedListPage() {
       item.brand,
       item.category,
       item.available_stock,
-      item.orderQty,
-      item.cost_price,
-      item.cost_price * item.orderQty,
+      Number(item.orderQty || 0),
+      (item.cost_price || 0),
+      (item.cost_price || 0) * Number(Number(item.orderQty || 0) || 0),
     ]);
 
     const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
@@ -120,7 +120,7 @@ export default function RedListPage() {
     const item = redList.find((p) => p.id === partId);
     if (!item) return;
 
-    const added = item.orderQty;
+    const added = Number(item.orderQty || 0);
 
     // Supabase hareket tablosuna giriş işle (otomatik trigger stok artırır)
     createCounterTransaction({
@@ -128,8 +128,8 @@ export default function RedListPage() {
       type: "GIRIS",
       payment_method: "TEDARIKCI_FATURA",
       quantity: added,
-      unit_price: item.cost_price,
-      total_price: item.cost_price * added,
+      unit_price: (item.cost_price || 0),
+      total_price: (item.cost_price || 0) * added,
       shelf_code: item.locations[0]?.location_code ?? "GENEL",
       notes: `Kırmızı Liste Acil Mal Kabul (+${added} ${item.unit})`,
     });
@@ -292,7 +292,7 @@ export default function RedListPage() {
                   </td>
 
                   <td className="px-5 py-4 font-mono font-semibold text-slate-500">
-                    {item.critical_stock_threshold} {item.unit}
+                    {(item.critical_stock_threshold || 3)} {item.unit}
                   </td>
 
                   {/* Düzenlenebilir Sipariş Miktarı */}
@@ -302,9 +302,9 @@ export default function RedListPage() {
                         type="number"
                         min="1"
                         placeholder="1"
-                        value={item.orderQty === 0 ? "" : item.orderQty}
+                        value={Number(item.orderQty || 0)}
                         onFocus={(e) => e.target.select()}
-                        onChange={(e) => handleQtyChange(item.id, e.target.value === "" ? 0 : Number(e.target.value))}
+                        onChange={(e) => handleQtyChange(item.id, e.target.value === "" ? "" : Number(e.target.value))}
                         className="w-16 h-9 rounded-lg border border-slate-200 px-2 font-bold text-center text-sm liquid-glass-input"
                       />
                       <span className="text-xs text-slate-500 font-sans">{item.unit}</span>
@@ -312,7 +312,7 @@ export default function RedListPage() {
                   </td>
 
                   <td className="px-5 py-4 font-mono font-black text-slate-900">
-                    {(item.cost_price * item.orderQty).toLocaleString("tr-TR")} ₺
+                    {((item.cost_price || 0) * (Number(item.orderQty || 0) || 0)).toLocaleString("tr-TR")} ₺
                   </td>
 
                   <td className="px-5 py-4 text-right">

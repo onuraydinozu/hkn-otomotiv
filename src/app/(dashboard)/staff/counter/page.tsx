@@ -70,7 +70,7 @@ export default function CounterAndStockEntryPage() {
   const [activePart, setActivePart] = useState<PartWithInventory | null>(MOCK_PARTS[0]);
   const [matchedParts, setMatchedParts] = useState<PartWithInventory[]>([]);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
-  const [salePriceOverride, setSalePriceOverride] = useState<number>(0);
+  const [salePriceOverride, setSalePriceOverride] = useState<number | "">("");
 
   // Supabase'den Canlı Verileri Çek
   const loadData = async () => {
@@ -81,7 +81,7 @@ export default function CounterAndStockEntryPage() {
     if (fetchedParts && fetchedParts.length > 0) {
       setPartsCatalog(fetchedParts);
       setActivePart(fetchedParts[0]);
-      setSalePriceOverride(fetchedParts[0].sale_price);
+      setSalePriceOverride(fetchedParts[0].sale_price || 0);
     }
     if (fetchedAccounts && fetchedAccounts.length > 0) {
       setLiveAccounts(fetchedAccounts);
@@ -98,7 +98,7 @@ export default function CounterAndStockEntryPage() {
 
   // Satış Modal State'i
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
-  const [saleQty, setSaleQty] = useState(1);
+  const [saleQty, setSaleQty] = useState<number | "">(1);
   const [paymentChoice, setPaymentChoice] = useState<"CASH" | "USTA" | null>(null);
   const [selectedUsta, setSelectedUsta] = useState("Öztürk Kardeşler Oto Servis");
   const [isCariPopoverOpen, setIsCariPopoverOpen] = useState(false);
@@ -116,7 +116,7 @@ export default function CounterAndStockEntryPage() {
   }, []);
 
   // Stok Girişi State'i (Yan Sekme)
-  const [entryQty, setEntryQty] = useState(5);
+  const [entryQty, setEntryQty] = useState<number | "">(5);
   const [entrySupplier, setEntrySupplier] = useState("");
   const [entryShelf, setEntryShelf] = useState("");
   const [entryDocNo, setEntryDocNo] = useState("");
@@ -209,7 +209,7 @@ export default function CounterAndStockEntryPage() {
     const matches = partsCatalog.filter((p) => {
       const searchableText = [
         p.oem_number,
-        p.hkn_sku,
+        (p.sku || p.hkn_sku || ""),
         p.name,
         p.brand,
         p.category,
@@ -237,8 +237,8 @@ export default function CounterAndStockEntryPage() {
       type: "GIRIS",
       payment_method: "TEDARIKCI_FATURA",
       quantity: qty,
-      unit_price: activePart.cost_price || Math.round(activePart.sale_price * 0.65),
-      total_price: (activePart.cost_price || Math.round(activePart.sale_price * 0.65)) * qty,
+      unit_price: activePart.cost_price || 0 || Math.round(activePart.sale_price || 0 * 0.65),
+      total_price: (activePart.cost_price || 0 || Math.round(activePart.sale_price || 0 * 0.65)) * qty,
       shelf_code: activePart.locations[0]?.location_code ?? "B-02",
       notes: "Hızlı Stok Girişi",
     });
@@ -277,12 +277,12 @@ export default function CounterAndStockEntryPage() {
     // Parçanın barkod veya OEM içinde geçip geçmediğini derinlemesine tara
     const match = partsCatalog.find((p) => {
       const oemClean = p.oem_number.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const skuClean = p.hkn_sku.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const skuClean = (p.sku || p.hkn_sku || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const searchClean = rawClean.replace(/[^a-z0-9]/g, "");
 
       return (
         p.oem_number.toLowerCase() === rawClean ||
-        p.hkn_sku.toLowerCase() === rawClean ||
+        (p.sku || p.hkn_sku || "").toLowerCase() === rawClean ||
         (searchClean && (oemClean.includes(searchClean) || searchClean.includes(oemClean))) ||
         (searchClean && (skuClean.includes(searchClean) || searchClean.includes(skuClean))) ||
         p.barcodes.some((b) => {
@@ -320,7 +320,7 @@ export default function CounterAndStockEntryPage() {
     // Seçili carinin Supabase ID'sini bul
     const matchedAccount = liveAccounts.find((a) => a.name === selectedUsta);
 
-    const finalPrice = salePriceOverride || activePart.sale_price;
+    const finalPrice = salePriceOverride || activePart.sale_price || 0;
 
     // Supabase trigger'ını tetikle
     createCounterTransaction({
@@ -347,13 +347,13 @@ export default function CounterAndStockEntryPage() {
     );
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    const total = activePart.sale_price * saleQty;
+    const total = activePart.sale_price || 0 * saleQty;
 
     const newTx: TransactionLog = {
       id: `tx-${Date.now()}`,
       time: now,
       partName: activePart.name,
-      sku: activePart.hkn_sku,
+      sku: (activePart.sku || activePart.hkn_sku || ""),
       oem: activePart.oem_number,
       shelf: activePart.locations[0]?.location_code ?? "GENEL",
       qty: saleQty,
@@ -397,8 +397,8 @@ export default function CounterAndStockEntryPage() {
       type: "GIRIS",
       payment_method: "TEDARIKCI_FATURA",
       quantity: entryQty,
-      unit_price: activePart.cost_price,
-      total_price: activePart.cost_price * entryQty,
+      unit_price: activePart.cost_price || 0,
+      total_price: activePart.cost_price || 0 * entryQty,
       shelf_code: targetShelf,
       notes: `Mal Kabul - ${supplierDisplay} (Belge: ${entryDocNo || "-"})`,
     });
@@ -415,13 +415,13 @@ export default function CounterAndStockEntryPage() {
     );
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    const total = activePart.cost_price * entryQty;
+    const total = activePart.cost_price || 0 * entryQty;
 
     const newTx: TransactionLog = {
       id: `tx-${Date.now()}`,
       time: now,
       partName: activePart.name,
-      sku: activePart.hkn_sku,
+      sku: (activePart.sku || activePart.hkn_sku || ""),
       oem: activePart.oem_number,
       shelf: targetShelf,
       qty: entryQty,
@@ -634,7 +634,7 @@ export default function CounterAndStockEntryPage() {
                       </span>
                     </div>
                     <div className="text-right">
-                      <span className="text-sm font-black font-mono text-slate-900 block">{p.sale_price.toLocaleString("tr-TR")} ₺</span>
+                      <span className="text-sm font-black font-mono text-slate-900 block">{ (p.sale_price || 0).toLocaleString("tr-TR")} ₺</span>
                       <span className="text-xs text-emerald-700 font-bold font-mono">Stok: {p.available_stock} {p.unit}</span>
                     </div>
                   </button>
@@ -675,7 +675,7 @@ export default function CounterAndStockEntryPage() {
                     {activePart.name}
                   </h2>
                   <div className="flex items-center gap-3 text-xs font-mono text-slate-500">
-                    <span>SKU: <strong className="text-slate-900">{activePart.hkn_sku}</strong></span>
+                    <span>SKU: <strong className="text-slate-900">{(activePart.sku || activePart.hkn_sku || "")}</strong></span>
                     <span>•</span>
                     <span>OEM: <strong className="text-slate-900">{activePart.oem_number}</strong></span>
                   </div>
@@ -728,10 +728,10 @@ export default function CounterAndStockEntryPage() {
                     <Input
                       type="number"
                       min="0"
-                      value={salePriceOverride === 0 ? "" : salePriceOverride}
+                      value={salePriceOverride}
                       placeholder="0"
                       onFocus={(e) => e.target.select()}
-                      onChange={(e) => setSalePriceOverride(e.target.value === "" ? 0 : Number(e.target.value))}
+                      onChange={(e) => setSalePriceOverride(e.target.value === "" ? "" : Number(e.target.value))}
                       className="w-28 sm:w-32 h-10 text-right font-black font-mono text-2xl sm:text-3xl text-slate-900 bg-transparent border-0 border-b-2 border-transparent hover:border-slate-200 focus:border-slate-900 rounded-none focus-visible:ring-0 p-0 shadow-none"
                     />
                     <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">₺</span>
@@ -865,7 +865,7 @@ export default function CounterAndStockEntryPage() {
                     <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 stroke-[2.5]" />
                     <span className="leading-tight">Nakit / Kart Satış</span>
                     <span className="font-mono text-[10px] sm:text-sm px-1.5 sm:px-2 py-0.5 rounded-md bg-white/10 text-emerald-300 font-bold ml-1">
-                      {((salePriceOverride || activePart.sale_price) * saleQty).toLocaleString("tr-TR")} ₺
+                      {((salePriceOverride || activePart.sale_price || 0) * saleQty).toLocaleString("tr-TR")} ₺
                     </span>
                   </button>
 
@@ -922,7 +922,7 @@ export default function CounterAndStockEntryPage() {
 
                     <div className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200/80 text-xs text-purple-950 flex items-center justify-between font-mono">
                       <span>Satılacak Tutar:</span>
-                      <strong>{(activePart.sale_price * saleQty).toLocaleString("tr-TR")} ₺</strong>
+                      <strong>{(activePart.sale_price || 0 * saleQty).toLocaleString("tr-TR")} ₺</strong>
                     </div>
 
                     <Button
@@ -968,7 +968,7 @@ export default function CounterAndStockEntryPage() {
                   <div className="flex items-start justify-between border-b border-slate-200/70 pb-4">
                     <div>
                       <span className="text-[10px] font-bold uppercase font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-800">
-                        {activePart.hkn_sku}
+                        {(activePart.sku || activePart.hkn_sku || "")}
                       </span>
                       <h3 className="text-xl font-black text-slate-900 mt-1">{activePart.name}</h3>
                       <p className="text-xs text-slate-500 font-mono">OEM: {activePart.oem_number}</p>
@@ -991,7 +991,7 @@ export default function CounterAndStockEntryPage() {
                           type="number"
                           min="1"
                           value={entryQty}
-                          onChange={(e) => setEntryQty(Number(e.target.value))}
+                          onChange={(e) => setEntryQty(e.target.value === "" ? "" : Number(e.target.value))}
                           className="h-11 liquid-glass-input text-lg font-black font-mono text-slate-900 rounded-xl"
                           required
                         />
@@ -1062,7 +1062,7 @@ export default function CounterAndStockEntryPage() {
                 <span className="text-xs font-mono font-bold text-slate-400">TEZGÂH SATIŞ VE TAHSİLAT</span>
                 <h3 className="text-xl font-black text-slate-900 mt-0.5">{activePart.name}</h3>
                 <p className="text-sm font-mono font-bold text-orange-600 mt-0.5">
-                  Tutar: {activePart.sale_price.toLocaleString("tr-TR")} ₺
+                  Tutar: { (activePart.sale_price || 0).toLocaleString("tr-TR")} ₺
                 </p>
               </div>
               <button
@@ -1140,7 +1140,7 @@ export default function CounterAndStockEntryPage() {
                       onClick={() => handleConfirmSale("USTA")}
                       className="w-full h-11 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-sm"
                     >
-                      {selectedUsta}&apos;ya {activePart.sale_price.toLocaleString("tr-TR")} ₺ Borç Yaz ve Tamamla
+                      {selectedUsta}&apos;ya { (activePart.sale_price || 0).toLocaleString("tr-TR")} ₺ Borç Yaz ve Tamamla
                     </Button>
                   </div>
                 )}

@@ -14,7 +14,7 @@ interface BarcodeListenerProps {
 export function BarcodeListener({
   onScan,
   minChars = 3,
-  maxIntervalMs = 80,
+  maxIntervalMs = 250,
 }: BarcodeListenerProps) {
   const bufferRef = useRef<string>("");
   const lastKeyTimeRef = useRef<number>(0);
@@ -38,8 +38,7 @@ export function BarcodeListener({
         const currentTime = Date.now();
         const diff = currentTime - lastKeyTimeRef.current;
 
-        // Eğer son iki tuş arası süre maxIntervalMs'ten (80ms) uzunsa bu insan tuşlamasıdır.
-        // İnsan yavaş yazıyorsa veya yeni barkoda başlandıysa hafızadaki (buffer) eski yazıyı sil!
+        // Bluetooth veya yavaş okuyucularda tolerans için 250ms'ye çıkarıldı
         if (diff > maxIntervalMs) {
           bufferRef.current = "";
         }

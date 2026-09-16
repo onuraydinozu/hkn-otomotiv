@@ -1,0 +1,59 @@
+"use server"
+
+import { createClient } from "@/lib/supabase/server"
+import { revalidatePath } from "next/cache"
+
+export async function searchParts(query: string) {
+  const supabase = await createClient();
+  
+  // Trigram search implementation
+  const { data, error } = await supabase
+    .from("parts")
+    .select(`
+      id, sku, oem_number, name, brand, barcode, sale_price_try, stock_quantity,
+      locations ( code )
+    `)
+    .or(`oem_number.ilike.%${query}%,name.ilike.%${query}%,barcode.eq.${query},sku.eq.${query}`)
+    .limit(20);
+
+  if (error) {
+    console.error("Search parts error:", error);
+    return { success: false, data: null, error: error.message };
+  }
+
+  return { success: true, data, error: null };
+}
+
+export async function getPartEquivalents(partId: string) {
+  const supabase = await createClient();
+  
+  // Cross-reference query
+  const { data, error } = await supabase
+    .from("part_equivalents")
+    .select(`
+      part_id_2,
+      parts!part_id_2 ( id, oem_number, name, brand, stock_quantity, sale_price_try )
+    `)
+    .eq("part_id_1", partId);
+
+  if (error) {
+    console.error("Get equivalents error:", error);
+    return { success: false, data: null, error: error.message };
+  }
+
+  return { success: true, data: data.map(d => d.parts), error: null };
+}
+
+export async function updatePartPrice(partId: string, salePrice: number) {
+  const supabase = await createClient();
+  
+  const { error } = await supabase
+    .from("parts")
+    .update({ sale_price_try: salePrice, updated_at: new Date().toISOString() })
+    .eq("id", partId);
+
+  if (error) return { success: false, error: error.message };
+  
+  revalidatePath("/"); // Adjust according to your routing
+  return { success: true, error: null };
+}

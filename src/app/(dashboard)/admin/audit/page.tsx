@@ -40,7 +40,11 @@ export default function AdminAuditVariancePage() {
     setAuditActive(isBlindAuditActive());
     const handleSync = () => setAuditActive(isBlindAuditActive());
     window.addEventListener("hkn_blind_audit_changed", handleSync);
-    return () => window.removeEventListener("hkn_blind_audit_changed", handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener("hkn_blind_audit_changed", handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
   }, []);
   const [comparisons, setComparisons] = useState<AuditComparison[]>([
     {

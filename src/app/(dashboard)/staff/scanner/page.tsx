@@ -610,30 +610,34 @@ export default function StaffScannerPage() {
                       />
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">İlk Giriş Stoğu</label>
-                      <Input
-                        type="number"
-                        min="0"
-                        placeholder="0"
-                        value={newCardForm.initialQty === 0 ? "" : newCardForm.initialQty}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => setNewCardForm({ ...newCardForm, initialQty: e.target.value === "" ? 0 : Number(e.target.value) })}
-                        className="h-10 liquid-glass-input text-xs font-mono font-bold rounded-xl"
-                      />
-                    </div>
+                    <div className="sm:col-span-2">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-bold text-slate-700">Başlangıç Stok ({unknownScannedCode ? "Adet" : "Miktar"})</label>
+                          <Input
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            value={newCardForm.initialQty}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => setNewCardForm({ ...newCardForm, initialQty: e.target.value === "" ? "" : Number(e.target.value) })}
+                            className="h-10 liquid-glass-input text-xs font-mono font-bold rounded-xl"
+                          />
+                        </div>
 
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Satış Fiyatı (TL)</label>
-                      <Input
-                        type="number"
-                        min="0"
-                        placeholder="0"
-                        value={newCardForm.salePrice === 0 ? "" : newCardForm.salePrice}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => setNewCardForm({ ...newCardForm, salePrice: e.target.value === "" ? 0 : Number(e.target.value) })}
-                        className="h-10 liquid-glass-input text-xs font-mono font-bold rounded-xl"
-                      />
+                        <div className="space-y-1">
+                          <label className="text-xs font-bold text-slate-700">Satış Fiyatı (TL)</label>
+                          <Input
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            value={newCardForm.salePrice}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => setNewCardForm({ ...newCardForm, salePrice: e.target.value === "" ? "" : Number(e.target.value) })}
+                            className="h-10 liquid-glass-input text-xs font-mono font-bold rounded-xl"
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
