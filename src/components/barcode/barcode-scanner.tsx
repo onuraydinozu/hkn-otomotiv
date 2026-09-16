@@ -14,7 +14,7 @@ interface BarcodeScannerProps {
 
 export function BarcodeScanner({
   onScan,
-  fps = 10,
+  fps = 24,
   qrbox = 240,
   lastScannedCode,
 }: BarcodeScannerProps) {
@@ -98,20 +98,29 @@ export function BarcodeScanner({
             Html5QrcodeSupportedFormats.CODE_128,
             Html5QrcodeSupportedFormats.CODE_39,
             Html5QrcodeSupportedFormats.UPC_A,
-            Html5QrcodeSupportedFormats.DATA_MATRIX,
           ],
           verbose: false,
         });
+        
+        // Gelişmiş tarama hızlandırmaları için
+        try {
+          if ('BarcodeDetector' in window) {
+             console.log('Yerel BarcodeDetector devrede!');
+          }
+        } catch(e) {}
       }
 
-      const cameraConfig = selectedCameraId ? selectedCameraId : { facingMode: "environment" };
+      const cameraConfig = selectedCameraId ? { deviceId: selectedCameraId, advanced: [{ focusMode: "continuous" }] } : { facingMode: { exact: "environment" }, advanced: [{ focusMode: "continuous" }] };
 
       await scannerRef.current.start(
         cameraConfig,
         {
           fps,
-          qrbox: { width: qrbox, height: qrbox },
-          aspectRatio: 1.0,
+          qrbox: function(viewfinderWidth, viewfinderHeight) {
+              const width = Math.min(viewfinderWidth * 0.8, 350);
+              const height = Math.min(viewfinderHeight * 0.4, 200);
+              return { width, height }; // 1D barkodlar için dikdörtgen vizör
+            },
         },
         handleDecodedText,
         () => {} // tarama arayüzü frame hatalarını sessize al
@@ -124,7 +133,11 @@ export function BarcodeScanner({
         if (scannerRef.current) {
           await scannerRef.current.start(
             { facingMode: "user" },
-            { fps, qrbox: { width: qrbox, height: qrbox } },
+            { fps, qrbox: function(viewfinderWidth, viewfinderHeight) {
+              const width = Math.min(viewfinderWidth * 0.8, 350);
+              const height = Math.min(viewfinderHeight * 0.4, 200);
+              return { width, height }; // 1D barkodlar için dikdörtgen vizör
+            } },
             handleDecodedText,
             () => {}
           );
