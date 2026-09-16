@@ -47,7 +47,7 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
   const { data: publicUrlData } = supabase.storage.from("attendance_photos").getPublicUrl(fileName);
   const photoUrl = publicUrlData.publicUrl;
 
-  const today = new Date().toISOString().split("T")[0]; 
+  const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0]; // Turkey Time (UTC+3) 
   
   const { data: existingRecord } = await supabase
     .from("attendance")
@@ -96,7 +96,7 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
 
 export async function getTodayAttendance() {
   const supabase = await createClient();
-  const today = new Date().toISOString().split("T")[0];
+  const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0]; // Turkey Time (UTC+3)
   
   const { data, error } = await supabase
     .from("attendance")
