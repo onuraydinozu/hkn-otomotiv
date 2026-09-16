@@ -136,8 +136,17 @@ RETURNS TRIGGER AS $$
 DECLARE
     v_location_id UUID;
 BEGIN
-    -- İlk uygun depo raf lokasyonunu bul
-    SELECT id INTO v_location_id FROM public.warehouse_locations LIMIT 1;
+    -- Verilen raf koduna ait lokasyon ID'sini bul, yoksa oluştur
+    IF NEW.shelf_code IS NOT NULL THEN
+        SELECT id INTO v_location_id FROM public.warehouse_locations WHERE location_code = NEW.shelf_code LIMIT 1;
+        IF v_location_id IS NULL THEN
+            INSERT INTO public.warehouse_locations (location_code, zone, description) 
+            VALUES (NEW.shelf_code, 'D1', 'Otomatik Oluşturulan Raf')
+            RETURNING id INTO v_location_id;
+        END IF;
+    ELSE
+        SELECT id INTO v_location_id FROM public.warehouse_locations LIMIT 1;
+    END IF;
 
     -- A) STOK GÜNCELLEMESİ
     IF NEW.type = 'SATIS' THEN
@@ -145,10 +154,10 @@ BEGIN
         UPDATE public.inventory_stocks
         SET quantity = quantity - NEW.quantity,
             updated_at = NOW()
-        WHERE part_id = NEW.part_id AND status = 'AVAILABLE';
+        WHERE part_id = NEW.part_id AND status = 'AVAILABLE' AND location_id = v_location_id;
 
         IF NOT FOUND THEN
-            RAISE EXCEPTION 'Hata: Parçaya ait stok kaydı bulunamadı veya yetersiz!';
+            RAISE EXCEPTION 'Hata: % rafında parçaya ait stok kaydı bulunamadı veya yetersiz!', NEW.shelf_code;
         END IF;
 
     ELSIF NEW.type = 'GIRIS' THEN
