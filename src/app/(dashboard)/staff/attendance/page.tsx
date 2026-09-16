@@ -134,7 +134,7 @@ export default function StaffAttendancePage() {
       }
       const photoBase64 = canvas.toDataURL("image/jpeg", 0.7);
 
-      const res = await processQRScan(deviceId, scannedQR, photoBase64);
+      let lat = null; let lng = null; try { const pos = await new Promise<GeolocationPosition>((resolve, reject) => { navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }); }); lat = pos.coords.latitude; lng = pos.coords.longitude; } catch(e) { console.warn("Konum alinamadi"); } const res = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng);
       
       if (res.success) {
         setStatus("SUCCESS");

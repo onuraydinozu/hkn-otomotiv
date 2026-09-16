@@ -99,7 +99,7 @@ export default function AdminAttendancePage() {
                   </div>
                   
                   <div className="flex-1">
-                    <h4 className="font-black text-slate-900">{r.staff_name} </h4>
+                    <h4 className="font-black text-slate-900 flex items-center">{r.staff_name} {r.latitude && <a href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`} target="_blank" rel="noreferrer" className="ml-3 text-xs bg-blue-50 text-blue-600 px-2 py-1 rounded-md shadow-sm border border-blue-100 hover:bg-blue-100">📍 Haritada Gör</a>}</h4>
                     
                     <div className="flex gap-4 mt-2 text-sm">
                       <div className="text-emerald-700 font-bold bg-emerald-50 px-2 py-1 rounded-lg">
