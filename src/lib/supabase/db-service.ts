@@ -114,7 +114,7 @@ export async function getAccounts(): Promise<AccountRecord[]> {
 
   try {
     const { data, error } = await supabase
-      .from("accounts")
+      .from("customers")
       .select("*")
       .order("name", { ascending: true });
 
@@ -183,21 +183,31 @@ export async function getAccounts(): Promise<AccountRecord[]> {
 // 3. SATIŞ VEYA MAL KABUL HAREKETİ KAYDET (Otomatik Trigger Çalışır)
 export async function createCounterTransaction(payload: CounterTransactionPayload) {
   const supabase = createClient();
+  let mappedType = "IN";
+  if (payload.type === "SATIS") mappedType = "OUT";
+
+  let mappedPayment = "CASH";
+  if (payload.payment_method === "USTA_CARI") mappedPayment = "CARI";
+  else if (payload.payment_method === "TEDARIKCI_FATURA") mappedPayment = "CARI";
 
   try {
     const { data, error } = await supabase
-      .from("counter_transactions")
-      .insert([payload])
+      .from("transactions")
+      .insert([{
+         part_id: payload.part_id,
+         customer_id: payload.account_id || null,
+         type: mappedType,
+         payment_method: mappedPayment,
+         quantity: payload.quantity,
+         unit_price: payload.unit_price,
+         total_price: payload.total_price
+      }])
       .select()
       .single();
 
-    if (error) {
-      console.error("Transaction insert error:", error);
-      return { success: false, error: error.message };
-    }
+    if (error) return { success: false, error: error.message };
     return { success: true, data };
   } catch (err: any) {
-    console.error("Failed to execute counter transaction:", err);
     return { success: false, error: err?.message || "Bilinmeyen hata" };
   }
 }
@@ -242,66 +252,48 @@ export async function createPartInDb(part: {
   sale_price: number;
 }) {
   const supabase = createClient();
-
   try {
-    // 1. parts tablosuna ekle
+    let locationId = null;
+    if (part.shelf_code) {
+       const { data: locData } = await supabase.from("locations").select("id").eq("code", part.shelf_code).single();
+       if (locData) locationId = locData.id;
+       else {
+         const { data: newLoc } = await supabase.from("locations").insert({ code: part.shelf_code, description: "Otomatik eklendi" }).select().single();
+         if (newLoc) locationId = newLoc.id;
+       }
+    }
+
     const { data: newPart, error: partError } = await supabase
       .from("parts")
-      .insert([
-        {
-          hkn_sku: part.hkn_sku,
+      .insert([{
+          sku: part.hkn_sku || ("HKN-" + Date.now()),
           oem_number: part.oem_number,
           name: part.name,
           brand: part.brand,
-          category: part.category,
-          cost_price: Math.round(part.sale_price * 0.65),
-          sale_price: part.sale_price,
-          critical_stock_threshold: part.critical_threshold,
-          barcodes: [part.oem_number],
-        },
-      ])
+          purchase_price_eur: Math.round((part.sale_price || 0) * 0.65) / 35,
+          sale_price_try: part.sale_price || 0,
+          stock_quantity: part.initial_quantity || 0,
+          location_id: locationId
+      }])
       .select()
       .single();
 
-    if (partError || !newPart) {
-      console.error("Part insert error:", partError);
-      return { success: false, error: partError?.message };
+    if (partError) return { success: false, error: partError.message };
+    
+    if (part.initial_quantity > 0) {
+       await supabase.from("transactions").insert([{
+         part_id: newPart.id,
+         type: "IN",
+         payment_method: "CASH",
+         quantity: part.initial_quantity,
+         unit_price: newPart.sale_price_try,
+         total_price: newPart.sale_price_try * part.initial_quantity
+       }]);
     }
 
-    // 2. warehouse_locations kontrolü / ekleme
-    let locationId = "";
-    const { data: loc } = await supabase
-      .from("warehouse_locations")
-      .select("id")
-      .eq("location_code", part.shelf_code)
-      .maybeSingle();
-
-    if (loc) {
-      locationId = loc.id;
-    } else {
-      const { data: newLoc } = await supabase
-        .from("warehouse_locations")
-        .insert([{ location_code: part.shelf_code, zone: "D1", description: "Raf" }])
-        .select("id")
-        .single();
-      locationId = newLoc?.id;
-    }
-
-    // 3. inventory_stocks'a ilk stok ekle
-    if (locationId) {
-      await supabase.from("inventory_stocks").insert([
-        {
-          part_id: newPart.id,
-          location_id: locationId,
-          quantity: part.initial_quantity,
-          status: "AVAILABLE",
-        },
-      ]);
-    }
-
-    return { success: true, part: newPart };
+    return { success: true, data: newPart };
   } catch (err: any) {
-    return { success: false, error: err?.message };
+    return { success: false, error: err?.message || "Bilinmeyen hata" };
   }
 }
 
@@ -318,7 +310,7 @@ export async function createAccountInDb(account: {
   const supabase = createClient();
   try {
     const { data, error } = await supabase
-      .from("accounts")
+      .from("customers")
       .insert([account])
       .select()
       .single();
@@ -338,7 +330,7 @@ export async function processAccountPayment(
   const supabase = createClient();
   try {
     const { data: current } = await supabase
-      .from("accounts")
+      .from("customers")
       .select("balance")
       .eq("id", accountId)
       .single();
@@ -351,7 +343,7 @@ export async function processAccountPayment(
         : Number(current.balance) + amount;
 
     const { error } = await supabase
-      .from("accounts")
+      .from("customers")
       .update({ balance: newBalance, last_movement_at: new Date().toISOString() })
       .eq("id", accountId);
 
