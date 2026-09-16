@@ -102,9 +102,30 @@ import { createClient } from "./supabase/client";
 export async function getSystemUsers(): Promise<SystemUser[]> {
   const supabase = createClient();
   const { data, error } = await supabase.from("hkn_mock_users").select("*").order("created_at", { ascending: false });
-  if (error || !data || data.length === 0) {
+  
+  if (error) {
+    console.error("Supabase Select Error:", error);
+    if (typeof window !== "undefined") console.log("HATA DETAYI: ", error.message);
     return DEFAULT_USERS;
   }
+  
+  if (!data || data.length === 0) {
+    // Eğer tablo boşsa, DEFAULT_USERS'ı veritabanına YAZALIM ki eskiler kaybolmasın!
+    const defaultMock = DEFAULT_USERS.map(u => ({
+       id: u.id,
+       full_name: u.fullName,
+       email: u.email,
+       password: u.password,
+       role: u.role,
+       role_name: u.roleName,
+       status: u.status,
+       permissions: u.permissions,
+       is_suspended: u.is_suspended || false
+    }));
+    await supabase.from("hkn_mock_users").insert(defaultMock);
+    return DEFAULT_USERS;
+  }
+  
   return data.map(u => ({
     ...u,
     fullName: u.full_name,
@@ -125,13 +146,17 @@ export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">)
     permissions: user.permissions,
     is_suspended: user.is_suspended || false
   };
-  await supabase.from("hkn_mock_users").insert([newUser]);
+  const { error } = await supabase.from("hkn_mock_users").insert([newUser]);
+  if (error) {
+     console.error("Supabase Insert Error:", error);
+     if (typeof window !== "undefined") alert("Kayıt Hatası: " + error.message);
+  }
   return { ...user, id: newUser.id, createdAt: new Date().toISOString() };
 }
 
 export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
   const supabase = createClient();
-  await supabase.from("hkn_mock_users").update({
+  const { error } = await supabase.from("hkn_mock_users").update({
     full_name: updatedUser.fullName,
     email: updatedUser.email,
     password: updatedUser.password,
@@ -141,11 +166,13 @@ export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
     permissions: updatedUser.permissions,
     is_suspended: updatedUser.is_suspended
   }).eq("id", updatedUser.id);
+  if (error && typeof window !== "undefined") alert("Güncelleme Hatası: " + error.message);
 }
 
 export async function deleteSystemUser(userId: string): Promise<void> {
   const supabase = createClient();
-  await supabase.from("hkn_mock_users").delete().eq("id", userId);
+  const { error } = await supabase.from("hkn_mock_users").delete().eq("id", userId);
+  if (error && typeof window !== "undefined") alert("Silme Hatası: " + error.message);
 }
 
 export async function authenticateUser(email: string, pass: string): Promise<SystemUser | null> {
