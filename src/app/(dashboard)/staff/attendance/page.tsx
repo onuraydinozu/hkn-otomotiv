@@ -15,6 +15,7 @@ export default function StaffAttendancePage() {
   
   const videoRef = useRef<HTMLVideoElement>(null);
   const qrRef = useRef<Html5Qrcode | null>(null);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Cihaz Kimliği Al/Oluştur
   useEffect(() => {
@@ -28,30 +29,44 @@ export default function StaffAttendancePage() {
 
   // 1. QR Kodu Okuma (Arka Kamera)
   useEffect(() => {
+    let timeoutId: NodeJS.Timeout;
+
     if (status === "SCANNING_QR") {
-      qrRef.current = new Html5Qrcode("qr-reader");
-      qrRef.current.start(
-        { facingMode: "environment" }, // Arka kamera tercih et
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        (decodedText) => {
-          // Başarılı okuma
-          if (qrRef.current) {
-            qrRef.current.stop().then(() => {
-              setScannedQR(decodedText);
-              setStatus("SCANNING_FACE");
-            }).catch(console.error);
-          }
-        },
-        () => {} // Hataları yoksay (her frame'de hata atar okuyamazsa)
-      ).catch((err) => {
-        setStatus("ERROR");
-        setMessage("Kamera başlatılamadı. Lütfen izin verin.");
-      });
+      // DOM'un render edilmesi için kısa bir gecikme veriyoruz (Element not found hatasını önler)
+      timeoutId = setTimeout(() => {
+        try {
+          qrRef.current = new Html5Qrcode("qr-reader");
+          qrRef.current.start(
+            { facingMode: "environment" },
+            { fps: 10, qrbox: { width: 250, height: 250 } },
+            (decodedText) => {
+              // Başarılı okuma anı
+              if (qrRef.current) {
+                const scanner = qrRef.current;
+                qrRef.current = null; // Cleanup'ın tekrar durdurmasını engelle
+                scanner.stop().then(() => {
+                  setScannedQR(decodedText);
+                  setStatus("SCANNING_FACE");
+                }).catch(err => console.error("QR durdurma hatası:", err));
+              }
+            },
+            () => {} // Hataları yoksay
+          ).catch((err) => {
+            setStatus("ERROR");
+            setMessage("Kamera başlatılamadı veya izin verilmedi.");
+          });
+        } catch (e) {
+          console.error("QR Okuyucu başlatılamadı:", e);
+        }
+      }, 100);
     }
 
     return () => {
-      if (qrRef.current && qrRef.current.isScanning) {
-        qrRef.current.stop().catch(console.error);
+      clearTimeout(timeoutId);
+      if (qrRef.current) {
+        try {
+          qrRef.current.stop().catch(() => {});
+        } catch(e) {}
       }
     };
   }, [status]);
@@ -59,7 +74,6 @@ export default function StaffAttendancePage() {
   // 2. Yüz Tanıma (Ön Kamera)
   useEffect(() => {
     let stream: MediaStream | null = null;
-    let timer: NodeJS.Timeout;
 
     if (status === "SCANNING_FACE") {
       setCountdown(2);
@@ -68,56 +82,58 @@ export default function StaffAttendancePage() {
           stream = s;
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
-            videoRef.current.play();
+            videoRef.current.play().catch(() => {});
           }
 
-          // 2 saniye sonra otomatik fotoğraf çek
           let timeLeft = 2;
-          timer = setInterval(() => {
+          timerRef.current = setInterval(() => {
             timeLeft -= 1;
             setCountdown(timeLeft);
             if (timeLeft <= 0) {
-              clearInterval(timer);
+              if (timerRef.current) clearInterval(timerRef.current);
               takePhotoAndSubmit();
             }
           }, 1000);
         })
         .catch((err) => {
           setStatus("ERROR");
-          setMessage("Ön kamera izni alınamadı!");
+          setMessage("Ön kamera (selfie) izni alınamadı!");
         });
     }
 
     return () => {
       if (stream) stream.getTracks().forEach((t) => t.stop());
-      if (timer) clearInterval(timer);
+      if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [status]);
 
   const takePhotoAndSubmit = async () => {
-    setStatus("PROCESSING");
-    const canvas = document.createElement("canvas");
-    if (videoRef.current) {
-      canvas.width = videoRef.current.videoWidth;
-      canvas.height = videoRef.current.videoHeight;
-      const ctx = canvas.getContext("2d");
-      
-      // Selfie olduğu için aynalama yap (opsiyonel)
-      ctx?.translate(canvas.width, 0);
-      ctx?.scale(-1, 1);
-      
-      ctx?.drawImage(videoRef.current, 0, 0);
-    }
-    const photoBase64 = canvas.toDataURL("image/jpeg", 0.8);
+    try {
+      setStatus("PROCESSING");
+      const canvas = document.createElement("canvas");
+      if (videoRef.current) {
+        canvas.width = videoRef.current.videoWidth || 480;
+        canvas.height = videoRef.current.videoHeight || 640;
+        const ctx = canvas.getContext("2d");
+        
+        ctx?.translate(canvas.width, 0);
+        ctx?.scale(-1, 1);
+        ctx?.drawImage(videoRef.current, 0, 0);
+      }
+      const photoBase64 = canvas.toDataURL("image/jpeg", 0.7);
 
-    const res = await processQRScan(deviceId, scannedQR, photoBase64);
-    
-    if (res.success) {
-      setStatus("SUCCESS");
-      setMessage(res.message || "İşlem başarılı.");
-    } else {
+      const res = await processQRScan(deviceId, scannedQR, photoBase64);
+      
+      if (res.success) {
+        setStatus("SUCCESS");
+        setMessage(res.message || "İşlem başarılı.");
+      } else {
+        setStatus("ERROR");
+        setMessage(res.error || "Bir hata oluştu.");
+      }
+    } catch(err) {
       setStatus("ERROR");
-      setMessage(res.error || "Bir hata oluştu.");
+      setMessage("Beklenmeyen bir hata oluştu.");
     }
   };
 
@@ -146,7 +162,6 @@ export default function StaffAttendancePage() {
         <div className="space-y-4 animate-in fade-in zoom-in duration-300">
           <p className="font-bold text-slate-700">Adım 1: Dükkandaki QR'ı Okutun</p>
           <div className="relative rounded-3xl overflow-hidden border-4 border-slate-900 shadow-2xl bg-black">
-            {/* HTML5 Qrcode buraya render edilecek (Daha temiz görünüm) */}
             <div id="qr-reader" className="w-full min-h-[300px]" />
           </div>
           <Button onClick={() => setStatus("IDLE")} variant="outline" className="w-full rounded-2xl font-bold">İptal Et</Button>
