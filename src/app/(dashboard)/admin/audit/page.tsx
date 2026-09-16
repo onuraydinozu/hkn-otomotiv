@@ -1,0 +1,365 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { MOCK_PARTS } from "@/lib/mock-data";
+import { getPartsWithInventory, createCounterTransaction } from "@/lib/supabase/db-service";
+import { Button } from "@/components/ui/button";
+import {
+  ShieldAlert,
+  Download,
+  CheckCircle2,
+  AlertTriangle,
+  FileSpreadsheet,
+  Layers,
+  Sparkles,
+  MapPin,
+  TrendingDown,
+  TrendingUp,
+  RefreshCw
+} from "lucide-react";
+
+import { isBlindAuditActive, setBlindAuditActive } from "@/lib/app-state";
+
+interface AuditComparison {
+  id: string;
+  sku: string;
+  name: string;
+  oem: string;
+  shelf: string;
+  systemStock: number;
+  countedStock: number;
+  variance: number;
+  unitPrice: number;
+  financialImpact: number;
+}
+
+export default function AdminAuditVariancePage() {
+  const [auditActive, setAuditActive] = useState(true);
+
+  useEffect(() => {
+    setAuditActive(isBlindAuditActive());
+    const handleSync = () => setAuditActive(isBlindAuditActive());
+    window.addEventListener("hkn_blind_audit_changed", handleSync);
+    return () => window.removeEventListener("hkn_blind_audit_changed", handleSync);
+  }, []);
+  const [comparisons, setComparisons] = useState<AuditComparison[]>([
+    {
+      id: "comp-1",
+      sku: "HKN-FRN-001",
+      name: "Ön Fren Balata Takımı",
+      oem: "5Q0698151B",
+      shelf: "D1-A-04-02",
+      systemStock: 12,
+      countedStock: 11,
+      variance: -1, // 1 adet eksik!
+      unitPrice: 1150.0,
+      financialImpact: -1150.0,
+    },
+    {
+      id: "comp-2",
+      sku: "HKN-FLT-004",
+      name: "Yağ Filtresi (Metal Gövde)",
+      oem: "03N115562B",
+      shelf: "D1-B-01-05",
+      systemStock: 5,
+      countedStock: 5,
+      variance: 0, // Birebir tuttu
+      unitPrice: 340.0,
+      financialImpact: 0,
+    },
+    {
+      id: "comp-3",
+      sku: "HKN-MTR-018",
+      name: "Triger Kayış Seti + Devirdaim Pompası",
+      oem: "04L198119A",
+      shelf: "D1-C-10-01",
+      systemStock: 7,
+      countedStock: 8,
+      variance: +1, // 1 adet fazla
+      unitPrice: 5400.0,
+      financialImpact: +5400.0,
+    },
+  ]);
+
+  const [isApproved, setIsApproved] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Toplam Mali Fark Hesabı
+  const totalVarianceCost = comparisons.reduce((acc, c) => acc + c.financialImpact, 0);
+  const totalMissingParts = comparisons.filter((c) => c.variance < 0).length;
+
+  // 1. Excel Fark Raporu İndir
+  const handleExportVariance = () => {
+    const headers = ["SKU", "Parca Adi", "OEM No", "Raf", "Sistem Stogu", "Sayilan Stok", "Varyans (Fark)", "Birim Fiyat", "Mali Etki (TL)"];
+    const rows = comparisons.map((c) => [
+      c.sku,
+      `"${c.name.replace(/"/g, '""')}"`,
+      c.oem,
+      c.shelf,
+      c.systemStock,
+      c.countedStock,
+      c.variance,
+      c.unitPrice,
+      c.financialImpact,
+    ]);
+
+    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `HKN_Kor_Sayim_Varyans_Raporu_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showToast("Kör sayım varyans raporu Excel olarak indirildi.");
+  };
+
+  // 2. Sayımı Onayla ve Sistem Stoklarını Düzelt
+  const handleApproveAudit = async () => {
+    setIsApproved(true);
+
+    // Varyansı olan her parça için düzeltme hareketi gönder
+    for (const c of comparisons) {
+      if (c.variance !== 0) {
+        createCounterTransaction({
+          part_id: c.id,
+          type: c.variance > 0 ? "GIRIS" : "SATIS",
+          payment_method: "NAKIT_KART",
+          quantity: Math.abs(c.variance),
+          unit_price: c.unitPrice,
+          total_price: Math.abs(c.financialImpact),
+          shelf_code: c.shelf,
+          notes: `Kör Sayım Düzeltmesi (Fark: ${c.variance > 0 ? "+" : ""}${c.variance} Adet)`,
+        });
+      }
+    }
+
+    showToast("Kör sayım onaylandı! Sistem stokları sayım sonuçlarına göre otomatik eşitlendi (Supabase Senkronize Edildi).");
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6 pb-12">
+      {/* Toast Bildirim */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl animate-in slide-in-from-bottom-5">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+          <span className="text-xs font-semibold">{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Üst Başlık */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-200/80 border border-slate-300 text-slate-800 text-xs font-semibold mb-2">
+            <ShieldAlert className="w-3.5 h-3.5 text-orange-600" />
+            <span>KÖR SAYIM DENETİMİ & VARYANS ANALİZİ</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
+            Kör Sayım Fark & Kaçak Raporu
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Depo personelinin girdiği fiziksel sayım ile sistem stoklarının çapraz analizi.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportVariance}
+            className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
+          >
+            <Download className="w-4 h-4 text-slate-500" />
+            <span>Fark Raporunu İndir</span>
+          </Button>
+
+          <Button
+            type="button"
+            onClick={handleApproveAudit}
+            disabled={isApproved}
+            className="gap-2 text-xs font-bold h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white shadow-md disabled:opacity-60"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>{isApproved ? "Sayım Onaylandı ve İşlendi" : "Sayımı Onayla ve Eşitle"}</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Özet KPI Kartları ve KÖR SAYIM AÇ/KAPA ŞALTERİ */}
+      <div className="p-6 rounded-3xl liquid-glass-card border-2 border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">DEPO KÖR SAYIM ŞALTERİ</span>
+            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+              auditActive ? "bg-emerald-100 text-emerald-800 border border-emerald-300 animate-pulse" : "bg-slate-200 text-slate-700"
+            }`}>
+              {auditActive ? "● AKTİF - SAYIM BAŞLATILDI" : "○ KAPALI - KİLİTLİ"}
+            </span>
+          </div>
+          <h2 className="text-xl font-black text-slate-900">
+            {auditActive ? "Depo Kör Sayım Oturumu Devam Ediyor" : "Kör Sayım Oturumu Kapalı"}
+          </h2>
+          <p className="text-xs text-slate-500 max-w-xl">
+            {auditActive
+              ? "Şalter AÇIK olduğu sürece saha personelinin stok adetlerini görmesi kilitlenir; personel sadece fiziksel adet girer."
+              : "Şalter KAPALI iken saha personeli kör sayım yapamaz, normal depo operasyonuna devam eder."}
+          </p>
+        </div>
+
+        {/* BÜYÜK AÇ / KAPA TOGGLE BUTONU */}
+        <button
+          type="button"
+          onClick={() => {
+            const next = !auditActive;
+            setAuditActive(next);
+            setBlindAuditActive(next);
+            showToast(next ? "Kör Sayım Oturumu AÇILDI! Depo personeline bildirim iletildi." : "Kör Sayım Oturumu KAPATILDI.");
+          }}
+          className={`px-6 py-4 rounded-2xl font-black text-sm transition-all shadow-md flex items-center gap-3 ${
+            auditActive
+              ? "bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/20"
+              : "bg-emerald-700 hover:bg-emerald-800 text-white shadow-emerald-700/20"
+          }`}
+        >
+          <RefreshCw className={`w-5 h-5 ${auditActive ? "animate-spin" : ""}`} />
+          <span>{auditActive ? "Kör Sayımı Durdur (Kapat)" : "Kör Sayımı Başlat (Aç)"}</span>
+        </button>
+      </div>
+
+      {/* Özet KPI Kartları */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Eksik / Kaçak Parça</span>
+          <div className="flex items-center justify-between">
+            <span className="text-3xl font-black text-rose-600 font-mono">{totalMissingParts} Kalem</span>
+            <span className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200">
+              <TrendingDown className="w-5 h-5" />
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">Sistemde var görünen ancak rafta bulunamayan</p>
+        </div>
+
+        <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Net Mali Varyans</span>
+          <div className="flex items-center justify-between">
+            <span className={`text-3xl font-black font-mono ${totalVarianceCost < 0 ? "text-rose-600" : "text-emerald-700"}`}>
+              {totalVarianceCost > 0 ? `+${totalVarianceCost.toLocaleString("tr-TR")} ₺` : `${totalVarianceCost.toLocaleString("tr-TR")} ₺`}
+            </span>
+            <span className="p-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200">
+              <RefreshCw className="w-5 h-5" />
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">Eksik ve fazla parçaların toplam parasal dengesi</p>
+        </div>
+
+        <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Denetim Durumu</span>
+          <div className="flex items-center justify-between">
+            <span className="text-2xl font-black text-slate-900 font-mono">
+              {isApproved ? "ONAYLANDI" : "ONAY BEKLİYOR"}
+            </span>
+            <span className={`p-2 rounded-xl border ${isApproved ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+              <CheckCircle2 className="w-5 h-5" />
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">Merkez Depo (D1) kör sayım oturumu</p>
+        </div>
+      </div>
+
+      {/* Varyans Tablosu */}
+      <div className="rounded-3xl liquid-glass-card overflow-hidden">
+        <div className="p-5 border-b border-slate-200/70 flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Kör Sayım Detaylı Fark Tablosu</h3>
+            <p className="text-xs text-slate-500">Kırmızı satırlar eksik stok (kaçak) uyarısıdır.</p>
+          </div>
+          <span className="text-xs font-mono font-bold text-slate-500">{comparisons.length} Kalem Denetlendi</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600">
+              <tr>
+                <th className="px-5 py-3.5">Parça Bilgisi</th>
+                <th className="px-5 py-3.5">Raf</th>
+                <th className="px-5 py-3.5">Kayıtlı Sistem Stoğu</th>
+                <th className="px-5 py-3.5">Personelin Saydığı</th>
+                <th className="px-5 py-3.5">Fark (Varyans)</th>
+                <th className="px-5 py-3.5">Mali Etki</th>
+                <th className="px-5 py-3.5">Durum</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {comparisons.map((c) => {
+                const isDeficit = c.variance < 0;
+                const isSurplus = c.variance > 0;
+                const isMatch = c.variance === 0;
+
+                return (
+                  <tr key={c.id} className={`transition-colors ${isDeficit ? "bg-rose-50/40 hover:bg-rose-50/60" : "hover:bg-white/80"}`}>
+                    <td className="px-5 py-4">
+                      <span className="font-bold text-slate-900 block">{c.name}</span>
+                      <span className="text-xs font-mono text-slate-500">{c.sku} • OEM: {c.oem}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-xs bg-white px-2 py-1 rounded-md border border-slate-200 shadow-sm">
+                        <MapPin className="w-3 h-3 text-orange-600" />
+                        {c.shelf}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 font-mono font-bold text-slate-800">
+                      {c.systemStock} Adet
+                    </td>
+                    <td className="px-5 py-4 font-mono font-black text-slate-900 text-base">
+                      {c.countedStock} Adet
+                    </td>
+                    <td className="px-5 py-4 font-mono font-black">
+                      {isDeficit ? (
+                        <span className="text-rose-600">{c.variance} Adet</span>
+                      ) : isSurplus ? (
+                        <span className="text-blue-600">+{c.variance} Adet</span>
+                      ) : (
+                        <span className="text-emerald-600">0</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-4 font-mono font-bold text-slate-900">
+                      {c.financialImpact < 0 ? (
+                        <span className="text-rose-600">{c.financialImpact.toLocaleString("tr-TR")} ₺</span>
+                      ) : c.financialImpact > 0 ? (
+                        <span className="text-emerald-700">+{c.financialImpact.toLocaleString("tr-TR")} ₺</span>
+                      ) : (
+                        <span className="text-slate-500">0,00 ₺</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-4">
+                      {isDeficit ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                          <AlertTriangle className="w-3 h-3" /> Eksik / Kaçak
+                        </span>
+                      ) : isSurplus ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                          Fazla Stok
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          Birebir Uyuştu
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
