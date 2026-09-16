@@ -615,8 +615,10 @@ export default function StaffScannerPage() {
                       <Input
                         type="number"
                         min="0"
-                        value={newCardForm.initialQty}
-                        onChange={(e) => setNewCardForm({ ...newCardForm, initialQty: Number(e.target.value) })}
+                        placeholder="0"
+                        value={newCardForm.initialQty === 0 ? "" : newCardForm.initialQty}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setNewCardForm({ ...newCardForm, initialQty: e.target.value === "" ? 0 : Number(e.target.value) })}
                         className="h-10 liquid-glass-input text-xs font-mono font-bold rounded-xl"
                       />
                     </div>
@@ -626,8 +628,10 @@ export default function StaffScannerPage() {
                       <Input
                         type="number"
                         min="0"
-                        value={newCardForm.salePrice}
-                        onChange={(e) => setNewCardForm({ ...newCardForm, salePrice: Number(e.target.value) })}
+                        placeholder="0"
+                        value={newCardForm.salePrice === 0 ? "" : newCardForm.salePrice}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setNewCardForm({ ...newCardForm, salePrice: e.target.value === "" ? 0 : Number(e.target.value) })}
                         className="h-10 liquid-glass-input text-xs font-mono font-bold rounded-xl"
                       />
                     </div>

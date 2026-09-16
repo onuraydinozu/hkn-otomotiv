@@ -694,8 +694,10 @@ export default function CounterAndStockEntryPage() {
                     <Input
                       type="number"
                       min="0"
-                      value={salePriceOverride || ""}
-                      onChange={(e) => setSalePriceOverride(Number(e.target.value))}
+                      value={salePriceOverride === 0 ? "" : salePriceOverride}
+                      placeholder="0"
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setSalePriceOverride(e.target.value === "" ? 0 : Number(e.target.value))}
                       className="w-28 sm:w-32 h-10 text-right font-black font-mono text-2xl sm:text-3xl text-slate-900 bg-transparent border-0 border-b-2 border-transparent hover:border-slate-200 focus:border-slate-900 rounded-none focus-visible:ring-0 p-0 shadow-none"
                     />
                     <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">₺</span>
@@ -766,8 +768,10 @@ export default function CounterAndStockEntryPage() {
                     type="number"
                     min="1"
                     max={activePart.available_stock || 1}
-                    value={saleQty}
-                    onChange={(e) => setSaleQty(Math.max(1, Number(e.target.value)))}
+                    value={saleQty === 0 ? "" : saleQty}
+                    placeholder="1"
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setSaleQty(e.target.value === "" ? 0 : Math.max(1, Number(e.target.value)))}
                     className="w-16 h-10 text-center font-black font-mono text-lg rounded-xl border-0 bg-transparent text-slate-900 focus-visible:ring-0 p-0"
                   />
                   <button
