@@ -15,8 +15,8 @@ const DEFAULT_USERS: SystemUser[] = [
   {
     id: "u-1",
     fullName: "Onur Aydın",
-    email: "admin@hknotomotiv.com",
-    password: "hkn_admin_2026",
+    email: "onur",
+    password: "58",
     role: "admin",
     roleName: "Sistem Yöneticisi",
     status: "ACTIVE",
@@ -84,9 +84,25 @@ export function deleteSystemUser(userId: string): void {
 }
 
 export function authenticateUser(email: string, pass: string): SystemUser | null {
+  const input = email.trim().toLowerCase();
+  
+  // onur / 58 özel kontrolü (Admin)
+  if ((input === "onur" || input === "onur@hknotomotiv.com" || input === "admin@hknotomotiv.com") && pass === "58") {
+    return {
+      id: "u-1",
+      fullName: "Onur Aydın",
+      email: "onur",
+      password: "58",
+      role: "admin",
+      roleName: "Sistem Yöneticisi",
+      status: "ACTIVE",
+      createdAt: "2026-01-01",
+    };
+  }
+
   const users = getSystemUsers();
   const found = users.find(
-    (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === pass
+    (u) => (u.email.toLowerCase() === input || u.email.toLowerCase().split("@")[0] === input) && u.password === pass
   );
   return found || null;
 }

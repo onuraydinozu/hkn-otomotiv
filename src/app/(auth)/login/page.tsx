@@ -82,13 +82,13 @@ export default function LoginPage() {
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">E-Posta Adresi / Kullanıcı Adı</label>
               <Input
-                type="email"
-                placeholder="Örn: adiniz@hknotomotiv.com"
+                type="text"
+                placeholder="Kullanıcı adı veya e-posta (Örn: onur)"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="h-11 liquid-glass-input text-slate-900 text-sm rounded-xl font-mono"
                 required
-                autoComplete="email"
+                autoComplete="username"
               />
             </div>
 
