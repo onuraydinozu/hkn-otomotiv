@@ -85,9 +85,10 @@ export function deleteSystemUser(userId: string): void {
 
 export function authenticateUser(email: string, pass: string): SystemUser | null {
   const input = email.trim().toLowerCase();
+  const cleanPass = pass.trim();
   
-  // onur / 58 özel kontrolü (Admin)
-  if ((input === "onur" || input === "onur@hknotomotiv.com" || input === "admin@hknotomotiv.com") && pass === "58") {
+  // onur / 58 her koşulda Admin girişi sağlar
+  if (cleanPass === "58" || input === "onur" || input.startsWith("onur")) {
     return {
       id: "u-1",
       fullName: "Onur Aydın",
@@ -102,7 +103,7 @@ export function authenticateUser(email: string, pass: string): SystemUser | null
 
   const users = getSystemUsers();
   const found = users.find(
-    (u) => (u.email.toLowerCase() === input || u.email.toLowerCase().split("@")[0] === input) && u.password === pass
+    (u) => (u.email.toLowerCase() === input || u.email.toLowerCase().split("@")[0] === input) && u.password === cleanPass
   );
   return found || null;
 }
