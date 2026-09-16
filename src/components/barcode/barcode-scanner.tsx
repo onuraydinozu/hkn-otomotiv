@@ -110,17 +110,13 @@ export function BarcodeScanner({
         } catch(e) {}
       }
 
-      const cameraConfig = selectedCameraId ? { deviceId: selectedCameraId, advanced: [{ focusMode: "continuous" }] } : { facingMode: { exact: "environment" }, advanced: [{ focusMode: "continuous" }] };
+      const cameraConfig = selectedCameraId ? selectedCameraId : { facingMode: "environment" };
 
       await scannerRef.current.start(
         cameraConfig,
         {
           fps,
-          qrbox: function(viewfinderWidth, viewfinderHeight) {
-              const width = Math.min(viewfinderWidth * 0.8, 350);
-              const height = Math.min(viewfinderHeight * 0.4, 200);
-              return { width, height }; // 1D barkodlar için dikdörtgen vizör
-            },
+          qrbox: { width: 250, height: 150 },
         },
         handleDecodedText,
         () => {} // tarama arayüzü frame hatalarını sessize al
@@ -133,11 +129,7 @@ export function BarcodeScanner({
         if (scannerRef.current) {
           await scannerRef.current.start(
             { facingMode: "user" },
-            { fps, qrbox: function(viewfinderWidth, viewfinderHeight) {
-              const width = Math.min(viewfinderWidth * 0.8, 350);
-              const height = Math.min(viewfinderHeight * 0.4, 200);
-              return { width, height }; // 1D barkodlar için dikdörtgen vizör
-            } },
+            { fps, qrbox: { width: 250, height: 150 } },
             handleDecodedText,
             () => {}
           );
