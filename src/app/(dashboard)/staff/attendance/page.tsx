@@ -14,6 +14,27 @@ export default function StaffAttendancePage() {
   const [countdown, setCountdown] = useState(2);
   
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  // CANLI GÜVENLİK VE DONDURMA KONTROLÜ
+  useEffect(() => {
+    const checkSuspension = () => {
+      const rawUser = document.cookie.split("; ").find((c) => c.startsWith("hkn_user="))?.split("=").slice(1).join("=");
+      if (rawUser) {
+        const decodedUser = decodeURIComponent(rawUser);
+        const systemUsers = JSON.parse(localStorage.getItem("hkn_system_users") || "[]");
+        const activeUser = systemUsers.find(u => u.fullName === decodedUser);
+        
+        if (activeUser && activeUser.is_suspended) {
+          setStatus("ERROR");
+          setMessage("Hesabınız yöneticiniz tarafından askıya alınmıştır. İşlem yapamazsınız.");
+        }
+      }
+    };
+    if (status === "SCANNING_QR") {
+       checkSuspension();
+    }
+  }, [status]);
+
   const qrRef = useRef<Html5Qrcode | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 

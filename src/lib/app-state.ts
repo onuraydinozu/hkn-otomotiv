@@ -56,7 +56,7 @@ export interface SystemUser {
   role: "admin" | "staff" | "counter";
   roleName: string;
   status: "ACTIVE" | "PASSIVE";
-  createdAt: string;
+  createdAt: string; is_suspended?: boolean;
   permissions: UserPermissions;
 }
 

@@ -24,7 +24,7 @@ export default function AdminAttendancePage() {
     return () => clearInterval(interval);
   }, []);
 
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=HKN-STORE-GATE-1`;
+  const qrUrl = `https://quickchart.io/qr?size=300&text=HKN-STORE-GATE-1`;
 
   const formatTime = (isoString?: string) => {
     if (!isoString) return "--:--";
