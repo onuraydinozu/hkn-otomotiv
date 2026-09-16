@@ -131,6 +131,19 @@ export function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">): Syst
   return newUser;
 }
 
+
+export function updateSystemUser(updatedUser: SystemUser): void {
+  const users = getSystemUsers();
+  const index = users.findIndex(u => u.id === updatedUser.id);
+  if (index !== -1) {
+    users[index] = updatedUser;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("hkn_system_users", JSON.stringify(users));
+      window.dispatchEvent(new Event("hkn_users_updated"));
+    }
+  }
+}
+
 export function deleteSystemUser(userId: string): void {
   const current = getSystemUsers();
   const updated = current.filter((u) => u.id !== userId);

@@ -5,6 +5,7 @@ import { removeDeviceLock } from "@/app/actions/deviceLocks";
 import {
   getSystemUsers,
   saveSystemUser,
+  updateSystemUser,
   deleteSystemUser,
   SystemUser,
   UserPermissions,
@@ -87,7 +88,7 @@ export default function AdminUsersPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewingUser, setViewingUser] = useState<SystemUser | null>(null);
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<any>({
     fullName: "",
     email: "",
     password: "",
@@ -135,12 +136,22 @@ export default function AdminUsersPage() {
     setFormData((prev) => ({ ...prev, permissions: { ...prev.permissions, [key]: val } }));
   };
 
+  
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.fullName || !formData.email || !formData.password) return;
-    saveSystemUser(formData);
+    
+    if (formData.id) {
+       updateSystemUser(formData);
+       showToast(`"${formData.fullName}" başarıyla güncellendi.`);
+    } else {
+       saveSystemUser(formData);
+       showToast(`"${formData.fullName}" başarıyla eklendi.`);
+    }
+    
     setIsModalOpen(false);
-    showToast(`"${formData.fullName}" başarıyla eklendi. Artık hemen giriş yapabilir!`);
+    loadUsers();
+
     setFormData({
       fullName: "", email: "", password: "",
       role: "staff", roleName: "Depo & Sayım Sorumlusu",
@@ -187,7 +198,14 @@ export default function AdminUsersPage() {
         </div>
         <Button
           type="button"
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => {
+    setFormData({
+      fullName: "", email: "", password: "",
+      role: "staff", roleName: "Depo & Sayım Sorumlusu",
+      status: "ACTIVE", permissions: { ...STAFF_DEFAULT_PERMISSIONS },
+    });
+    setIsModalOpen(true);
+  }}
           className="gap-2 text-xs font-bold h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white shadow-md shadow-slate-900/10"
         >
           <UserPlus className="w-4 h-4 stroke-[2.5]" />
