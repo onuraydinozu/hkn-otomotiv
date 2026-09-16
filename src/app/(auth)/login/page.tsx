@@ -28,14 +28,23 @@ export default function LoginPage() {
     // Dinamik kullanıcı doğrulaması
     const authResult = authenticateUser(email, password);
 
+    
     if (!authResult) {
-      // Güvenlik: Eğer eşleşme yoksa genel hata ver
       setTimeout(() => {
         setLoading(false);
         setError("Geçersiz e-posta veya parola. Lütfen yöneticinizden yetki alınız.");
       }, 300);
       return;
     }
+    
+    if (authResult.is_suspended) {
+      setTimeout(() => {
+        setLoading(false);
+        setError("Hesabınız yöneticiniz tarafından askıya alınmıştır!");
+      }, 300);
+      return;
+    }
+
 
     // Role göre çerez ata
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
