@@ -38,8 +38,9 @@ import {
   ChevronDown,
   Check,
   Car,
+  Store,
   RefreshCcw,
-  Store
+  Zap,
 } from "lucide-react";
 
 interface TransactionLog {
@@ -184,7 +185,17 @@ export default function CounterAndStockEntryPage() {
     } catch {}
   };
 
-  // Anlık Arama ve Öneri Listesi
+  // Otomatik Temizleme ve Arama Çubuğuna Odaklanma (Option 6)
+  const resetSearchAndFocus = () => {
+    setTimeout(() => {
+      setSearchQuery("");
+      setMatchedParts([]);
+      const inputEl = document.getElementById("main-search-input");
+      if (inputEl) inputEl.focus();
+    }, 1200);
+  };
+
+  // Anlık Arama ve Akıllı Araç/Model Öneri Listesi ("Golf 7 balata" uyumlu - Option 2)
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
     const clean = val.trim().toLowerCase();
@@ -193,19 +204,61 @@ export default function CounterAndStockEntryPage() {
       return;
     }
 
-    const matches = partsCatalog.filter(
-      (p) =>
-        p.oem_number.toLowerCase().includes(clean) ||
-        p.hkn_sku.toLowerCase().includes(clean) ||
-        p.name.toLowerCase().includes(clean) ||
-        p.brand.toLowerCase().includes(clean) ||
-        p.barcodes.some((b) => b.toLowerCase().includes(clean))
-    );
+    const tokens = clean.split(/\s+/).filter(Boolean);
+
+    const matches = partsCatalog.filter((p) => {
+      const searchableText = [
+        p.oem_number,
+        p.hkn_sku,
+        p.name,
+        p.brand,
+        p.category,
+        ...(p.barcodes || []),
+        ...(p.compatibility || []).map((c) => `${c.make} ${c.model} ${c.engine_code || ""} ${c.years || ""}`),
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      return tokens.every((token) => searchableText.includes(token));
+    });
 
     setMatchedParts(matches);
     if (matches.length > 0) {
       setActivePart(matches[0]);
+      setSalePriceOverride(matches[0].sale_price);
     }
+  };
+
+  // Hızlı Stok Girişi (+1, +5) (Option 1)
+  const handleQuickAddStock = async (qty: number) => {
+    if (!activePart) return;
+    createCounterTransaction({
+      part_id: activePart.id,
+      type: "GIRIS",
+      payment_method: "TEDARIKCI_FATURA",
+      quantity: qty,
+      unit_price: activePart.cost_price || Math.round(activePart.sale_price * 0.65),
+      total_price: (activePart.cost_price || Math.round(activePart.sale_price * 0.65)) * qty,
+      shelf_code: activePart.locations[0]?.location_code ?? "B-02",
+      notes: "Hızlı Stok Girişi",
+    });
+
+    const newQty = activePart.available_stock + qty;
+    setActivePart({
+      ...activePart,
+      available_stock: newQty,
+      total_stock: activePart.total_stock + qty,
+    });
+    setPartsCatalog((prev) =>
+      prev.map((p) =>
+        p.id === activePart.id
+          ? { ...p, available_stock: newQty, total_stock: p.total_stock + qty }
+          : p
+      )
+    );
+    playBeep();
+    showToast(`+${qty} stok eklendi! Yeni Stok: ${newQty}`);
+    resetSearchAndFocus();
   };
 
   const selectPart = (part: PartWithInventory) => {
@@ -320,6 +373,7 @@ export default function CounterAndStockEntryPage() {
     } else {
       showToast(`${total.toLocaleString("tr-TR")} ₺ "${selectedUsta}" carisine yazıldı (Supabase Tetiklendi).`);
     }
+    resetSearchAndFocus();
   };
 
 
@@ -517,8 +571,9 @@ export default function CounterAndStockEntryPage() {
               <div className="relative flex-1 flex items-center">
                 <Search className="absolute left-4 w-5 h-5 text-slate-400" />
                 <Input
+                  id="main-search-input"
                   type="text"
-                  placeholder="OEM no, marka veya barkod yazın..."
+                  placeholder="Araç modeli (Örn: Golf 7 balata), OEM, marka veya barkod..."
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   className="w-full pl-12 pr-4 h-12 text-sm font-semibold rounded-xl bg-transparent border-0 focus-visible:ring-0 text-slate-900 placeholder:text-slate-400 font-mono"
@@ -547,40 +602,10 @@ export default function CounterAndStockEntryPage() {
               >
                 <RefreshCcw className="w-5 h-5" />
               </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsCameraOpen(!isCameraOpen)}
-                className={`h-12 w-12 p-0 flex-shrink-0 rounded-xl transition-all ${isCameraOpen ? "bg-slate-900 text-white border-slate-900" : "bg-white border-slate-200 text-slate-600"}`}
-              >
-                <QrCode className="w-5 h-5" />
-              </Button>
             </div>
 
-            {/* Kamera Okuyucu Ekranı (Eğer açıksa) */}
-            {isCameraOpen && (
-              <div className="mt-3 p-4 rounded-2xl liquid-glass-card border border-slate-200 shadow-sm animate-in fade-in zoom-in-95">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-orange-600" />
-                    Kamera ile Stok Sorgula
-                  </span>
-                  <button onClick={() => setIsCameraOpen(false)} className="text-slate-400 hover:text-slate-600">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <BarcodeScanner 
-                  onScan={(code) => {
-                    handleBarcodeScanned(code);
-                    setIsCameraOpen(false);
-                  }} 
-                />
-              </div>
-            )}
-
             {/* Arama Önerileri Açılır Menüsü */}
-            {matchedParts.length > 0 && !isCameraOpen && (
+            {matchedParts.length > 0 && (
               <div className="absolute top-full left-0 right-0 mt-2 rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden z-30 divide-y divide-slate-100 max-h-72 overflow-y-auto">
                 {matchedParts.map((p) => (
                   <button
@@ -702,6 +727,41 @@ export default function CounterAndStockEntryPage() {
                     />
                     <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">₺</span>
                   </div>
+                </div>
+              </div>
+
+              {/* HIZLI İŞLEM EYLEM BUTONLARI (Option 1: Tek Tıkla Stok Girişi / Satış) */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-2xl bg-slate-900 text-white shadow-md">
+                <span className="text-xs font-bold text-orange-400 flex items-center gap-1.5 uppercase tracking-wider">
+                  <Zap className="w-4 h-4 fill-orange-400" />
+                  <span>Hızlı Eylem:</span>
+                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAddStock(1)}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                  >
+                    <Plus className="w-4 h-4 stroke-[3]" />
+                    <span>+1 Stok Ekle</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAddStock(5)}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                  >
+                    <Plus className="w-4 h-4 stroke-[3]" />
+                    <span>+5 Stok Ekle</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmSale("CASH")}
+                    disabled={activePart.available_stock < 1}
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-40"
+                  >
+                    <Minus className="w-4 h-4 stroke-[3]" />
+                    <span>-1 Tezgâhtan Sat</span>
+                  </button>
                 </div>
               </div>
 

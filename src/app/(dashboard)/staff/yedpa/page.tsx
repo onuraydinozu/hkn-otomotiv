@@ -159,30 +159,11 @@ export default function YedpaBranchPage() {
               className="pl-10 h-12 rounded-xl border-slate-300 text-sm font-semibold shadow-inner"
             />
           </div>
-          <Button
-            type="button"
-            onClick={() => setShowScanner(!showScanner)}
-            className={`h-12 w-12 rounded-xl flex items-center justify-center transition-colors ${
-              showScanner ? "bg-orange-500 hover:bg-orange-600 text-white shadow-md" : "bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200"
-            }`}
-          >
-            <QrCode className="w-6 h-6" />
-          </Button>
-          <Button type="submit" className="h-12 px-6 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold hidden sm:flex">
+          <Button type="submit" className="h-12 px-6 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
             Sorgula
           </Button>
         </form>
       </div>
-
-      {/* Tarayıcı Alanı */}
-      {showScanner && (
-        <div className="rounded-2xl liquid-glass-card p-4 animate-in fade-in zoom-in-95 duration-200">
-          <BarcodeScanner onScan={(code) => {
-            lookupBarcode(code);
-            setShowScanner(false);
-          }} />
-        </div>
-      )}
 
       {/* Bildirim Mesajı */}
       {actionMessage && (
