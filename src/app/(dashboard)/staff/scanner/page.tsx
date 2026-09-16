@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
+
 import { MOCK_PARTS } from "@/lib/mock-data";
 import { getPartsWithInventory, createCounterTransaction, createPartInDb, addBarcodeToPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
@@ -327,7 +327,7 @@ export default function StaffScannerPage() {
             Hızlı Barkod & Raf Yönlendirme
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Kamera veya USB/Bluetooth el terminali ile okutun, raf konumu anında gelsin.
+            USB/Bluetooth el terminali ile okutun, raf konumu anında gelsin.
           </p>
         </div>
 
@@ -349,8 +349,16 @@ export default function StaffScannerPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Sol Kolon: Tarayıcı */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-2xl liquid-glass-card p-4">
-            <BarcodeScanner onScan={lookupBarcode} />
+          <div className="rounded-2xl liquid-glass-card p-6 text-center space-y-3">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-md">
+              <QrCode className="w-6 h-6 text-orange-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Otomatik Barkod Dinleyici Aktif</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                El terminali veya USB okuyucu ile barkodu tuttuğunuz anda ürün otomatik sorgulanır.
+              </p>
+            </div>
           </div>
 
           <div className="p-4 rounded-2xl liquid-glass-card text-xs text-slate-600 space-y-2.5">
@@ -682,7 +690,7 @@ export default function StaffScannerPage() {
               </div>
               <h3 className="text-base font-bold text-slate-900">Parça Okutulması Bekleniyor</h3>
               <p className="text-xs text-slate-500 max-w-sm mt-1">
-                Kamerayı barkoda tutabilir veya sol taraftaki test kodlarından birine tıklayarak hemen deneyebilirsiniz.
+                El terminali veya USB barkod okuyucu ile barkodu okutun, ya da sol taraftaki test kodlarından birine tıklayarak hemen deneyebilirsiniz.
               </p>
             </div>
           )}
