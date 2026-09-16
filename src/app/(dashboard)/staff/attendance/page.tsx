@@ -1,18 +1,22 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import { Html5Qrcode } from "html5-qrcode";
 import { processQRScan } from "@/app/actions/attendance";
-import { Camera, CheckCircle2, ShieldAlert, Fingerprint } from "lucide-react";
+import { Camera, CheckCircle2, ShieldAlert, Fingerprint, UserFocus, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function StaffAttendancePage() {
-  const [status, setStatus] = useState<"IDLE" | "SCANNING" | "PROCESSING" | "SUCCESS" | "ERROR">("IDLE");
+  const [status, setStatus] = useState<"IDLE" | "SCANNING_QR" | "SCANNING_FACE" | "PROCESSING" | "SUCCESS" | "ERROR">("IDLE");
   const [message, setMessage] = useState("");
-  const videoRef = useRef<HTMLVideoElement>(null);
-  
-  // LocalStorage Cihaz Kimliği (Device Fingerprint)
+  const [scannedQR, setScannedQR] = useState("");
   const [deviceId, setDeviceId] = useState("");
+  const [countdown, setCountdown] = useState(2);
+  
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const qrRef = useRef<Html5Qrcode | null>(null);
+
+  // Cihaz Kimliği Al/Oluştur
   useEffect(() => {
     let stored = localStorage.getItem("hkn_device_id");
     if (!stored) {
@@ -22,61 +26,91 @@ export default function StaffAttendancePage() {
     setDeviceId(stored);
   }, []);
 
-  // Kamera Başlatma (Yüz Tanıma için Arka Planda)
+  // 1. QR Kodu Okuma (Arka Kamera)
   useEffect(() => {
-    if (status === "SCANNING") {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
-        .then(stream => {
-          if (videoRef.current) videoRef.current.srcObject = stream;
-        })
-        .catch(err => {
-          setStatus("ERROR");
-          setMessage("Lütfen ön kamera izni verin!");
-        });
+    if (status === "SCANNING_QR") {
+      qrRef.current = new Html5Qrcode("qr-reader");
+      qrRef.current.start(
+        { facingMode: "environment" }, // Arka kamera tercih et
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        (decodedText) => {
+          // Başarılı okuma
+          if (qrRef.current) {
+            qrRef.current.stop().then(() => {
+              setScannedQR(decodedText);
+              setStatus("SCANNING_FACE");
+            }).catch(console.error);
+          }
+        },
+        () => {} // Hataları yoksay (her frame'de hata atar okuyamazsa)
+      ).catch((err) => {
+        setStatus("ERROR");
+        setMessage("Kamera başlatılamadı. Lütfen izin verin.");
+      });
     }
+
     return () => {
-      // Stream kapat
-      if (videoRef.current && videoRef.current.srcObject) {
-        const tracks = (videoRef.current.srcObject as MediaStream).getTracks();
-        tracks.forEach(track => track.stop());
+      if (qrRef.current && qrRef.current.isScanning) {
+        qrRef.current.stop().catch(console.error);
       }
     };
   }, [status]);
 
-  // QR Okuma Motoru
+  // 2. Yüz Tanıma (Ön Kamera)
   useEffect(() => {
-    let scanner: Html5QrcodeScanner | null = null;
-    if (status === "SCANNING") {
-      // Arka veya ana kamera ile QR okutma
-      scanner = new Html5QrcodeScanner("qr-reader", { fps: 10, qrbox: { width: 250, height: 250 } }, false);
-      scanner.render(
-        async (decodedText) => {
-          scanner?.clear();
-          handleScanned(decodedText);
-        },
-        () => {} // ignore errors
-      );
+    let stream: MediaStream | null = null;
+    let timer: NodeJS.Timeout;
+
+    if (status === "SCANNING_FACE") {
+      setCountdown(2);
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
+        .then((s) => {
+          stream = s;
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            videoRef.current.play();
+          }
+
+          // 2 saniye sonra otomatik fotoğraf çek
+          let timeLeft = 2;
+          timer = setInterval(() => {
+            timeLeft -= 1;
+            setCountdown(timeLeft);
+            if (timeLeft <= 0) {
+              clearInterval(timer);
+              takePhotoAndSubmit();
+            }
+          }, 1000);
+        })
+        .catch((err) => {
+          setStatus("ERROR");
+          setMessage("Ön kamera izni alınamadı!");
+        });
     }
+
     return () => {
-      if (scanner) scanner.clear().catch(e => console.error(e));
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (timer) clearInterval(timer);
     };
   }, [status]);
 
-  const handleScanned = async (qrCode: string) => {
+  const takePhotoAndSubmit = async () => {
     setStatus("PROCESSING");
-    
-    // 1. Snapshot Çek
     const canvas = document.createElement("canvas");
     if (videoRef.current) {
       canvas.width = videoRef.current.videoWidth;
       canvas.height = videoRef.current.videoHeight;
       const ctx = canvas.getContext("2d");
+      
+      // Selfie olduğu için aynalama yap (opsiyonel)
+      ctx?.translate(canvas.width, 0);
+      ctx?.scale(-1, 1);
+      
       ctx?.drawImage(videoRef.current, 0, 0);
     }
     const photoBase64 = canvas.toDataURL("image/jpeg", 0.8);
 
-    // 2. Sunucuya Gönder (Giriş / Çıkış)
-    const res = await processQRScan(deviceId, qrCode, photoBase64);
+    const res = await processQRScan(deviceId, scannedQR, photoBase64);
     
     if (res.success) {
       setStatus("SUCCESS");
@@ -96,49 +130,66 @@ export default function StaffAttendancePage() {
       </div>
       
       <h1 className="text-2xl font-black text-slate-900">Personel Giriş / Çıkış</h1>
-      <p className="text-sm text-slate-500 font-medium pb-4">
-        Cihazınız kilitlidir. Dükkandaki QR kodu okuturken ön kamera fotoğrafınızı otomatik çeker.
-      </p>
-
+      
       {status === "IDLE" && (
-        <Button onClick={() => setStatus("SCANNING")} className="w-full h-16 text-lg font-bold bg-emerald-600 hover:bg-emerald-700">
-          <Camera className="mr-2" /> QR Okuyucuyu Başlat
-        </Button>
+        <div className="space-y-6 mt-4">
+          <p className="text-sm text-slate-500 font-medium">
+            Duvarınızdaki QR kodu okutarak giriş veya çıkış işleminizi yapın. Yüz doğrulama otomatik sağlanacaktır.
+          </p>
+          <Button onClick={() => setStatus("SCANNING_QR")} className="w-full h-16 text-lg font-bold bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-lg shadow-emerald-600/30">
+            <Camera className="mr-2" /> QR Okutmaya Başla
+          </Button>
+        </div>
       )}
 
-      {status === "SCANNING" && (
-        <div className="space-y-4">
-          <div className="relative rounded-2xl overflow-hidden border-4 border-slate-900 shadow-2xl">
-            {/* Arka Planda Çalışan Selfie Kamerası (Sadece kanıt için) */}
-            <video ref={videoRef} autoPlay playsInline muted className="absolute top-0 right-0 w-24 h-32 object-cover border-b-2 border-l-2 border-slate-900 z-10 opacity-80" />
-            
-            {/* Ana QR Okuyucu */}
-            <div id="qr-reader" className="w-full bg-black min-h-[300px]" />
+      {status === "SCANNING_QR" && (
+        <div className="space-y-4 animate-in fade-in zoom-in duration-300">
+          <p className="font-bold text-slate-700">Adım 1: Dükkandaki QR'ı Okutun</p>
+          <div className="relative rounded-3xl overflow-hidden border-4 border-slate-900 shadow-2xl bg-black">
+            {/* HTML5 Qrcode buraya render edilecek (Daha temiz görünüm) */}
+            <div id="qr-reader" className="w-full min-h-[300px]" />
           </div>
-          <Button onClick={() => setStatus("IDLE")} variant="outline" className="w-full">İptal Et</Button>
+          <Button onClick={() => setStatus("IDLE")} variant="outline" className="w-full rounded-2xl font-bold">İptal Et</Button>
+        </div>
+      )}
+
+      {status === "SCANNING_FACE" && (
+        <div className="space-y-4 animate-in slide-in-from-right duration-300">
+          <p className="font-bold text-slate-700">Adım 2: Lütfen Kameraya Bakın</p>
+          <div className="relative rounded-3xl overflow-hidden border-4 border-emerald-500 shadow-2xl bg-black aspect-[3/4] max-h-[400px]">
+            <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
+            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+              <span className="text-7xl font-black text-white drop-shadow-lg animate-ping">{countdown}</span>
+            </div>
+            <div className="absolute bottom-4 left-0 right-0 text-center">
+              <span className="bg-emerald-600 text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-lg flex items-center justify-center w-max mx-auto">
+                <UserFocus className="w-4 h-4 mr-1" /> Yüz Kaydediliyor
+              </span>
+            </div>
+          </div>
         </div>
       )}
 
       {status === "PROCESSING" && (
-        <div className="py-12 flex flex-col items-center">
-          <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4" />
-          <p className="font-bold text-slate-600">Kimlik Doğrulanıyor ve Yüz Analizi Yapılıyor...</p>
+        <div className="py-20 flex flex-col items-center space-y-6">
+          <Loader2 className="w-12 h-12 text-emerald-600 animate-spin" />
+          <p className="font-bold text-slate-600 text-lg">Konum ve Yüz Doğrulanıyor...</p>
         </div>
       )}
 
       {status === "SUCCESS" && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-6 rounded-3xl space-y-4">
-          <CheckCircle2 className="w-16 h-16 mx-auto text-emerald-500" />
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-8 rounded-3xl space-y-4 shadow-lg animate-in zoom-in">
+          <CheckCircle2 className="w-20 h-20 mx-auto text-emerald-500" />
           <p className="font-black text-xl">{message}</p>
-          <Button onClick={() => setStatus("IDLE")} className="bg-emerald-600 hover:bg-emerald-700 w-full mt-4">Kapat</Button>
+          <Button onClick={() => setStatus("IDLE")} className="bg-emerald-600 hover:bg-emerald-700 w-full mt-4 rounded-xl font-bold h-12">Tamam</Button>
         </div>
       )}
 
       {status === "ERROR" && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-6 rounded-3xl space-y-4">
-          <ShieldAlert className="w-16 h-16 mx-auto text-rose-500" />
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-8 rounded-3xl space-y-4 shadow-lg animate-in shake">
+          <ShieldAlert className="w-20 h-20 mx-auto text-rose-500" />
           <p className="font-bold text-lg">{message}</p>
-          <Button onClick={() => setStatus("IDLE")} className="bg-rose-600 hover:bg-rose-700 w-full mt-4">Tekrar Dene</Button>
+          <Button onClick={() => setStatus("IDLE")} className="bg-rose-600 hover:bg-rose-700 w-full mt-4 rounded-xl font-bold h-12">Tekrar Dene</Button>
         </div>
       )}
     </div>
