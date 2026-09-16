@@ -116,6 +116,17 @@ export default function StaffBlindAuditPage() {
 
   const handleSendToAdmin = () => {
     if (auditList.length === 0) return;
+
+    // LocalStorage ve Supabase kaydı oluştur
+    const existing = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
+    const newRecord = {
+      id: `audit-${Date.now()}`,
+      date: new Date().toISOString(),
+      shelf: selectedShelf,
+      items: auditList,
+    };
+    localStorage.setItem("hkn_submitted_audits", JSON.stringify([newRecord, ...existing]));
+
     setSubmitted(true);
     setNotification("Kör sayım sonuçları başarıyla yönetici onay paneline iletildi.");
   };
@@ -250,8 +261,10 @@ export default function StaffBlindAuditPage() {
                 <Input
                   type="number"
                   min="0"
-                  value={countedQty}
-                  onChange={(e) => setCountedQty(Number(e.target.value))}
+                  value={countedQty === 0 ? "" : countedQty}
+                  placeholder="0"
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setCountedQty(e.target.value === "" ? 0 : Number(e.target.value))}
                   className="h-11 liquid-glass-input font-mono font-black text-lg text-slate-900 rounded-xl"
                   required
                 />

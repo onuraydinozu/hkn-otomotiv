@@ -224,7 +224,12 @@ export default function AdminAccountsPage() {
       a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       a.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
       a.taxNo.includes(searchQuery);
-    const matchType = selectedType === "ALL" || a.type === selectedType;
+
+    let matchType = true;
+    if (selectedType === "RECEIVABLE") matchType = a.balance > 0;
+    else if (selectedType === "PAYABLE") matchType = a.balance < 0;
+    else if (selectedType !== "ALL") matchType = a.type === selectedType;
+
     return matchSearch && matchType;
   });
 
@@ -334,19 +339,25 @@ export default function AdminAccountsPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            {["ALL", "YETKILI_SERVIS", "TOPTAN_MUSTERI", "TEDARIKCI"].map((type) => (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: "ALL", label: "Tümü" },
+              { id: "RECEIVABLE", label: "+ Alacaklarımız" },
+              { id: "PAYABLE", label: "- Borçlarımız" },
+              { id: "YETKILI_SERVIS", label: "Oto Servisleri" },
+              { id: "TEDARIKCI", label: "Tedarikçiler" },
+            ].map((item) => (
               <button
-                key={type}
+                key={item.id}
                 type="button"
-                onClick={() => setSelectedType(type)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  selectedType === type
+                onClick={() => setSelectedType(item.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  selectedType === item.id
                     ? "bg-slate-900 text-white shadow-sm"
                     : "bg-white/60 text-slate-600 hover:bg-white border border-slate-200/60"
                 }`}
               >
-                {type === "ALL" ? "Tümü" : type === "YETKILI_SERVIS" ? "Oto Servisleri" : type === "TOPTAN_MUSTERI" ? "Müşteriler" : "Tedarikçiler"}
+                {item.label}
               </button>
             ))}
           </div>

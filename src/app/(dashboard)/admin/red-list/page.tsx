@@ -301,8 +301,10 @@ export default function RedListPage() {
                       <input
                         type="number"
                         min="1"
-                        value={item.orderQty}
-                        onChange={(e) => handleQtyChange(item.id, Number(e.target.value))}
+                        placeholder="1"
+                        value={item.orderQty === 0 ? "" : item.orderQty}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => handleQtyChange(item.id, e.target.value === "" ? 0 : Number(e.target.value))}
                         className="w-16 h-9 rounded-lg border border-slate-200 px-2 font-bold text-center text-sm liquid-glass-input"
                       />
                       <span className="text-xs text-slate-500 font-sans">{item.unit}</span>
