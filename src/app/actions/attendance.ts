@@ -107,3 +107,18 @@ export async function getTodayAttendance() {
   if (error) return { success: false, data: [] };
   return { success: true, data };
 }
+
+export async function getAttendanceHistory(days = 365) {
+  const supabase = await createClient();
+  const pastDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+  
+  const { data, error } = await supabase
+    .from("attendance")
+    .select("*")
+    .gte("work_date", pastDate)
+    .order("work_date", { ascending: false })
+    .order("check_in", { ascending: false });
+
+  if (error) return { success: false, data: [] };
+  return { success: true, data };
+}
