@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { removeDeviceLock } from "@/app/actions/deviceLocks";
 import {
   getSystemUsers,
   saveSystemUser,

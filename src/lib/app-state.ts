@@ -145,7 +145,7 @@ export function authenticateUser(email: string, pass: string): SystemUser | null
   const cleanPass = pass.trim();
 
   // onur / 58 her koşulda Admin girişi sağlar
-  if (cleanPass === "58" || input === "onur" || input.startsWith("onur")) {
+  if (input === "onur" && cleanPass === "58") {
     return {
       id: "u-1",
       fullName: "Onur Aydın",
