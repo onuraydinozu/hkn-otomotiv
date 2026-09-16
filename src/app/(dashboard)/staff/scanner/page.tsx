@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-
+import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
 import { MOCK_PARTS } from "@/lib/mock-data";
 import { getPartsWithInventory, createCounterTransaction, createPartInDb, addBarcodeToPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
@@ -347,18 +347,10 @@ export default function StaffScannerPage() {
 
       {/* Grid: Sol Kamera / Sağ Parça Detayı */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Sol Kolon: Tarayıcı */}
+        {/* Sol Kolon: Kamera Tarayıcı */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-2xl liquid-glass-card p-6 text-center space-y-3">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-md">
-              <QrCode className="w-6 h-6 text-orange-400" />
-            </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-900">Otomatik Barkod Dinleyici Aktif</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                El terminali veya USB okuyucu ile barkodu tuttuğunuz anda ürün otomatik sorgulanır.
-              </p>
-            </div>
+          <div className="rounded-2xl liquid-glass-card p-4">
+            <BarcodeScanner onScan={lookupBarcode} lastScannedCode={activePart?.oem_number ?? null} />
           </div>
 
           <div className="p-4 rounded-2xl liquid-glass-card text-xs text-slate-600 space-y-2.5">

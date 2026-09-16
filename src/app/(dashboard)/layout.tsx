@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Wrench,
   QrCode,
@@ -18,18 +18,92 @@ import {
   FileSpreadsheet,
   Flame,
   Store,
-  Users
+  Users,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
+import { UserPermissions } from "@/lib/app-state";
 
-export default function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// Tüm menü öğelerinin tanımı (izin anahtarıyla birlikte)
+const ALL_NAV_ITEMS = [
+  { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter",   icon: Store,          permKey: "counter" as keyof UserPermissions },
+  { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa",    icon: Store,          permKey: "yedpa" as keyof UserPermissions },
+  { title: "Barkodlu Stok Girişi",     href: "/staff/scanner",  icon: QrCode,         permKey: "scanner" as keyof UserPermissions },
+  { title: "Kritik Stoklar (Sipariş)", href: "/admin/red-list", icon: Flame,          permKey: "red_list" as keyof UserPermissions },
+  { title: "Stok Listesi & Envanter",  href: "/admin/inventory",icon: Package,        permKey: "inventory" as keyof UserPermissions },
+  { title: "Depo Stok Sayımı",         href: "/staff/audit",    icon: EyeOff,         permKey: "audit_staff" as keyof UserPermissions },
+  { title: "Sayım Farkları",           href: "/admin/audit",    icon: FileSpreadsheet,permKey: "audit_admin" as keyof UserPermissions },
+  { title: "Cari Hesaplar",            href: "/admin/accounts", icon: Building2,      permKey: "accounts" as keyof UserPermissions },
+  { title: "Personel ve Yetkiler",     href: "/admin/users",    icon: Users,          permKey: "users" as keyof UserPermissions },
+];
+
+function readPermissionsCookie(): UserPermissions | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const raw = document.cookie
+      .split("; ")
+      .find((c) => c.startsWith("hkn_permissions="))
+      ?.split("=")
+      .slice(1)
+      .join("=");
+    if (!raw) return null;
+    return JSON.parse(decodeURIComponent(raw)) as UserPermissions;
+  } catch {
+    return null;
+  }
+}
+
+function readRoleCookie(): string {
+  if (typeof document === "undefined") return "staff";
+  const raw = document.cookie.split("; ").find((c) => c.startsWith("hkn_role="));
+  return raw?.split("=")[1] || "staff";
+}
+
+function readUserCookie(): string {
+  if (typeof document === "undefined") return "HK";
+  try {
+    const raw = document.cookie.split("; ").find((c) => c.startsWith("hkn_user="))?.split("=").slice(1).join("=");
+    if (!raw) return "HK";
+    const name = decodeURIComponent(raw);
+    const parts = name.split(" ");
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
+  } catch {
+    return "HK";
+  }
+}
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lastScannedGlobal, setLastScannedGlobal] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<UserPermissions | null>(null);
+  const [userRole, setUserRole] = useState("staff");
+  const [userInitials, setUserInitials] = useState("HK");
+
+  useEffect(() => {
+    const perms = readPermissionsCookie();
+    setPermissions(perms);
+    setUserRole(readRoleCookie());
+    setUserInitials(readUserCookie());
+  }, []);
+
+  // İzin kontrolü: admin her şeyi görebilir, diğerleri sadece izinli sayfaları
+  const visibleNavItems = ALL_NAV_ITEMS.filter((item) => {
+    if (userRole === "admin") return true;
+    if (!permissions) return true; // cookie yoksa tümünü göster (geçiş dönemi)
+    return permissions[item.permKey] === true;
+  });
+
+  // Sayfa erişim koruması — izin yoksa ilk erişilebilir sayfaya yönlendir
+  useEffect(() => {
+    if (!permissions || userRole === "admin") return;
+    const currentItem = ALL_NAV_ITEMS.find((item) => pathname.startsWith(item.href));
+    if (currentItem && !permissions[currentItem.permKey]) {
+      const first = visibleNavItems[0];
+      if (first) router.replace(first.href);
+    }
+  }, [pathname, permissions, userRole, visibleNavItems, router]);
 
   const handleGlobalScan = (barcode: string) => {
     setLastScannedGlobal(barcode);
@@ -45,65 +119,17 @@ export default function DashboardLayout({
 
   const handleLogout = () => {
     document.cookie = "hkn_role=; path=/; max-age=0";
+    document.cookie = "hkn_permissions=; path=/; max-age=0";
+    document.cookie = "hkn_user=; path=/; max-age=0";
     window.location.href = "/login";
   };
 
-  const navItems = [
-    {
-      title: "Hızlı Satış & Stok Sorgu",
-      href: "/staff/counter",
-      icon: Store,
-    },
-    {
-      title: "Yedpa Şubesi (Hakan Oto)",
-      href: "/staff/yedpa",
-      icon: Store,
-    },
-    {
-      title: "Barkodlu Stok Girişi",
-      href: "/staff/scanner",
-      icon: QrCode,
-    },
-    {
-      title: "Kritik Stoklar (Sipariş)",
-      href: "/admin/red-list",
-      icon: Flame,
-    },
-    {
-      title: "Stok Listesi & Envanter",
-      href: "/admin/inventory",
-      icon: Package,
-    },
-    {
-      title: "Depo Stok Sayımı",
-      href: "/staff/audit",
-      icon: EyeOff,
-    },
-    {
-      title: "Sayım Farkları",
-      href: "/admin/audit",
-      icon: FileSpreadsheet,
-    },
-    {
-      title: "Cari Hesaplar",
-      href: "/admin/accounts",
-      icon: Building2,
-    },
-    {
-      title: "Personel ve Yetkiler",
-      href: "/admin/users",
-      icon: Users,
-    },
-  ];
-
   return (
     <div className="flex min-h-screen liquid-mesh text-slate-900 relative">
-      {/* El Terminali Dinleyicisi */}
       <BarcodeListener onScan={handleGlobalScan} />
 
-      {/* Sol Sidebar (Desktop Liquid Glass) */}
+      {/* Sol Sidebar (Desktop) */}
       <aside className="hidden lg:flex flex-col w-64 liquid-glass border-r border-slate-200/70 z-20">
-        {/* Sidebar Header */}
         <div className="flex h-16 items-center gap-3 px-6 border-b border-slate-200/50">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white shadow-md shadow-slate-900/10">
             <Wrench className="h-4 w-4 stroke-[2.2]" />
@@ -112,18 +138,15 @@ export default function DashboardLayout({
             <div className="text-sm font-extrabold tracking-tight text-slate-900">
               HKN <span className="text-orange-600">PORTAL</span>
             </div>
-            <div className="text-[10px] text-slate-500 font-medium">
-              Yedek Parça & Depo
-            </div>
+            <div className="text-[10px] text-slate-500 font-medium">Yedek Parça & Depo</div>
           </div>
         </div>
 
-        {/* Navigasyon Linkleri */}
         <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           <div className="px-3 pb-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
             Operasyonel Modüller
           </div>
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive = pathname.startsWith(item.href);
             const Icon = item.icon;
             return (
@@ -143,9 +166,7 @@ export default function DashboardLayout({
           })}
         </div>
 
-        {/* Sidebar Footer */}
         <div className="p-4 border-t border-slate-200/50 space-y-3">
-          {/* El Terminali Durumu */}
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/70 border border-slate-200/70 text-xs shadow-sm">
             <div className="flex items-center gap-2 text-emerald-700 font-medium">
               <Radio className="w-3.5 h-3.5 animate-pulse" />
@@ -191,7 +212,7 @@ export default function DashboardLayout({
               </div>
             )}
             <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-xs font-mono shadow-sm shrink-0">
-              HK
+              {userInitials}
             </div>
           </div>
         </header>
@@ -199,7 +220,7 @@ export default function DashboardLayout({
         {/* Mobil Menü */}
         {mobileMenuOpen && (
           <div className="lg:hidden border-b border-slate-200 liquid-glass p-4 space-y-2">
-            {navItems.map((item) => (
+            {visibleNavItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -224,9 +245,7 @@ export default function DashboardLayout({
         )}
 
         {/* İçerik */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          {children}
-        </main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">{children}</main>
       </div>
     </div>
   );

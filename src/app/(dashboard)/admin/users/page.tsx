@@ -5,7 +5,11 @@ import {
   getSystemUsers,
   saveSystemUser,
   deleteSystemUser,
-  SystemUser
+  SystemUser,
+  UserPermissions,
+  ALL_PERMISSIONS,
+  STAFF_DEFAULT_PERMISSIONS,
+  COUNTER_DEFAULT_PERMISSIONS,
 } from "@/lib/app-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,15 +21,71 @@ import {
   CheckCircle2,
   X,
   Sparkles,
-  Lock
+  Lock,
+  ChevronDown,
+  ChevronUp,
+  ToggleLeft,
+  ToggleRight,
+  Eye,
 } from "lucide-react";
+
+// İzin tanımları — türkçe etiket + açıklama
+const PERMISSION_DEFS: { key: keyof UserPermissions; label: string; desc: string; group: string }[] = [
+  { key: "counter",     label: "Hızlı Satış & Stok Sorgu",   desc: "Tezgâhtan satış yapabilir, stok sorgulayabilir",    group: "Satış" },
+  { key: "yedpa",       label: "Yedpa Şubesi",               desc: "Yedpa şubesi sayfasına erişebilir",                group: "Satış" },
+  { key: "scanner",     label: "Barkodlu Stok Girişi",       desc: "Kamera/terminal ile barkod okutup stok girebilir", group: "Depo" },
+  { key: "audit_staff", label: "Depo Stok Sayımı (Kör)",     desc: "Kör sayım yapabilir (Stok miktarını görmez)",      group: "Depo" },
+  { key: "red_list",    label: "Kritik Stoklar & Sipariş",   desc: "Kritik stok listesini ve sipariş ekranını görebilir", group: "Yönetim" },
+  { key: "inventory",   label: "Stok Listesi & Envanter",    desc: "Tüm envanteri görebilir, Excel indirebilir",       group: "Yönetim" },
+  { key: "audit_admin", label: "Sayım Farkları",             desc: "Sayım farklarını onaylayabilir ve raporlayabilir",  group: "Yönetim" },
+  { key: "accounts",    label: "Cari Hesaplar",              desc: "Müşteri ve tedarikçi cari bakiyelerini görebilir", group: "Finans" },
+  { key: "users",       label: "Personel & Yetkiler",        desc: "Kullanıcı ekleyebilir, silebilir, yetki verebilir", group: "Admin" },
+];
+
+const GROUPS = ["Satış", "Depo", "Yönetim", "Finans", "Admin"];
+
+function PermissionToggle({
+  permKey,
+  value,
+  onChange,
+  disabled,
+}: {
+  permKey: keyof UserPermissions;
+  value: boolean;
+  onChange: (key: keyof UserPermissions, val: boolean) => void;
+  disabled?: boolean;
+}) {
+  const def = PERMISSION_DEFS.find((d) => d.key === permKey)!;
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onChange(permKey, !value)}
+      className={`w-full flex items-start justify-between gap-3 p-3 rounded-xl border transition-all text-left ${
+        value
+          ? "bg-emerald-50 border-emerald-200 hover:bg-emerald-100"
+          : "bg-white/60 border-slate-200 hover:bg-white"
+      } ${disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
+    >
+      <div className="flex-1 min-w-0">
+        <p className={`text-xs font-bold ${value ? "text-emerald-900" : "text-slate-700"}`}>{def.label}</p>
+        <p className="text-[10px] text-slate-500 mt-0.5 leading-relaxed">{def.desc}</p>
+      </div>
+      {value ? (
+        <ToggleRight className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+      ) : (
+        <ToggleLeft className="w-5 h-5 text-slate-400 flex-shrink-0 mt-0.5" />
+      )}
+    </button>
+  );
+}
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<SystemUser[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [viewingUser, setViewingUser] = useState<SystemUser | null>(null);
 
-  // Form State
   const [formData, setFormData] = useState({
     fullName: "",
     email: "",
@@ -33,11 +93,14 @@ export default function AdminUsersPage() {
     role: "staff" as SystemUser["role"],
     roleName: "Depo & Sayım Sorumlusu",
     status: "ACTIVE" as SystemUser["status"],
+    permissions: { ...STAFF_DEFAULT_PERMISSIONS } as UserPermissions,
   });
 
-  const loadUsers = () => {
-    setUsers(getSystemUsers());
-  };
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    Satış: true, Depo: true, Yönetim: false, Finans: false, Admin: false,
+  });
+
+  const loadUsers = () => setUsers(getSystemUsers());
 
   useEffect(() => {
     loadUsers();
@@ -56,27 +119,31 @@ export default function AdminUsersPage() {
       staff: "Depo & Sayım Sorumlusu",
       counter: "Tezgâh Satış Görevlisi",
     };
-    setFormData({
-      ...formData,
-      role,
-      roleName: roleNames[role],
-    });
+    const defaultPerms =
+      role === "admin"
+        ? { ...ALL_PERMISSIONS }
+        : role === "counter"
+        ? { ...COUNTER_DEFAULT_PERMISSIONS }
+        : { ...STAFF_DEFAULT_PERMISSIONS };
+
+    setFormData({ ...formData, role, roleName: roleNames[role], permissions: defaultPerms });
+  };
+
+  const handlePermChange = (key: keyof UserPermissions, val: boolean) => {
+    if (formData.role === "admin") return; // Admin her zaman tam yetkili
+    setFormData((prev) => ({ ...prev, permissions: { ...prev.permissions, [key]: val } }));
   };
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.fullName || !formData.email || !formData.password) return;
-
     saveSystemUser(formData);
     setIsModalOpen(false);
     showToast(`"${formData.fullName}" başarıyla eklendi. Artık hemen giriş yapabilir!`);
     setFormData({
-      fullName: "",
-      email: "",
-      password: "",
-      role: "staff",
-      roleName: "Depo & Sayım Sorumlusu",
-      status: "ACTIVE",
+      fullName: "", email: "", password: "",
+      role: "staff", roleName: "Depo & Sayım Sorumlusu",
+      status: "ACTIVE", permissions: { ...STAFF_DEFAULT_PERMISSIONS },
     });
   };
 
@@ -86,6 +153,11 @@ export default function AdminUsersPage() {
       showToast(`"${name}" sistemden silindi.`);
     }
   };
+
+  const toggleGroup = (g: string) =>
+    setExpandedGroups((prev) => ({ ...prev, [g]: !prev[g] }));
+
+  const enabledCount = Object.values(formData.permissions).filter(Boolean).length;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
@@ -97,7 +169,7 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      {/* Üst Başlık & Buton */}
+      {/* Başlık */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-200/80 border border-slate-300 text-slate-800 text-xs font-semibold mb-2">
@@ -109,10 +181,9 @@ export default function AdminUsersPage() {
             Personel ve Yetki Yönetimi
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Yeni personel hesabı oluşturun, şifre ve yetki belirleyin. Eklenen kullanıcılar anında giriş yapabilir.
+            Yeni personel hesabı oluşturun, her modül için erişim iznini ayrı ayrı belirleyin.
           </p>
         </div>
-
         <Button
           type="button"
           onClick={() => setIsModalOpen(true)}
@@ -123,16 +194,14 @@ export default function AdminUsersPage() {
         </Button>
       </div>
 
-      {/* Personel Tablosu (Liquid Glass) */}
+      {/* Personel Tablosu */}
       <div className="rounded-3xl liquid-glass-card overflow-hidden">
-        <div className="p-5 border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-5 border-b border-slate-200/70 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Users className="w-5 h-5 text-slate-500 shrink-0" />
+            <Users className="w-5 h-5 text-slate-500" />
             <h3 className="text-base font-extrabold text-slate-900">Mevcut Personeller</h3>
           </div>
-          <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full w-max">
-            {users.length} Kayıt
-          </span>
+          <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">{users.length} Kayıt</span>
         </div>
 
         <div className="overflow-x-auto">
@@ -140,23 +209,23 @@ export default function AdminUsersPage() {
             <thead className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600">
               <tr>
                 <th className="px-5 py-3.5">Ad Soyad</th>
-                <th className="px-5 py-3.5">E-Posta / Kullanıcı Adı</th>
+                <th className="px-5 py-3.5">Kullanıcı Adı</th>
                 <th className="px-5 py-3.5">Güvenlik</th>
-                <th className="px-5 py-3.5">Yetki / Rol</th>
-                <th className="px-5 py-3.5">Kayıt Tarihi</th>
+                <th className="px-5 py-3.5">Rol</th>
+                <th className="px-5 py-3.5">Aktif İzinler</th>
                 <th className="px-5 py-3.5 text-right">İşlem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {users.map((u) => {
+                const activePerms = Object.entries(u.permissions || {}).filter(([, v]) => v).length;
+                const totalPerms = PERMISSION_DEFS.length;
                 return (
                   <tr key={u.id} className="hover:bg-white/90 transition-colors">
                     <td className="px-5 py-4">
                       <span className="font-bold text-slate-900 block">{u.fullName}</span>
                     </td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-700">
-                      {u.email}
-                    </td>
+                    <td className="px-5 py-4 font-mono text-xs text-slate-700">{u.email}</td>
                     <td className="px-5 py-4 text-xs">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-mono text-[11px] font-bold border border-slate-200">
                         <Lock className="w-3 h-3 text-slate-500" />
@@ -172,11 +241,27 @@ export default function AdminUsersPage() {
                         {u.roleName}
                       </span>
                     </td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-500">
-                      {u.createdAt}
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1.5 rounded-full bg-slate-200 max-w-[80px] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-emerald-500 transition-all"
+                            style={{ width: `${(activePerms / totalPerms) * 100}%` }}
+                          />
+                        </div>
+                        <span className="text-xs font-bold text-slate-700 font-mono">{activePerms}/{totalPerms}</span>
+                        <button
+                          type="button"
+                          onClick={() => setViewingUser(u)}
+                          className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+                          title="İzinleri Görüntüle"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                     <td className="px-5 py-4 text-right">
-                      {u.email !== "admin@hknotomotiv.com" && (
+                      {u.email !== "admin@hknotomotiv.com" && u.email !== "onur" && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -196,87 +281,152 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
+      {/* İZİN GÖRÜNTÜLEME MODALI */}
+      {viewingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">{viewingUser.fullName}</h3>
+                <p className="text-xs text-slate-500">{viewingUser.roleName} • İzin Listesi</p>
+              </div>
+              <button type="button" onClick={() => setViewingUser(null)} className="p-2 rounded-xl hover:bg-slate-100 text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {PERMISSION_DEFS.map((def) => {
+                const hasIt = viewingUser.permissions?.[def.key] ?? false;
+                return (
+                  <div key={def.key} className={`flex items-center justify-between p-3 rounded-xl border ${hasIt ? "bg-emerald-50 border-emerald-200" : "bg-slate-50 border-slate-200"}`}>
+                    <div>
+                      <p className={`text-xs font-bold ${hasIt ? "text-emerald-900" : "text-slate-500"}`}>{def.label}</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{def.group}</p>
+                    </div>
+                    {hasIt ? (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Açık</span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">Kapalı</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <Button type="button" onClick={() => setViewingUser(null)} className="w-full h-11 rounded-xl bg-slate-900 text-white font-bold">
+              Kapat
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* YENİ PERSONEL EKLEME MODALI */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-2xl rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Yeni Personel Hesabı Oluştur</h3>
-                <p className="text-xs text-slate-500">Kullanıcı anında sisteme giriş yapabilecektir</p>
+                <p className="text-xs text-slate-500">Kullanıcı bilgileri ve modül erişim izinlerini belirleyin</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
-              >
+              <button type="button" onClick={() => setIsModalOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Personel Adı Soyadı *</label>
-                <Input
-                  required
-                  placeholder="Örn: Caner Yılmaz"
-                  value={formData.fullName}
-                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  className="h-10 liquid-glass-input text-xs"
-                />
+            <form onSubmit={handleCreateUser} className="space-y-5">
+              {/* Temel Bilgiler */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Personel Adı Soyadı *</label>
+                  <Input required placeholder="Örn: Caner Yılmaz" value={formData.fullName} onChange={(e) => setFormData({ ...formData, fullName: e.target.value })} className="h-10 liquid-glass-input text-xs" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Kullanıcı Adı / E-Posta *</label>
+                  <Input required placeholder="caner veya caner@hknotomotiv.com" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="h-10 liquid-glass-input text-xs font-mono" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Giriş Parolası *</label>
+                  <Input type="text" required placeholder="••••••••" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} className="h-10 liquid-glass-input text-xs font-mono" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Temel Rol</label>
+                  <select value={formData.role} onChange={(e) => handleRoleChange(e.target.value as SystemUser["role"])} className="w-full h-10 rounded-xl liquid-glass-input px-3 text-xs text-slate-900 font-bold outline-none">
+                    <option value="staff">Depo & Sayım Sorumlusu</option>
+                    <option value="counter">Tezgâh Satış Görevlisi</option>
+                    <option value="admin">Sistem Yöneticisi (Tam Yetkili)</option>
+                  </select>
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Kullanıcı Adı / E-Posta *</label>
-                <Input
-                  type="email"
-                  required
-                  placeholder="caner@hknotomotiv.com"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="h-10 liquid-glass-input text-xs font-mono"
-                />
-              </div>
+              {/* İzin Bölümü */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-orange-600" />
+                    <span className="text-sm font-extrabold text-slate-900">Modül Erişim İzinleri</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs font-mono font-bold px-2 py-0.5 rounded-full ${
+                      formData.role === "admin" ? "bg-purple-100 text-purple-700" : "bg-slate-100 text-slate-600"
+                    }`}>
+                      {formData.role === "admin" ? "Tüm İzinler (Admin)" : `${enabledCount} / ${PERMISSION_DEFS.length} Açık`}
+                    </span>
+                  </div>
+                </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Giriş Parolası *</label>
-                <Input
-                  type="text"
-                  required
-                  placeholder="••••••••"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="h-10 liquid-glass-input text-xs font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Yetki / Rol *</label>
-                <select
-                  value={formData.role}
-                  onChange={(e) => handleRoleChange(e.target.value as SystemUser["role"])}
-                  className="w-full h-10 rounded-xl liquid-glass-input px-3 text-xs text-slate-900 font-bold outline-none"
-                >
-                  <option value="staff">Depo & Sayım Sorumlusu (Kör Sayım + Depo)</option>
-                  <option value="counter">Tezgâh Satış Görevlisi (Hızlı POS + Satış)</option>
-                  <option value="admin">Sistem Yöneticisi (Tam Yetkili)</option>
-                </select>
+                {formData.role === "admin" ? (
+                  <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-center">
+                    <Sparkles className="w-5 h-5 text-purple-600 mx-auto mb-1" />
+                    <p className="text-xs font-bold text-purple-800">Sistem Yöneticisi tüm modüllere tam erişime sahiptir.</p>
+                    <p className="text-[10px] text-purple-600 mt-0.5">İzinler ayrıca kısıtlanamaz.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {GROUPS.map((group) => {
+                      const groupPerms = PERMISSION_DEFS.filter((d) => d.group === group);
+                      const anyEnabled = groupPerms.some((d) => formData.permissions[d.key]);
+                      const isOpen = expandedGroups[group];
+                      return (
+                        <div key={group} className="rounded-2xl border border-slate-200 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => toggleGroup(group)}
+                            className="w-full flex items-center justify-between p-3.5 bg-slate-50/80 hover:bg-slate-100/80 transition-colors"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full ${anyEnabled ? "bg-emerald-500" : "bg-slate-300"}`} />
+                              <span className="text-xs font-extrabold text-slate-900">{group}</span>
+                              <span className="text-[10px] text-slate-500">
+                                ({groupPerms.filter((d) => formData.permissions[d.key]).length}/{groupPerms.length})
+                              </span>
+                            </div>
+                            {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                          </button>
+                          {isOpen && (
+                            <div className="p-3 space-y-2 bg-white/60">
+                              {groupPerms.map((def) => (
+                                <PermissionToggle
+                                  key={def.key}
+                                  permKey={def.key}
+                                  value={formData.permissions[def.key]}
+                                  onChange={handlePermChange}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="flex gap-2 pt-3 border-t border-slate-200">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsModalOpen(false)}
-                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200"
-                >
+                <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)} className="w-1/2 h-11 rounded-xl bg-white border-slate-200">
                   Vazgeç
                 </Button>
-                <Button
-                  type="submit"
-                  className="w-1/2 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold"
-                >
-                  Hesabı Aç
+                <Button type="submit" className="w-1/2 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
+                  Hesabı Aç & Kaydet
                 </Button>
               </div>
             </form>

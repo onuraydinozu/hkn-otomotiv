@@ -383,3 +383,70 @@ export async function addBarcodeToPart(partId: string, newBarcode: string) {
   }
 }
 
+// 8. HAREKET GEÇMİŞİ (counter_transactions + parts join)
+export interface TransactionHistoryItem {
+  id: string;
+  created_at: string;
+  type: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  payment_method: string;
+  notes: string | null;
+  shelf_code: string | null;
+  part_id: string;
+  part_name: string;
+  part_sku: string;
+  part_oem: string;
+}
+
+export async function getTransactionHistory(limit = 100): Promise<TransactionHistoryItem[]> {
+  const supabase = createClient();
+  try {
+    const { data, error } = await supabase
+      .from("counter_transactions")
+      .select(`
+        id,
+        created_at,
+        type,
+        quantity,
+        unit_price,
+        total_price,
+        payment_method,
+        notes,
+        shelf_code,
+        part_id,
+        parts (
+          name,
+          hkn_sku,
+          oem_number
+        )
+      `)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) {
+      console.warn("Transaction history fetch error:", error?.message);
+      return [];
+    }
+
+    return data.map((row: any) => ({
+      id: row.id,
+      created_at: row.created_at,
+      type: row.type,
+      quantity: row.quantity || 0,
+      unit_price: Number(row.unit_price) || 0,
+      total_price: Number(row.total_price) || 0,
+      payment_method: row.payment_method || "",
+      notes: row.notes || null,
+      shelf_code: row.shelf_code || null,
+      part_id: row.part_id,
+      part_name: row.parts?.name || "Bilinmeyen Parça",
+      part_sku: row.parts?.hkn_sku || "-",
+      part_oem: row.parts?.oem_number || "-",
+    }));
+  } catch (err: any) {
+    console.error("Transaction history error:", err);
+    return [];
+  }
+}

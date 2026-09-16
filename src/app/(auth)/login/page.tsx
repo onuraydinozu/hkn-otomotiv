@@ -41,9 +41,23 @@ export default function LoginPage() {
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
     document.cookie = `hkn_role=${targetRole}; path=/; max-age=86400; SameSite=Lax`;
 
+    // İzinleri cookie'ye yaz (layout + middleware okuyacak)
+    const permsEncoded = encodeURIComponent(JSON.stringify(authResult.permissions));
+    document.cookie = `hkn_permissions=${permsEncoded}; path=/; max-age=86400; SameSite=Lax`;
+
+    // Kullanıcı ID'sini kaydet (hareket loglarında kullanmak için)
+    document.cookie = `hkn_user=${encodeURIComponent(authResult.fullName)}; path=/; max-age=86400; SameSite=Lax`;
+
     setTimeout(() => {
-      // Yönetici -> Envanter, Tezgâh/Personel -> Hızlı Tezgâh
-      const destination = targetRole === "admin" ? "/admin/inventory" : "/staff/counter";
+      // Yönetici -> Envanter, Tezgâh/Personel -> ilk erişilebilir sayfa
+      let destination = "/staff/counter";
+      if (targetRole === "admin") {
+        destination = "/admin/inventory";
+      } else if (!authResult.permissions.counter && authResult.permissions.scanner) {
+        destination = "/staff/scanner";
+      } else if (!authResult.permissions.counter && !authResult.permissions.scanner && authResult.permissions.audit_staff) {
+        destination = "/staff/audit";
+      }
       window.location.href = destination;
     }, 300);
   };
