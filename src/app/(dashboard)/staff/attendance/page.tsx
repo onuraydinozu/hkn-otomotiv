@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Html5Qrcode } from "html5-qrcode";
+import type { Html5Qrcode } from "html5-qrcode";
 import { processQRScan } from "@/app/actions/attendance";
 import { Camera, CheckCircle2, ShieldAlert, Fingerprint, UserFocus, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,48 +17,52 @@ export default function StaffAttendancePage() {
   const qrRef = useRef<Html5Qrcode | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Cihaz Kimliği Al/Oluştur
   useEffect(() => {
-    let stored = localStorage.getItem("hkn_device_id");
-    if (!stored) {
-      stored = crypto.randomUUID();
-      localStorage.setItem("hkn_device_id", stored);
+    if (typeof window !== "undefined") {
+      let stored = localStorage.getItem("hkn_device_id");
+      if (!stored) {
+        stored = crypto.randomUUID();
+        localStorage.setItem("hkn_device_id", stored);
+      }
+      setDeviceId(stored);
     }
-    setDeviceId(stored);
   }, []);
 
-  // 1. QR Kodu Okuma (Arka Kamera)
+  // 1. QR Kodu Okuma (Arka Kamera) - Dinamik Yükleme
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
 
     if (status === "SCANNING_QR") {
-      // DOM'un render edilmesi için kısa bir gecikme veriyoruz (Element not found hatasını önler)
       timeoutId = setTimeout(() => {
-        try {
-          qrRef.current = new Html5Qrcode("qr-reader");
-          qrRef.current.start(
-            { facingMode: "environment" },
-            { fps: 10, qrbox: { width: 250, height: 250 } },
-            (decodedText) => {
-              // Başarılı okuma anı
-              if (qrRef.current) {
-                const scanner = qrRef.current;
-                qrRef.current = null; // Cleanup'ın tekrar durdurmasını engelle
-                scanner.stop().then(() => {
-                  setScannedQR(decodedText);
-                  setStatus("SCANNING_FACE");
-                }).catch(err => console.error("QR durdurma hatası:", err));
-              }
-            },
-            () => {} // Hataları yoksay
-          ).catch((err) => {
-            setStatus("ERROR");
-            setMessage("Kamera başlatılamadı veya izin verilmedi.");
-          });
-        } catch (e) {
-          console.error("QR Okuyucu başlatılamadı:", e);
-        }
-      }, 100);
+        import("html5-qrcode").then((module) => {
+          try {
+            const H5QR = module.Html5Qrcode;
+            qrRef.current = new H5QR("qr-reader");
+            qrRef.current.start(
+              { facingMode: "environment" },
+              { fps: 10, qrbox: { width: 250, height: 250 } },
+              (decodedText) => {
+                if (qrRef.current) {
+                  const scanner = qrRef.current;
+                  qrRef.current = null;
+                  scanner.stop().then(() => {
+                    setScannedQR(decodedText);
+                    setStatus("SCANNING_FACE");
+                  }).catch(() => {});
+                }
+              },
+              () => {}
+            ).catch(() => {
+              setStatus("ERROR");
+              setMessage("Kamera başlatılamadı veya izin verilmedi.");
+            });
+          } catch (e) {
+            console.error("Başlatılamadı:", e);
+          }
+        }).catch(err => {
+          console.error("html5-qrcode yüklenemedi", err);
+        });
+      }, 300);
     }
 
     return () => {
@@ -77,6 +81,14 @@ export default function StaffAttendancePage() {
 
     if (status === "SCANNING_FACE") {
       setCountdown(2);
+      
+      // Desteklenmeyen tarayıcılarda çökmemesi için kontrol
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+         setStatus("ERROR");
+         setMessage("Tarayıcınız kamera kullanımını desteklemiyor.");
+         return;
+      }
+
       navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
         .then((s) => {
           stream = s;
