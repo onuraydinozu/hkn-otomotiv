@@ -14,7 +14,7 @@ interface BarcodeScannerProps {
 
 export function BarcodeScanner({
   onScan,
-  fps = 24,
+  fps = 10,
   qrbox = 240,
   lastScannedCode,
 }: BarcodeScannerProps) {
@@ -116,7 +116,7 @@ export function BarcodeScanner({
         cameraConfig,
         {
           fps,
-          qrbox: { width: 250, height: 150 },
+          
         },
         handleDecodedText,
         () => {} // tarama arayüzü frame hatalarını sessize al
@@ -129,7 +129,7 @@ export function BarcodeScanner({
         if (scannerRef.current) {
           await scannerRef.current.start(
             { facingMode: "user" },
-            { fps, qrbox: { width: 250, height: 150 } },
+            { fps },
             handleDecodedText,
             () => {}
           );
