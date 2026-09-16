@@ -567,42 +567,51 @@ export default function CounterAndStockEntryPage() {
         <div className="space-y-6">
           {/* Akıllı ve Sade Arama Kutusu */}
           <div className="relative">
-            <div className="p-2 rounded-2xl liquid-glass-card shadow-sm flex items-center gap-2">
-              <div className="relative flex-1 flex items-center">
-                <Search className="absolute left-4 w-5 h-5 text-slate-400" />
-                <Input
-                  id="main-search-input"
-                  type="text"
-                  placeholder="Araç modeli (Örn: Golf 7 balata), OEM, marka veya barkod..."
-                  value={searchQuery}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  className="w-full pl-12 pr-4 h-12 text-sm font-semibold rounded-xl bg-transparent border-0 focus-visible:ring-0 text-slate-900 placeholder:text-slate-400 font-mono"
-                  autoFocus
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery("");
-                      setMatchedParts([]);
-                    }}
-                    className="p-2 mr-2 text-slate-400 hover:text-slate-700"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (matchedParts.length > 0) {
+                selectPart(matchedParts[0]);
+              } else if (searchQuery.trim()) {
+                handleBarcodeScanned(searchQuery.trim());
+              }
+            }}>
+              <div className="p-2 rounded-2xl liquid-glass-card shadow-sm flex items-center gap-2">
+                <div className="relative flex-1 flex items-center">
+                  <Search className="absolute left-4 w-5 h-5 text-slate-400" />
+                  <Input
+                    id="main-search-input"
+                    type="text"
+                    placeholder="Araç modeli (Örn: Golf 7 balata), OEM, marka veya barkod..."
+                    value={searchQuery}
+                    onChange={(e) => handleSearchChange(e.target.value)}
+                    className="w-full pl-12 pr-4 h-12 text-sm font-semibold rounded-xl bg-transparent border-0 focus-visible:ring-0 text-slate-900 placeholder:text-slate-400 font-mono"
+                    autoFocus
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setMatchedParts([]);
+                      }}
+                      className="p-2 mr-2 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={loadData}
+                  title="Canlı Stok Verisini Yenile"
+                  className="h-12 w-12 p-0 flex-shrink-0 rounded-xl bg-white border-slate-200 text-slate-600 hover:text-orange-600 hover:border-orange-200 transition-colors"
+                >
+                  <RefreshCcw className="w-5 h-5" />
+                </Button>
               </div>
-              
-              <Button
-                type="button"
-                variant="outline"
-                onClick={loadData}
-                title="Canlı Stok Verisini Yenile"
-                className="h-12 w-12 p-0 flex-shrink-0 rounded-xl bg-white border-slate-200 text-slate-600 hover:text-orange-600 hover:border-orange-200 transition-colors"
-              >
-                <RefreshCcw className="w-5 h-5" />
-              </Button>
-            </div>
+            </form>
 
             {/* Arama Önerileri Açılır Menüsü */}
             {matchedParts.length > 0 && (
