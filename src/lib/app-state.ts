@@ -97,86 +97,71 @@ const DEFAULT_USERS: SystemUser[] = [
 ];
 
 // 1. KULLANICI YÖNETİMİ
-export function getSystemUsers(): SystemUser[] {
-  if (typeof window === "undefined") return DEFAULT_USERS;
-  const stored = localStorage.getItem("hkn_system_users");
-  if (!stored) {
-    localStorage.setItem("hkn_system_users", JSON.stringify(DEFAULT_USERS));
+import { createClient } from "./supabase/client";
+
+export async function getSystemUsers(): Promise<SystemUser[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase.from("hkn_mock_users").select("*").order("created_at", { ascending: false });
+  if (error || !data || data.length === 0) {
     return DEFAULT_USERS;
   }
-  try {
-    const parsed: SystemUser[] = JSON.parse(stored);
-    // Eski kayıtlarda permissions yoksa varsayılanları ekle
-    return parsed.map((u) => ({
-      ...u,
-      permissions: u.permissions || (u.role === "admin" ? ALL_PERMISSIONS : u.role === "counter" ? COUNTER_DEFAULT_PERMISSIONS : STAFF_DEFAULT_PERMISSIONS),
-    }));
-  } catch {
-    return DEFAULT_USERS;
-  }
+  return data.map(u => ({
+    ...u,
+    fullName: u.full_name,
+    roleName: u.role_name
+  }));
 }
 
-export function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">): SystemUser {
-  const current = getSystemUsers();
-  const newUser: SystemUser = {
-    ...user,
+export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">): Promise<SystemUser> {
+  const supabase = createClient();
+  const newUser = {
     id: `u-${Date.now()}`,
-    createdAt: new Date().toISOString().slice(0, 10),
+    full_name: user.fullName,
+    email: user.email,
+    password: user.password,
+    role: user.role,
+    role_name: user.roleName,
+    status: user.status,
+    permissions: user.permissions,
+    is_suspended: user.is_suspended || false
   };
-  const updated = [newUser, ...current];
-  if (typeof window !== "undefined") {
-    localStorage.setItem("hkn_system_users", JSON.stringify(updated));
-    window.dispatchEvent(new Event("hkn_users_updated"));
-  }
-  return newUser;
+  await supabase.from("hkn_mock_users").insert([newUser]);
+  return { ...user, id: newUser.id, createdAt: new Date().toISOString() };
 }
 
-
-export function updateSystemUser(updatedUser: SystemUser): void {
-  const users = getSystemUsers();
-  const index = users.findIndex(u => u.id === updatedUser.id);
-  if (index !== -1) {
-    users[index] = updatedUser;
-    if (typeof window !== "undefined") {
-      localStorage.setItem("hkn_system_users", JSON.stringify(users));
-      window.dispatchEvent(new Event("hkn_users_updated"));
-    }
-  }
+export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
+  const supabase = createClient();
+  await supabase.from("hkn_mock_users").update({
+    full_name: updatedUser.fullName,
+    email: updatedUser.email,
+    password: updatedUser.password,
+    role: updatedUser.role,
+    role_name: updatedUser.roleName,
+    status: updatedUser.status,
+    permissions: updatedUser.permissions,
+    is_suspended: updatedUser.is_suspended
+  }).eq("id", updatedUser.id);
 }
 
-export function deleteSystemUser(userId: string): void {
-  const current = getSystemUsers();
-  const updated = current.filter((u) => u.id !== userId);
-  if (typeof window !== "undefined") {
-    localStorage.setItem("hkn_system_users", JSON.stringify(updated));
-    window.dispatchEvent(new Event("hkn_users_updated"));
-  }
+export async function deleteSystemUser(userId: string): Promise<void> {
+  const supabase = createClient();
+  await supabase.from("hkn_mock_users").delete().eq("id", userId);
 }
 
-export function authenticateUser(email: string, pass: string): SystemUser | null {
+export async function authenticateUser(email: string, pass: string): Promise<SystemUser | null> {
   const input = email.trim().toLowerCase();
   const cleanPass = pass.trim();
 
-  // onur / 58 her koşulda Admin girişi sağlar
   if (input === "onur" && cleanPass === "58") {
     return {
-      id: "u-1",
-      fullName: "Onur Aydın",
-      email: "onur",
-      password: "58",
-      role: "admin",
-      roleName: "Sistem Yöneticisi",
-      status: "ACTIVE",
-      createdAt: "2026-01-01",
-      permissions: ALL_PERMISSIONS,
+      id: "u-1", fullName: "Onur Aydın", email: "onur", password: "58", role: "admin",
+      roleName: "Sistem Yöneticisi", status: "ACTIVE", createdAt: "2026-01-01", permissions: ALL_PERMISSIONS,
     };
   }
 
-  const users = getSystemUsers();
-  const found = users.find(
-    (u) =>
-      (u.email.toLowerCase() === input || u.email.toLowerCase().split("@")[0] === input) &&
-      u.password === cleanPass
+  const users = await getSystemUsers();
+  const found = users.find(u => 
+    (u.email.toLowerCase() === input || u.email.toLowerCase().split("@")[0] === input) && u.password === cleanPass
   );
   return found || null;
 }

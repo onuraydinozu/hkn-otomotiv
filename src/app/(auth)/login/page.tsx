@@ -20,13 +20,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     // Dinamik kullanıcı doğrulaması
-    const authResult = authenticateUser(email, password);
+    const authResult = await authenticateUser(email, password);
 
     
     if (!authResult) {

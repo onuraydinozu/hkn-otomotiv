@@ -102,7 +102,7 @@ export default function AdminUsersPage() {
     Satış: true, Depo: true, Yönetim: false, Finans: false, Admin: false,
   });
 
-  const loadUsers = () => setUsers(getSystemUsers());
+  const loadUsers = async () => setUsers(await getSystemUsers());
 
   useEffect(() => {
     loadUsers();
@@ -137,15 +137,15 @@ export default function AdminUsersPage() {
   };
 
   
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.fullName || !formData.email || !formData.password) return;
     
     if (formData.id) {
-       updateSystemUser(formData);
+       await updateSystemUser(formData);
        showToast(`"${formData.fullName}" başarıyla güncellendi.`);
     } else {
-       saveSystemUser(formData);
+       await saveSystemUser(formData);
        showToast(`"${formData.fullName}" başarıyla eklendi.`);
     }
     
@@ -159,9 +159,9 @@ export default function AdminUsersPage() {
     });
   };
 
-  const handleDelete = (userId: string, name: string) => {
+  const handleDelete = async (userId: string, name: string) => {
     if (confirm(`"${name}" adlı personeli silmek istediğinize emin misiniz?`)) {
-      deleteSystemUser(userId);
+      await deleteSystemUser(userId);
       showToast(`"${name}" sistemden silindi.`);
     }
   };

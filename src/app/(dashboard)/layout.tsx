@@ -119,7 +119,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     
-    const syncUser = () => {
+    const syncUser = async () => {
       setPermissions(readPermissionsCookie());
       setUserRole(readRoleCookie());
       setUserInitials(readUserCookie());
@@ -130,7 +130,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         const decodedUser = decodeURIComponent(rawUser);
         if (decodedUser !== "Onur Aydın") {
           try {
-            const systemUsers = JSON.parse(localStorage.getItem("hkn_system_users") || "[]");
+            const systemUsers = await getSystemUsers();
             const activeUser = systemUsers.find(u => u.fullName === decodedUser);
             
             if (!activeUser || activeUser.is_suspended) {
