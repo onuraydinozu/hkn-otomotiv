@@ -99,7 +99,7 @@ export default function AdminAttendancePage() {
                   </div>
                   
                   <div className="flex-1">
-                    <h4 className="font-black text-slate-900">{r.profiles?.full_name} <span className="text-[10px] font-bold bg-slate-100 px-2 py-0.5 rounded ml-2">{r.profiles?.role}</span></h4>
+                    <h4 className="font-black text-slate-900">{r.staff_name} </h4>
                     
                     <div className="flex gap-4 mt-2 text-sm">
                       <div className="text-emerald-700 font-bold bg-emerald-50 px-2 py-1 rounded-lg">

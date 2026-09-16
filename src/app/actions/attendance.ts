@@ -2,13 +2,17 @@
 
 import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
-import { v4 as uuidv4 } from "uuid"; // We will just use native crypto if uuid is not installed, wait next has crypto.
+import { cookies } from "next/headers"
 
 export async function processQRScan(deviceId: string, qrCode: string, photoBase64: string) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
   
-  if (!user) return { success: false, error: "Oturum açılmamış." };
+  // MOCK AUTH: Gerçek supabase auth yerine çerezden kullanıcı adını alıyoruz
+  const cookieStore = cookies();
+  const rawUserCookie = cookieStore.get("hkn_user")?.value;
+  
+  if (!rawUserCookie) return { success: false, error: "Oturum açılmamış (Lütfen giriş yapın)." };
+  const staffName = decodeURIComponent(rawUserCookie);
 
   // 1. QR Kod Doğrulaması (Sabit Dükkan Kodu)
   if (qrCode !== "HKN-STORE-GATE-1") {
@@ -16,29 +20,26 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
   }
 
   // 2. Cihaz Kilidi (Device Lock) Kontrolü
-  const { data: profile, error: profileErr } = await supabase
-    .from("profiles")
+  // "device_locks" adında basit bir tablo kullanacağız (Mock auth uyumlu)
+  const { data: lockData, error: lockErr } = await supabase
+    .from("device_locks")
     .select("device_id")
-    .eq("id", user.id)
+    .eq("staff_name", staffName)
     .single();
 
-  if (profileErr) return { success: false, error: "Profil bulunamadı." };
-
-  if (profile.device_id) {
-    // Daha önce cihaz kilitlenmiş, eşleşiyor mu?
-    if (profile.device_id !== deviceId) {
-      return { success: false, error: "Cihaz Uyuşmazlığı! Hesabınız başka bir telefona kilitlenmiş. Lütfen yöneticinizle görüşün." };
+  if (lockData) {
+    if (lockData.device_id !== deviceId) {
+      return { success: false, error: "Cihaz Uyuşmazlığı! Hesabınız başka bir telefona kilitlenmiş." };
     }
   } else {
-    // İlk giriş, cihazı bu hesaba kilitleyelim
-    await supabase.from("profiles").update({ device_id: deviceId }).eq("id", user.id);
+    // İlk giriş, cihazı bu isme kilitleyelim
+    await supabase.from("device_locks").insert({ staff_name: staffName, device_id: deviceId });
   }
 
   // 3. Selfie'yi Supabase Storage'a Yükleme
-  // Fotoğrafı base64 formatından buffer'a çevir (data:image/jpeg;base64,.....)
   const base64Data = photoBase64.replace(/^data:image\/\w+;base64,/, "");
   const buffer = Buffer.from(base64Data, 'base64');
-  const fileName = `${user.id}_${Date.now()}.jpg`;
+  const fileName = `${staffName.replace(/[^a-zA-Z0-9]/g, "")}_${Date.now()}.jpg`;
 
   const { data: uploadData, error: uploadError } = await supabase.storage
     .from("attendance_photos")
@@ -53,33 +54,32 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
   const photoUrl = publicUrlData.publicUrl;
 
   // 4. Günlük Kayıt Kontrolü (Giriş mi Çıkış mı?)
-  // Bugünkü kayıt var mı?
   const today = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
   
   const { data: existingRecord } = await supabase
     .from("attendance")
     .select("*")
-    .eq("user_id", user.id)
+    .eq("staff_name", staffName)
     .eq("work_date", today)
     .single();
 
   if (!existingRecord) {
-    // İLK OKUTMA = GİRİŞ (CHECK IN)
+    // İLK OKUTMA = GİRİŞ
     const { error: insertErr } = await supabase
       .from("attendance")
       .insert({
-        user_id: user.id,
+        staff_name: staffName,
         work_date: today,
         check_in: new Date().toISOString(),
         check_in_photo: photoUrl
       });
       
-    if (insertErr) return { success: false, error: "Giriş kaydedilemedi." };
+    if (insertErr) return { success: false, error: "Giriş kaydedilemedi: " + insertErr.message };
     revalidatePath("/");
     return { success: true, type: "CHECK_IN", message: "Giriş Başarılı! İyi çalışmalar." };
     
   } else {
-    // İKİNCİ OKUTMA = ÇIKIŞ (CHECK OUT)
+    // İKİNCİ OKUTMA = ÇIKIŞ
     if (existingRecord.check_out) {
        return { success: false, error: "Bugün zaten çıkış yapmışsınız!" };
     }
@@ -104,10 +104,7 @@ export async function getTodayAttendance() {
   
   const { data, error } = await supabase
     .from("attendance")
-    .select(`
-      id, check_in, check_out, check_in_photo, check_out_photo,
-      profiles ( full_name, role )
-    `)
+    .select("*")
     .eq("work_date", today)
     .order("check_in", { ascending: false });
 
