@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import type { Html5Qrcode } from "html5-qrcode";
 import { processQRScan } from "@/app/actions/attendance";
-import { Camera, CheckCircle2, ShieldAlert, Fingerprint, UserFocus, Loader2 } from "lucide-react";
+import { Camera, CheckCircle2, ShieldAlert, Fingerprint, User, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function StaffAttendancePage() {
@@ -190,7 +190,7 @@ export default function StaffAttendancePage() {
             </div>
             <div className="absolute bottom-4 left-0 right-0 text-center">
               <span className="bg-emerald-600 text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-lg flex items-center justify-center w-max mx-auto">
-                <UserFocus className="w-4 h-4 mr-1" /> Yüz Kaydediliyor
+                <User className="w-4 h-4 mr-1" /> Yüz Kaydediliyor
               </span>
             </div>
           </div>
