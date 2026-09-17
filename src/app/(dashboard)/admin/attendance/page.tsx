@@ -31,6 +31,103 @@ interface StaffSummary {
   todayMinutes: number;
   lastRecordDate?: string;
   isCurrentlyInStore: boolean;
+  lastCheckInPhoto?: string | null;
+  lastCheckOutPhoto?: string | null;
+  lastCheckInTime?: string;
+  lastCheckOutTime?: string;
+}
+
+// 2 YUVARLAK GİRİŞ-ÇIKIŞ FOTOĞRAF TASARIMI
+function TwoCirclePhotos({
+  checkInPhoto,
+  checkOutPhoto,
+  staffName,
+  checkInTime,
+  checkOutTime,
+  size = "md",
+  onPhotoClick,
+}: {
+  checkInPhoto?: string | null;
+  checkOutPhoto?: string | null;
+  staffName: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  size?: "sm" | "md" | "lg";
+  onPhotoClick?: (url: string, title: string, subtitle?: string) => void;
+}) {
+  const sizeClasses = {
+    sm: "w-9 h-9 text-[10px]",
+    md: "w-12 h-12 text-xs",
+    lg: "w-14 h-14 text-sm",
+  }[size];
+
+  const badgeClasses = {
+    sm: "text-[8px] px-1 py-0",
+    md: "text-[9px] px-1.5 py-0.2",
+    lg: "text-[10px] px-1.5 py-0.5",
+  }[size];
+
+  return (
+    <div className="flex items-center gap-2 flex-shrink-0">
+      {/* 1. GİRİŞ FOTOĞRAFI (YEŞİL YUVARLAK) */}
+      <div className="relative group flex flex-col items-center">
+        <button
+          type="button"
+          onClick={() => {
+            if (checkInPhoto && onPhotoClick) {
+              onPhotoClick(checkInPhoto, `${staffName} - Giriş Fotoğrafı`, checkInTime ? `Giriş Saati: ${checkInTime}` : undefined);
+            }
+          }}
+          disabled={!checkInPhoto}
+          className={`${sizeClasses} rounded-full overflow-hidden ring-2 ring-emerald-500 bg-emerald-50 shadow-sm flex items-center justify-center flex-shrink-0 transition-all ${
+            checkInPhoto ? "cursor-pointer hover:scale-105 hover:ring-emerald-600 active:scale-95" : "cursor-default"
+          }`}
+          title={checkInPhoto ? `Giriş Fotoğrafı (Büyütmek için tıkla) ${checkInTime ? `• ${checkInTime}` : ""}` : "Giriş fotoğrafı yok"}
+        >
+          {checkInPhoto ? (
+            <img src={checkInPhoto} alt={`${staffName} Giriş`} className="w-full h-full object-cover" />
+          ) : (
+            <span className="font-black text-emerald-700">{staffName.slice(0, 2).toUpperCase()}</span>
+          )}
+        </button>
+        <span
+          className={`absolute -bottom-1 bg-emerald-700 text-white font-extrabold rounded-full shadow-xs ring-1 ring-white ${badgeClasses} pointer-events-none`}
+        >
+          Giriş
+        </span>
+      </div>
+
+      {/* 2. ÇIKIŞ FOTOĞRAFI (TURUNCU YUVARLAK) */}
+      <div className="relative group flex flex-col items-center">
+        <button
+          type="button"
+          onClick={() => {
+            if (checkOutPhoto && onPhotoClick) {
+              onPhotoClick(checkOutPhoto, `${staffName} - Çıkış Fotoğrafı`, checkOutTime ? `Çıkış Saati: ${checkOutTime}` : undefined);
+            }
+          }}
+          disabled={!checkOutPhoto}
+          className={`${sizeClasses} rounded-full overflow-hidden ring-2 ${
+            checkOutPhoto ? "ring-orange-500 bg-orange-50 cursor-pointer hover:scale-105 hover:ring-orange-600 active:scale-95" : "ring-slate-300 bg-slate-100 cursor-default"
+          } shadow-sm flex items-center justify-center flex-shrink-0 transition-all`}
+          title={checkOutPhoto ? `Çıkış Fotoğrafı (Büyütmek için tıkla) ${checkOutTime ? `• ${checkOutTime}` : ""}` : "Henüz çıkış yapılmadı"}
+        >
+          {checkOutPhoto ? (
+            <img src={checkOutPhoto} alt={`${staffName} Çıkış`} className="w-full h-full object-cover" />
+          ) : (
+            <span className="font-bold text-slate-400 text-[10px]">Yok</span>
+          )}
+        </button>
+        <span
+          className={`absolute -bottom-1 ${
+            checkOutPhoto ? "bg-orange-600 text-white" : "bg-slate-500 text-slate-100"
+          } font-extrabold rounded-full shadow-xs ring-1 ring-white ${badgeClasses} pointer-events-none`}
+        >
+          Çıkış
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export default function AdminAttendancePage() {
@@ -40,6 +137,11 @@ export default function AdminAttendancePage() {
   const [activeTab, setActiveTab] = useState<"summary" | "today" | "history">("summary");
   const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [previewPhoto, setPreviewPhoto] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
 
   const fetchRecords = async () => {
     const [todayRes, historyRes] = await Promise.all([
@@ -106,6 +208,9 @@ export default function AdminAttendancePage() {
       }
     });
 
+    // En yeni kayıttan en eskiye doğru sırala
+    allRecords.sort((a, b) => new Date(b.check_in).getTime() - new Date(a.check_in).getTime());
+
     const summaryMap: Record<string, StaffSummary> = {};
 
     allRecords.forEach((r) => {
@@ -120,7 +225,21 @@ export default function AdminAttendancePage() {
           todayMinutes: 0,
           lastRecordDate: r.work_date,
           isCurrentlyInStore: false,
+          lastCheckInPhoto: r.check_in_photo || null,
+          lastCheckOutPhoto: r.check_out_photo || null,
+          lastCheckInTime: formatTime(r.check_in),
+          lastCheckOutTime: r.check_out ? formatTime(r.check_out) : undefined,
         };
+      } else {
+        // En güncel fotoğrafları eksikse tamamla
+        if (!summaryMap[name].lastCheckInPhoto && r.check_in_photo) {
+          summaryMap[name].lastCheckInPhoto = r.check_in_photo;
+          summaryMap[name].lastCheckInTime = formatTime(r.check_in);
+        }
+        if (!summaryMap[name].lastCheckOutPhoto && r.check_out_photo) {
+          summaryMap[name].lastCheckOutPhoto = r.check_out_photo;
+          summaryMap[name].lastCheckOutTime = formatTime(r.check_out);
+        }
       }
 
       const checkInDate = new Date(r.check_in);
@@ -185,6 +304,55 @@ export default function AdminAttendancePage() {
       return matchStaff && matchSearch;
     });
   }, [historyRecords, selectedStaffFilter, searchQuery]);
+
+  // Geçmiş Kayıtları Tarihe Göre Grupla (3. Görsel Karışıklığını Çözen Düzenli & Şık Görünüm)
+  const groupedHistory = useMemo(() => {
+    const groups: { [date: string]: any[] } = {};
+    filteredHistory.forEach((r) => {
+      const d = r.work_date || (r.check_in ? r.check_in.slice(0, 10) : "Bilinmeyen Tarih");
+      if (!groups[d]) groups[d] = [];
+      groups[d].push(r);
+    });
+
+    const sortedDates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
+    return sortedDates.map((date) => {
+      const items = groups[date].sort(
+        (a, b) => new Date(b.check_in).getTime() - new Date(a.check_in).getTime()
+      );
+      const totalMins = items.reduce(
+        (sum, item) => sum + calculateHoursMinutes(item.check_in, item.check_out),
+        0
+      );
+      return {
+        date,
+        items,
+        totalMins,
+      };
+    });
+  }, [filteredHistory]);
+
+  const formatGroupDateTitle = (dateStr: string) => {
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      const yesterdayStr = yesterday.toISOString().slice(0, 10);
+
+      const d = new Date(dateStr);
+      const formatted = d.toLocaleDateString("tr-TR", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        weekday: "long",
+      });
+
+      if (dateStr === todayStr) return `Bugün • ${formatted}`;
+      if (dateStr === yesterdayStr) return `Dün • ${formatted}`;
+      return formatted;
+    } catch {
+      return dateStr;
+    }
+  };
 
   // CSV Ekstre İndir
   const handleExportCSV = () => {
@@ -403,23 +571,29 @@ export default function AdminAttendancePage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3">
-                  {filteredSummaries.map((s, idx) => (
+                  {filteredSummaries.map((s) => (
                     <div
                       key={s.staffName}
-                      className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div className="flex items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-slate-100 to-slate-200 border border-slate-300 flex items-center justify-center font-black text-slate-700 text-sm shadow-inner relative">
-                          {s.staffName.slice(0, 2).toUpperCase()}
-                          {s.isCurrentlyInStore && (
-                            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white" title="Şu an dükkanda" />
-                          )}
-                        </div>
+                        {/* 2 YUVARLAK GİRİŞ-ÇIKIŞ FOTOĞRAFI TASARIMI */}
+                        <TwoCirclePhotos
+                          checkInPhoto={s.lastCheckInPhoto}
+                          checkOutPhoto={s.lastCheckOutPhoto}
+                          staffName={s.staffName}
+                          checkInTime={s.lastCheckInTime}
+                          checkOutTime={s.lastCheckOutTime}
+                          size="md"
+                          onPhotoClick={(url, title, sub) => setPreviewPhoto({ url, title, subtitle: sub })}
+                        />
+
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="font-extrabold text-slate-900 text-sm">{s.staffName}</h4>
                             {s.isCurrentlyInStore ? (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
                                 Dükkanda (Çalışıyor)
                               </span>
                             ) : (
@@ -428,15 +602,15 @@ export default function AdminAttendancePage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
+                          <p className="text-[11px] text-slate-500 mt-1">
                             Bugün: <strong className="text-slate-800 font-mono">{formatMinutesToHours(s.todayMinutes)}</strong> • Toplam {s.totalDays} iş günü
                           </p>
                         </div>
                       </div>
 
                       {/* HAFTA VE AY SÜRELERİ KUTULARI */}
-                      <div className="flex items-center gap-3 sm:justify-end">
-                        <div className="px-4 py-2 rounded-xl bg-blue-50/80 border border-blue-200/80 text-center min-w-[105px]">
+                      <div className="flex items-center gap-2.5 sm:justify-end">
+                        <div className="px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/80 text-center min-w-[95px]">
                           <span className="text-[10px] font-bold text-blue-700 uppercase tracking-wider block">
                             Bu Hafta
                           </span>
@@ -445,7 +619,7 @@ export default function AdminAttendancePage() {
                           </span>
                         </div>
 
-                        <div className="px-4 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-center min-w-[105px]">
+                        <div className="px-3.5 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-center min-w-[95px]">
                           <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider block">
                             Bu Ay
                           </span>
@@ -454,7 +628,7 @@ export default function AdminAttendancePage() {
                           </span>
                         </div>
 
-                        <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-center min-w-[95px] hidden sm:block">
+                        <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-center min-w-[85px] hidden sm:block">
                           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                             Tüm Zaman
                           </span>
@@ -482,49 +656,46 @@ export default function AdminAttendancePage() {
               ) : (
                 <div className="grid grid-cols-1 gap-3">
                   {records.map((r) => (
-                    <div key={r.id} className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex items-center gap-4">
-                      {/* Selfie Fotoğrafları */}
-                      <div className="flex gap-1.5 flex-shrink-0">
-                        <div className="w-14 h-14 bg-slate-100 rounded-2xl overflow-hidden border-2 border-emerald-300 shadow-sm relative group" title="Giriş Selfie">
-                          {r.check_in_photo ? (
-                            <img src={r.check_in_photo} alt="Giriş" className="w-full h-full object-cover" />
-                          ) : (
-                            <Users className="w-6 h-6 text-slate-300 m-auto mt-4" />
-                          )}
-                        </div>
-                        {r.check_out_photo && (
-                          <div className="w-14 h-14 bg-slate-100 rounded-2xl overflow-hidden border-2 border-orange-300 shadow-sm relative group" title="Çıkış Selfie">
-                            <img src={r.check_out_photo} alt="Çıkış" className="w-full h-full object-cover" />
+                    <div key={r.id} className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        {/* 2 YUVARLAK GİRİŞ-ÇIKIŞ FOTOĞRAFI TASARIMI */}
+                        <TwoCirclePhotos
+                          checkInPhoto={r.check_in_photo}
+                          checkOutPhoto={r.check_out_photo}
+                          staffName={r.staff_name}
+                          checkInTime={formatTime(r.check_in)}
+                          checkOutTime={r.check_out ? formatTime(r.check_out) : undefined}
+                          size="md"
+                          onPhotoClick={(url, title, sub) => setPreviewPhoto({ url, title, subtitle: sub })}
+                        />
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-extrabold text-slate-900 text-sm truncate">{r.staff_name}</h4>
+                            {r.latitude && (
+                              <a
+                                href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 hover:bg-blue-100 font-bold"
+                              >
+                                📍 Harita
+                              </a>
+                            )}
                           </div>
-                        )}
-                      </div>
 
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-extrabold text-slate-900 text-sm truncate">{r.staff_name}</h4>
-                          {r.latitude && (
-                            <a
-                              href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 hover:bg-blue-100 font-bold"
-                            >
-                              📍 Harita
-                            </a>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-3 mt-1.5 text-xs font-semibold">
-                          <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                            Giriş: {formatTime(r.check_in)}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-lg border ${
-                            r.check_out
-                              ? "text-slate-700 bg-slate-100 border-slate-200"
-                              : "text-orange-700 bg-orange-50 border-orange-200 animate-pulse font-bold"
-                          }`}>
-                            Çıkış: {r.check_out ? formatTime(r.check_out) : "--:-- (Dükkanda)"}
-                          </span>
+                          <div className="flex items-center gap-2 mt-1.5 text-xs font-semibold flex-wrap">
+                            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 font-mono">
+                              Giriş: {formatTime(r.check_in)}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-lg border font-mono ${
+                              r.check_out
+                                ? "text-slate-700 bg-slate-100 border-slate-200"
+                                : "text-orange-700 bg-orange-50 border-orange-200 font-bold"
+                            }`}>
+                              Çıkış: {r.check_out ? formatTime(r.check_out) : "Devam Ediyor (Dükkanda)"}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
@@ -541,55 +712,151 @@ export default function AdminAttendancePage() {
             </div>
           )}
 
-          {/* 3. SEKME: GEÇMİŞ TÜM KAYITLAR */}
+          {/* 3. SEKME: GEÇMİŞ TÜM KAYITLAR - TARİHE GÖRE TEMİZ & DÜZENLİ GRUPLANDI */}
           {activeTab === "history" && (
-            <div className="space-y-3">
+            <div className="space-y-6">
               {loading ? (
                 <div className="p-12 text-center text-slate-400 text-xs font-bold animate-pulse">Yükleniyor...</div>
-              ) : filteredHistory.length === 0 ? (
+              ) : groupedHistory.length === 0 ? (
                 <div className="p-12 bg-white rounded-3xl border border-slate-200 text-center text-slate-400 text-xs font-bold">
                   Arama kriterlerine uygun geçmiş kayıt bulunamadı.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {filteredHistory.map((r) => (
-                    <div key={r.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 bg-slate-100 rounded-xl overflow-hidden border border-slate-200 flex-shrink-0">
-                          {r.check_in_photo ? (
-                            <img src={r.check_in_photo} alt="Giriş" className="w-full h-full object-cover" />
-                          ) : (
-                            <Users className="w-5 h-5 text-slate-300 m-auto mt-3" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-extrabold text-slate-900 text-xs truncate">{r.staff_name}</h4>
-                            <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px] font-bold font-mono">
-                              {r.work_date}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
-                            Giriş: {formatTime(r.check_in)} • Çıkış: {r.check_out ? formatTime(r.check_out) : "Belirtilmedi"}
-                          </p>
-                        </div>
+                groupedHistory.map((group) => (
+                  <div key={group.date} className="space-y-2.5">
+                    {/* Tarih Başlığı ve Günlük Özet Barı */}
+                    <div className="flex items-center justify-between bg-slate-100/90 px-4 py-2 rounded-xl border border-slate-200/90 shadow-xs">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                        <span className="font-extrabold text-slate-800 text-xs">
+                          {formatGroupDateTitle(group.date)}
+                        </span>
                       </div>
-
-                      <div className="text-right flex-shrink-0">
-                        <p className="text-[10px] font-bold text-slate-400 uppercase">Çalışma</p>
-                        <p className="text-sm font-black text-slate-800 font-mono">
-                          {formatMinutesToHours(calculateHoursMinutes(r.check_in, r.check_out))}
-                        </p>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500 font-bold">
+                        <span>{group.items.length} Personel Girişi</span>
+                        <span>•</span>
+                        <span className="text-indigo-700 font-mono font-black">
+                          Günlük Toplam: {formatMinutesToHours(group.totalMins)}
+                        </span>
                       </div>
                     </div>
-                  ))}
-                </div>
+
+                    {/* Günün Kayıtları */}
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-100 overflow-hidden">
+                      {group.items.map((r) => (
+                        <div
+                          key={r.id}
+                          className="p-3.5 sm:p-4 hover:bg-slate-50/70 transition-colors flex items-center justify-between gap-4"
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            {/* 2 YUVARLAK GİRİŞ-ÇIKIŞ FOTOĞRAFI */}
+                            <TwoCirclePhotos
+                              checkInPhoto={r.check_in_photo}
+                              checkOutPhoto={r.check_out_photo}
+                              staffName={r.staff_name}
+                              checkInTime={formatTime(r.check_in)}
+                              checkOutTime={r.check_out ? formatTime(r.check_out) : undefined}
+                              size="md"
+                              onPhotoClick={(url, title, sub) => setPreviewPhoto({ url, title, subtitle: sub })}
+                            />
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">
+                                  {r.staff_name}
+                                </h4>
+                                {r.latitude && (
+                                  <a
+                                    href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200 hover:bg-blue-100 font-bold"
+                                  >
+                                    📍 Konum
+                                  </a>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 mt-1 text-[11px] font-semibold text-slate-600 flex-wrap">
+                                <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 font-mono">
+                                  Giriş: {formatTime(r.check_in)}
+                                </span>
+                                <span className="text-slate-400">•</span>
+                                <span className={`px-1.5 py-0.5 rounded border font-mono ${
+                                  r.check_out
+                                    ? "text-orange-700 bg-orange-50 border-orange-200"
+                                    : "text-slate-500 bg-slate-100 border-slate-200"
+                                }`}>
+                                  Çıkış: {r.check_out ? formatTime(r.check_out) : "Belirtilmedi"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right flex-shrink-0">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                              Çalışma Süresi
+                            </span>
+                            <span className="text-xs sm:text-sm font-black text-slate-800 font-mono bg-slate-100 px-2.5 py-1 rounded-xl inline-block mt-0.5">
+                              {formatMinutesToHours(calculateHoursMinutes(r.check_in, r.check_out))}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           )}
         </div>
 
       </div>
+
+      {/* FOTOĞRAF BÜYÜTME (LIGHTBOX) MODALI */}
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-5 max-w-sm w-full shadow-2xl border border-slate-200 space-y-3 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">{previewPhoto.title}</h3>
+                {previewPhoto.subtitle && (
+                  <p className="text-xs text-slate-500 font-mono font-medium">{previewPhoto.subtitle}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="w-full aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shadow-inner">
+              <img
+                src={previewPhoto.url}
+                alt={previewPhoto.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            <Button
+              type="button"
+              onClick={() => setPreviewPhoto(null)}
+              className="w-full h-10 rounded-xl bg-slate-900 text-white font-bold text-xs"
+            >
+              Kapat
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
