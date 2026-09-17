@@ -337,8 +337,32 @@ export async function getPartsWithInventory(forceRefresh = false): Promise<PartW
         };
       });
 
-    savePartsToLocalCache(mapped);
-    return mapped;
+    // Çift kayıtları (aynı barkod veya aynı oem_number) birleştir ve tekil yap
+    const deduplicatedMap = new Map<string, PartWithInventory>();
+    for (const item of mapped) {
+      const cleanBc = item.barcode?.trim();
+      const cleanOem = item.oem_number?.trim();
+      const key = (cleanBc || cleanOem || item.sku?.trim() || item.id).toUpperCase();
+      
+      if (deduplicatedMap.has(key)) {
+        const existing = deduplicatedMap.get(key)!;
+        existing.stock_quantity += item.stock_quantity;
+        existing.total_stock += item.total_stock;
+        existing.available_stock += item.available_stock;
+        if (existing.locations[0] && item.locations[0]) {
+          existing.locations[0].quantity += item.locations[0].quantity;
+        }
+        if (item.barcodes && item.barcodes.length > 0) {
+          existing.barcodes = Array.from(new Set([...existing.barcodes, ...item.barcodes]));
+        }
+      } else {
+        deduplicatedMap.set(key, { ...item });
+      }
+    }
+    const finalMapped = Array.from(deduplicatedMap.values());
+
+    savePartsToLocalCache(finalMapped);
+    return finalMapped;
   } catch (err) {
     console.error("Supabase connection error:", err);
     const fallback = cached || _memoryPartsCache || MOCK_PARTS;
@@ -689,6 +713,60 @@ export async function createPartInDb(part: {
     const cleanBarcode = (part.barcode || cleanOem).trim().toUpperCase();
     const salePrice = Number(part.sale_price) || 0;
     const initQty = Number(part.initial_quantity) || 0;
+
+    // 0. Çift Kayıt Önleme: Barcode, OEM veya SKU ile mevcut parçayı kontrol et
+    let existingPart: any = null;
+    const lookupQueries: string[] = [];
+    if (cleanBarcode) lookupQueries.push(`barcode.eq.${cleanBarcode}`);
+    if (cleanOem) lookupQueries.push(`oem_number.eq.${cleanOem}`);
+    if (cleanSku) lookupQueries.push(`sku.eq.${cleanSku}`);
+
+    if (lookupQueries.length > 0) {
+      const { data: found } = await supabase
+        .from("parts")
+        .select("*")
+        .or(lookupQueries.join(","))
+        .limit(1)
+        .maybeSingle();
+
+      if (found) existingPart = found;
+    }
+
+    if (existingPart) {
+      // Parça zaten mevcut, çift kart açmak yerine stoğu artır ve mevcut parçayı döndür
+      const updatedStock = (existingPart.stock_quantity || 0) + initQty;
+      await supabase
+        .from("parts")
+        .update({
+          stock_quantity: updatedStock,
+          location_id: locationId || existingPart.location_id,
+          sale_price_try: salePrice > 0 ? salePrice : existingPart.sale_price_try,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existingPart.id);
+
+      if (initQty > 0) {
+        await supabase.from("transactions").insert([{
+          part_id: existingPart.id,
+          type: "IN",
+          payment_method: "CASH",
+          quantity: initQty,
+          unit_price: salePrice || existingPart.sale_price_try || 0,
+          total_price: (salePrice || existingPart.sale_price_try || 0) * initQty,
+          notes: "Mevcut parça kartına stok girişi",
+        }]);
+      }
+
+      await getPartsWithInventory(true);
+
+      return {
+        success: true,
+        data: {
+          ...existingPart,
+          stock_quantity: updatedStock,
+        },
+      };
+    }
 
     // Önce parts tablosuna 0 stokla ekle (Transaction trigger'ı başlangıç stoğunu ekleyecek)
     const { data: newPart, error: partError } = await supabase

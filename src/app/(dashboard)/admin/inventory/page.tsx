@@ -716,6 +716,11 @@ export default function AdminInventoryPage() {
     data: filteredData,
     columns,
     state: { globalFilter },
+    initialState: {
+      pagination: {
+        pageSize: 50,
+      },
+    },
     onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
