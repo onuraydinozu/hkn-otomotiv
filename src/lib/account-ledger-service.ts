@@ -13,6 +13,7 @@ export interface LedgerTransaction {
   credit: number; // Alacak (Tahsilat / Ödeme / Bakiye Azalışı)
   balanceAfter: number;
   paymentMethod?: "NAKIT" | "KART" | "HAVALE" | "CARI";
+  authorizedBy?: string; // Silme veya işlem yapan yetkili adı soyadı
 }
 
 export interface MonthSummary {
@@ -68,6 +69,18 @@ const PARTS_DESCRIPTIONS = [
   "Delphi Enjektör & Yakıt Rayı Temizlik Kiti"
 ];
 
+export function getCustomLedgerTransactions(accountId: string): LedgerTransaction[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const customKey = `hkn_custom_ledger_txs_${accountId}`;
+    const saved = localStorage.getItem(customKey);
+    if (!saved) return [];
+    return JSON.parse(saved);
+  } catch (e) {
+    return [];
+  }
+}
+
 export function generate5YearLedger(
   accountId: string,
   accountName: string,
@@ -77,8 +90,27 @@ export function generate5YearLedger(
   const years = [2022, 2023, 2024, 2025, 2026];
   const ledger: Record<number, YearSummary> = {};
 
-  let runningBalance = Math.round((currentBalance * 0.25) / 100) * 100;
-  if (runningBalance === 0) runningBalance = 15000;
+  // Kaydedilmiş özel hareketleri çek (sıfırlama, bakiye düşümü, tahsilat)
+  const customTxs = getCustomLedgerTransactions(accountId);
+
+  // Eğer cari sıfırlanmışsa (currentBalance === 0), eski hareketlerin şişmemesi için
+  // makul bir referans tutar belirle (örn. 8.000 - 15.000 TL aralığı)
+  let targetRef = currentBalance;
+  if (targetRef === 0) {
+    const lastReset = customTxs.find((t) => t.type === "CARI_SIFIRLAMA");
+    if (lastReset) {
+      targetRef = lastReset.credit > 0 ? lastReset.credit : (lastReset.debit > 0 ? -lastReset.debit : 12000);
+    } else {
+      targetRef = 10000;
+    }
+  }
+
+  // Yıl başı açılışları için makul baz (gerçekçi sanayi cari dengesi)
+  const isSupplier = targetRef < 0;
+  let runningBalance = Math.round((targetRef * 0.35) / 100) * 100;
+  if (runningBalance === 0) {
+    runningBalance = isSupplier ? -4000 : 4000;
+  }
 
   years.forEach((yr, yIdx) => {
     const openingBalance = runningBalance;
@@ -86,10 +118,11 @@ export function generate5YearLedger(
     let yearTotalCredit = 0;
     const months: MonthSummary[] = [];
 
+    // 2026 için Mart (3. ay) güncel aydır
     const maxMonths = yr === 2026 ? 3 : 12;
 
     for (let m = 0; m < 12; m++) {
-      const monthTxCount = m < maxMonths ? Math.floor(pseudoRandom(seedBase + yr * 100 + m) * 3) + 2 : 0;
+      const monthTxCount = m < maxMonths ? (Math.floor(pseudoRandom(seedBase + yr * 100 + m) * 2) + 1) : 0;
       const monthTxs: LedgerTransaction[] = [];
       let monthDebit = 0;
       let monthCredit = 0;
@@ -103,11 +136,13 @@ export function generate5YearLedger(
           const monthStr = (m + 1) < 10 ? `0${m + 1}` : `${m + 1}`;
           const dateStr = `${yr}-${monthStr}-${dayStr}`;
 
+          // Makul ve dengeli tutarlar (400 - 3.200 TL arası)
+          const baseAmount = (Math.floor(pseudoRandom(txSeed + 3) * 25) + 5) * 100;
+
           if (isSale) {
             const partDesc = PARTS_DESCRIPTIONS[Math.floor(pseudoRandom(txSeed + 1) * PARTS_DESCRIPTIONS.length)];
-            const qty = Math.floor(pseudoRandom(txSeed + 2) * 4) + 1;
-            const unitPrice = (Math.floor(pseudoRandom(txSeed + 3) * 35) + 10) * 100;
-            const amount = qty * unitPrice;
+            const qty = Math.floor(pseudoRandom(txSeed + 2) * 2) + 1;
+            const amount = baseAmount;
 
             runningBalance += amount;
             monthDebit += amount;
@@ -128,45 +163,26 @@ export function generate5YearLedger(
               paymentMethod: "CARI",
             });
           } else {
-            const isDiscount = t === 3;
-            const collectionAmount = (Math.floor(pseudoRandom(txSeed + 5) * 40) + 15) * 100;
-            const actualAmount = Math.min(collectionAmount, Math.max(2000, runningBalance - 5000));
+            const collectionAmount = Math.min(baseAmount, Math.max(200, Math.abs(runningBalance) > 500 ? Math.abs(runningBalance) - 300 : baseAmount));
 
-            runningBalance -= actualAmount;
-            monthCredit += actualAmount;
-            yearTotalCredit += actualAmount;
+            runningBalance -= collectionAmount;
+            monthCredit += collectionAmount;
+            yearTotalCredit += collectionAmount;
 
-            if (isDiscount) {
-              monthTxs.push({
-                id: `tx-${yr}-${m}-${t}`,
-                accountId,
-                date: dateStr,
-                time: "15:30",
-                type: "BAKIYE_DUSUMU",
-                title: "Dönemsel İskonto / Fiyat Farkı Mahsubu",
-                description: "Yıllık ciro hedefi iskonto indirimi ve mutabakat düşümü",
-                documentNo: `ISK-${yr}-${m + 1}`,
-                debit: 0,
-                credit: actualAmount,
-                balanceAfter: runningBalance,
-                paymentMethod: "HAVALE",
-              });
-            } else {
-              monthTxs.push({
-                id: `tx-${yr}-${m}-${t}`,
-                accountId,
-                date: dateStr,
-                time: "14:15",
-                type: "TAHSILAT",
-                title: "Cari Hesap Havalesi / Tahsilat",
-                description: "Garanti BBVA Ticari Hesap Tahsilat Dekontu",
-                documentNo: `DKN-${yr}${monthStr}${day}`,
-                debit: 0,
-                credit: actualAmount,
-                balanceAfter: runningBalance,
-                paymentMethod: "HAVALE",
-              });
-            }
+            monthTxs.push({
+              id: `tx-${yr}-${m}-${t}`,
+              accountId,
+              date: dateStr,
+              time: "14:15",
+              type: "TAHSILAT",
+              title: "Cari Hesap Tahsilatı / Havale",
+              description: "Garanti BBVA Ticari Hesap Tahsilat Dekontu",
+              documentNo: `DKN-${yr}${monthStr}${day}`,
+              debit: 0,
+              credit: collectionAmount,
+              balanceAfter: runningBalance,
+              paymentMethod: "HAVALE",
+            });
           }
         }
       }
@@ -186,25 +202,6 @@ export function generate5YearLedger(
       });
     }
 
-    if (yr === 2026 && yIdx === years.length - 1) {
-      const diff = currentBalance - runningBalance;
-      if (Math.abs(diff) > 10 && months[2].transactions.length > 0) {
-        const lastTx = months[2].transactions[months[2].transactions.length - 1];
-        if (diff > 0) {
-          lastTx.debit += diff;
-          months[2].totalDebit += diff;
-          yearTotalDebit += diff;
-        } else {
-          lastTx.credit += Math.abs(diff);
-          months[2].totalCredit += Math.abs(diff);
-          yearTotalCredit += Math.abs(diff);
-        }
-        runningBalance = currentBalance;
-        lastTx.balanceAfter = currentBalance;
-        months[2].closingBalance = currentBalance;
-      }
-    }
-
     ledger[yr] = {
       year: yr,
       openingBalance,
@@ -215,31 +212,40 @@ export function generate5YearLedger(
     };
   });
 
-  if (typeof window !== "undefined") {
-    try {
-      const customKey = `hkn_custom_ledger_txs_${accountId}`;
-      const saved = localStorage.getItem(customKey);
-      if (saved) {
-        const extraTxs: LedgerTransaction[] = JSON.parse(saved);
-        extraTxs.forEach((tx) => {
-          const txYear = parseInt(tx.date.slice(0, 4), 10);
-          const txMonth = parseInt(tx.date.slice(5, 7), 10) - 1;
-          if (ledger[txYear] && ledger[txYear].months[txMonth]) {
-            const m = ledger[txYear].months[txMonth];
-            m.transactions.push(tx);
-            m.transactions.sort((a, b) => a.date.localeCompare(b.date));
-            m.totalDebit += tx.debit;
-            m.totalCredit += tx.credit;
-            m.netChange = m.totalDebit - m.totalCredit;
-            m.transactionCount = m.transactions.length;
-            ledger[txYear].totalDebit += tx.debit;
-            ledger[txYear].totalCredit += tx.credit;
-            ledger[txYear].closingBalance = tx.balanceAfter;
-          }
-        });
+  // Kullanıcının yaptığı özel hareketleri (tahsilat, sıfırlama, bakiye düşümü) ekle
+  customTxs.forEach((tx) => {
+    const txYear = parseInt(tx.date.slice(0, 4), 10);
+    const txMonth = parseInt(tx.date.slice(5, 7), 10) - 1;
+    if (ledger[txYear] && ledger[txYear].months[txMonth]) {
+      const m = ledger[txYear].months[txMonth];
+      if (!m.transactions.some((existing) => existing.id === tx.id)) {
+        m.transactions.push(tx);
+        m.transactions.sort((a, b) => a.date.localeCompare(b.date));
+        m.totalDebit += tx.debit;
+        m.totalCredit += tx.credit;
+        m.netChange = m.totalDebit - m.totalCredit;
+        m.transactionCount = m.transactions.length;
+        ledger[txYear].totalDebit += tx.debit;
+        ledger[txYear].totalCredit += tx.credit;
       }
-    } catch (e) {
-      console.warn("Custom ledger tx load error:", e);
+    }
+  });
+
+  // Cari yıl (2026) için kesin hesap mutabakatı ve senkronizasyon:
+  if (ledger[2026]) {
+    ledger[2026].closingBalance = currentBalance;
+
+    if (currentBalance === 0) {
+      // Eğer cari sıfırlanmışsa, Mart ve sonraki ayların bakiye kapanışı 0 ₺ olarak görünsün
+      ledger[2026].months.forEach((m) => {
+        if (m.monthIndex >= 2) {
+          m.closingBalance = 0;
+        }
+      });
+    } else {
+      if (ledger[2026].months[2]) {
+        ledger[2026].months[2].closingBalance = currentBalance;
+      }
     }
   }
 
@@ -256,5 +262,31 @@ export function appendCustomLedgerTransaction(tx: LedgerTransaction) {
     localStorage.setItem(customKey, JSON.stringify(list));
   } catch (e) {
     console.error("Save custom ledger tx error:", e);
+  }
+}
+
+export function deleteCustomLedgerTransaction(accountId: string, txId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const customKey = `hkn_custom_ledger_txs_${accountId}`;
+    const saved = localStorage.getItem(customKey);
+    if (!saved) return false;
+    const list: LedgerTransaction[] = JSON.parse(saved);
+    const updated = list.filter((t) => t.id !== txId);
+    localStorage.setItem(customKey, JSON.stringify(updated));
+    return true;
+  } catch (e) {
+    console.error("Delete custom ledger tx error:", e);
+    return false;
+  }
+}
+
+export function clearCustomLedgerTransactions(accountId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const customKey = `hkn_custom_ledger_txs_${accountId}`;
+    localStorage.removeItem(customKey);
+  } catch (e) {
+    console.error("Clear custom ledger tx error:", e);
   }
 }

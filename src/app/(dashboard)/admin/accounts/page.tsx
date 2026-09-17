@@ -16,6 +16,7 @@ import {
 import { 
   generate5YearLedger, 
   appendCustomLedgerTransaction, 
+  deleteCustomLedgerTransaction,
   LedgerTransaction, 
   YearSummary, 
   MonthSummary 
@@ -50,7 +51,8 @@ import {
   TrendingUp,
   TrendingDown,
   Layers,
-  CalendarDays
+  CalendarDays,
+  Trash2
 } from "lucide-react";
 
 interface AccountItem {
@@ -68,42 +70,42 @@ export default function AdminAccountsPage() {
   const [accounts, setAccounts] = useState<AccountItem[]>([
     {
       id: "acc-1",
-      code: "CAR-0101",
-      name: "Öztürk Kardeşler Oto Servis San. Ltd.",
+      code: "CARI-001",
+      name: "Yılmaz Oto Servis (Ahmet Usta)",
       type: "YETKILI_SERVIS",
       taxNo: "6540129381",
-      phone: "0532 111 22 33",
-      balance: 42500.0,
+      phone: "0532 555 01 22",
+      balance: 14500.0,
       lastMovement: "2026-03-15",
     },
     {
       id: "acc-2",
-      code: "CAR-0102",
-      name: "Bosch Fren Sistemleri Tedarik A.Ş.",
-      type: "TEDARIKCI",
-      taxNo: "1890348271",
-      phone: "0216 444 00 00",
-      balance: -118000.0,
+      code: "CARI-002",
+      name: "Özkan Kardeşler Mekanik (Mehmet Usta)",
+      type: "YETKILI_SERVIS",
+      taxNo: "7788991122",
+      phone: "0544 333 44 55",
+      balance: 8200.0,
       lastMovement: "2026-03-12",
     },
     {
       id: "acc-3",
-      code: "CAR-0103",
-      name: "Marmara Filo Kiralama ve Bakım A.Ş.",
-      type: "TOPTAN_MUSTERI",
-      taxNo: "9021849201",
-      phone: "0212 888 77 66",
-      balance: 85200.0,
+      code: "CARI-003",
+      name: "Maysan Mando Dağıtım A.Ş.",
+      type: "TEDARIKCI",
+      taxNo: "1890348271",
+      phone: "0216 444 00 11",
+      balance: -32000.0,
       lastMovement: "2026-03-14",
     },
     {
       id: "acc-4",
-      code: "CAR-0104",
-      name: "Continental ContiTech Türkiye Distribütörü",
+      code: "CARI-004",
+      name: "Bosch Türkiye Otomotiv Yedek Parça",
       type: "TEDARIKCI",
-      taxNo: "3310928374",
-      phone: "0212 555 11 22",
-      balance: -64000.0,
+      taxNo: "4455667788",
+      phone: "0212 333 22 11",
+      balance: -65400.0,
       lastMovement: "2026-03-10",
     },
   ]);
@@ -145,6 +147,8 @@ export default function AdminAccountsPage() {
   const [deductModalAccount, setDeductModalAccount] = useState<AccountItem | null>(null);
   const [resetModalAccount, setResetModalAccount] = useState<AccountItem | null>(null);
   const [calendarModalAccount, setCalendarModalAccount] = useState<AccountItem | null>(null);
+  const [deleteModalTx, setDeleteModalTx] = useState<LedgerTransaction | null>(null);
+  const [deleteAuthorizedName, setDeleteAuthorizedName] = useState<string>("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form stateleri
@@ -412,6 +416,52 @@ export default function AdminAccountsPage() {
     setResetNote("");
   };
 
+  // 4.1 Cari Hareketi Silme (Yetkili İsim Soyisim Onaylı)
+  const handleDeleteTransactionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteModalTx || !calendarModalAccount) return;
+    const authName = deleteAuthorizedName.trim();
+    if (authName.length < 3) {
+      showToast("Lütfen silme işlemini onaylamak için geçerli bir Yetkili Adı Soyadı girin.");
+      return;
+    }
+
+    const tx = deleteModalTx;
+    const deleted = deleteCustomLedgerTransaction(calendarModalAccount.id, tx.id);
+
+    // Eğer işlem borç veya alacak yaratmış bir hareketse cari bakiyesini tersine düzelt
+    let balanceDelta = 0;
+    if (tx.debit > 0) {
+      // Satış/borç silindiğinde cari bakiyesi düşer
+      balanceDelta = -tx.debit;
+    } else if (tx.credit > 0) {
+      // Tahsilat/düşüm silindiğinde cari bakiyesi geri artar
+      balanceDelta = tx.credit;
+    }
+
+    if (balanceDelta !== 0) {
+      await deductAccountBalance(calendarModalAccount.id, -balanceDelta);
+    }
+
+    const updatedBal = calendarModalAccount.balance + balanceDelta;
+
+    setAccounts((prev) =>
+      prev.map((acc) =>
+        acc.id === calendarModalAccount.id
+          ? { ...acc, balance: updatedBal, lastMovement: new Date().toISOString().slice(0, 10) }
+          : acc
+      )
+    );
+
+    setCalendarModalAccount((prev) =>
+      prev ? { ...prev, balance: updatedBal } : null
+    );
+
+    showToast(`"${tx.documentNo}" no'lu hareket yetkili [${authName}] tarafından silindi.`);
+    setDeleteModalTx(null);
+    setDeleteAuthorizedName("");
+  };
+
   // 5. Cari Ekstre İndir (Excel / CSV)
   const handleExportAccounts = () => {
     const headers = ["Cari Kodu", "Firma Unvani", "Cari Tipi", "Vergi No", "Telefon", "Bakiye (TL)", "Durum", "Son Islem"];
@@ -597,43 +647,43 @@ export default function AdminAccountsPage() {
 
       {/* Finansal Özet Kartları (Liquid Glass) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Toplam Alacaklarımız</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono">
+        <div className="p-5 rounded-3xl liquid-glass-card space-y-1 min-w-0">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block truncate">Toplam Alacaklarımız</span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-xl sm:text-2xl lg:text-3xl font-black text-emerald-700 font-mono truncate">
               +{totalReceivables.toLocaleString("tr-TR")} ₺
             </span>
-            <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex-shrink-0">
               <ArrowUpRight className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Servis ve müşterilerden tahsil edilecek bakiye</p>
+          <p className="text-[11px] text-slate-400 truncate">Servis ve müşterilerden tahsil edilecek bakiye</p>
         </div>
 
-        <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tedarikçi Borçlarımız</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-rose-600 font-mono">
+        <div className="p-5 rounded-3xl liquid-glass-card space-y-1 min-w-0">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block truncate">Tedarikçi Borçlarımız</span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-xl sm:text-2xl lg:text-3xl font-black text-rose-600 font-mono truncate">
               -{totalPayables.toLocaleString("tr-TR")} ₺
             </span>
-            <span className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200">
+            <span className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex-shrink-0">
               <ArrowDownRight className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Parça üretici ve distribütörlerine ödenecek</p>
+          <p className="text-[11px] text-slate-400 truncate">Parça üretici ve distribütörlerine ödenecek</p>
         </div>
 
-        <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Net Cari Pozisyon</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-slate-900 font-mono">
+        <div className="p-5 rounded-3xl liquid-glass-card space-y-1 min-w-0">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block truncate">Net Cari Pozisyon</span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 font-mono truncate">
               {(totalReceivables - totalPayables).toLocaleString("tr-TR")} ₺
             </span>
-            <span className="p-2 rounded-xl bg-slate-100 text-slate-800 border border-slate-200">
+            <span className="p-2 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 flex-shrink-0">
               <CreditCard className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Aktif {accounts.length} kayıtlı ticari cari kart</p>
+          <p className="text-[11px] text-slate-400 truncate">Aktif {accounts.length} kayıtlı ticari cari kart</p>
         </div>
       </div>
 
@@ -981,7 +1031,7 @@ export default function AdminAccountsPage() {
                       key={m.monthIndex}
                       type="button"
                       onClick={() => setCalendarSelectedMonth(isCurrentSelected ? null : idx)}
-                      className={`p-2.5 rounded-2xl border text-left transition-all relative overflow-hidden ${
+                      className={`p-2 sm:p-2.5 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between ${
                         isCurrentSelected
                           ? "bg-indigo-50/90 border-indigo-500 shadow-md ring-2 ring-indigo-500/20"
                           : hasTx
@@ -989,30 +1039,30 @@ export default function AdminAccountsPage() {
                           : "bg-slate-50/60 border-slate-100 opacity-60 hover:opacity-100"
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-xs font-black text-slate-900">{m.monthName}</span>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-xs font-black text-slate-900 truncate">{m.monthName}</span>
                         {hasTx ? (
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700">
+                          <span className="text-[9px] sm:text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap">
                             {m.transactionCount} İşlem
                           </span>
                         ) : (
-                          <span className="text-[9px] text-slate-400">İşlem Yok</span>
+                          <span className="text-[9px] text-slate-400 whitespace-nowrap">İşlem Yok</span>
                         )}
                       </div>
 
                       {hasTx ? (
-                        <div className="space-y-0.5 text-[11px] font-mono">
-                          <div className="flex justify-between text-blue-700">
-                            <span className="font-sans text-[9px] text-slate-400">Satış:</span>
-                            <span>+{m.totalDebit.toLocaleString("tr-TR")} ₺</span>
+                        <div className="space-y-0.5 text-[10px] sm:text-[11px] font-mono w-full">
+                          <div className="flex justify-between items-center text-blue-700 gap-1">
+                            <span className="font-sans text-[8px] sm:text-[9px] text-slate-400">Satış:</span>
+                            <span className="truncate">+{m.totalDebit.toLocaleString("tr-TR")} ₺</span>
                           </div>
-                          <div className="flex justify-between text-emerald-700">
-                            <span className="font-sans text-[9px] text-slate-400">Tahsil:</span>
-                            <span>-{m.totalCredit.toLocaleString("tr-TR")} ₺</span>
+                          <div className="flex justify-between items-center text-emerald-700 gap-1">
+                            <span className="font-sans text-[8px] sm:text-[9px] text-slate-400">Tahsil:</span>
+                            <span className="truncate">-{m.totalCredit.toLocaleString("tr-TR")} ₺</span>
                           </div>
-                          <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-0.5">
-                            <span className="font-sans text-[9px] text-slate-400">Bakiye:</span>
-                            <span>{m.closingBalance.toLocaleString("tr-TR")} ₺</span>
+                          <div className="flex justify-between items-center font-bold text-slate-900 border-t border-slate-100 pt-0.5 gap-1">
+                            <span className="font-sans text-[8px] sm:text-[9px] text-slate-400">Bakiye:</span>
+                            <span className="truncate">{m.closingBalance.toLocaleString("tr-TR")} ₺</span>
                           </div>
                         </div>
                       ) : (
@@ -1070,19 +1120,20 @@ export default function AdminAccountsPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 font-bold text-slate-600">
                     <tr>
-                      <th className="px-3.5 py-2.5">Tarih & Saat</th>
-                      <th className="px-3.5 py-2.5">Evrak / Belge No</th>
-                      <th className="px-3.5 py-2.5">İşlem Türü</th>
-                      <th className="px-3.5 py-2.5">Açıklama</th>
-                      <th className="px-3.5 py-2.5 text-right">Borç (+Satış)</th>
-                      <th className="px-3.5 py-2.5 text-right">Alacak (-Tahsil)</th>
-                      <th className="px-3.5 py-2.5 text-right">Kalan Bakiye</th>
+                      <th className="px-3 py-2.5">Tarih & Saat</th>
+                      <th className="px-3 py-2.5">Evrak / Belge No</th>
+                      <th className="px-3 py-2.5">İşlem Türü</th>
+                      <th className="px-3 py-2.5">Açıklama</th>
+                      <th className="px-3 py-2.5 text-right">Borç (+Satış)</th>
+                      <th className="px-3 py-2.5 text-right">Alacak (-Tahsil)</th>
+                      <th className="px-3 py-2.5 text-right">Kalan Bakiye</th>
+                      <th className="px-3 py-2.5 text-center">İşlem</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-mono">
                     {filteredCalendarTxs.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans">
+                        <td colSpan={8} className="px-4 py-8 text-center text-slate-400 font-sans">
                           Bu dönem veya filtrede herhangi bir işlem hareketi bulunamadı.
                         </td>
                       </tr>
@@ -1095,14 +1146,14 @@ export default function AdminAccountsPage() {
 
                         return (
                           <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="px-3.5 py-2 text-slate-700 whitespace-nowrap">
+                            <td className="px-3 py-2 text-slate-700 whitespace-nowrap">
                               <span>{tx.date}</span>
                               <span className="text-[10px] text-slate-400 ml-1.5">{tx.time}</span>
                             </td>
-                            <td className="px-3.5 py-2 font-bold text-slate-800 whitespace-nowrap">
+                            <td className="px-3 py-2 font-bold text-slate-800 whitespace-nowrap">
                               {tx.documentNo}
                             </td>
-                            <td className="px-3.5 py-2 font-sans whitespace-nowrap">
+                            <td className="px-3 py-2 font-sans whitespace-nowrap">
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                                 isSale ? "bg-blue-50 text-blue-800 border border-blue-200" :
                                 isCollection ? "bg-emerald-50 text-emerald-800 border border-emerald-200" :
@@ -1116,18 +1167,31 @@ export default function AdminAccountsPage() {
                                  isReset ? "Cari Sıfırlama" : "Ödeme"}
                               </span>
                             </td>
-                            <td className="px-3.5 py-2 font-sans text-slate-700 max-w-xs truncate" title={tx.description}>
+                            <td className="px-3 py-2 font-sans text-slate-700 max-w-xs truncate" title={tx.description}>
                               <span className="font-semibold">{tx.title}</span>
                               <span className="text-[10px] text-slate-400 block truncate">{tx.description}</span>
                             </td>
-                            <td className="px-3.5 py-2 text-right font-bold text-blue-700 whitespace-nowrap">
+                            <td className="px-3 py-2 text-right font-bold text-blue-700 whitespace-nowrap">
                               {tx.debit > 0 ? `+${tx.debit.toLocaleString("tr-TR")} ₺` : "-"}
                             </td>
-                            <td className="px-3.5 py-2 text-right font-bold text-emerald-700 whitespace-nowrap">
+                            <td className="px-3 py-2 text-right font-bold text-emerald-700 whitespace-nowrap">
                               {tx.credit > 0 ? `-${tx.credit.toLocaleString("tr-TR")} ₺` : "-"}
                             </td>
-                            <td className="px-3.5 py-2 text-right font-black text-slate-900 whitespace-nowrap">
+                            <td className="px-3 py-2 text-right font-black text-slate-900 whitespace-nowrap">
                               {tx.balanceAfter.toLocaleString("tr-TR")} ₺
+                            </td>
+                            <td className="px-3 py-2 text-center whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteModalTx(tx);
+                                  setDeleteAuthorizedName("");
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                title="Bu cari hareketini sil (Yetkili İsim-Soyisim Onayı Gerekir)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </td>
                           </tr>
                         );
@@ -1664,6 +1728,98 @@ export default function AdminAccountsPage() {
                   className="w-1/2 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold"
                 >
                   Cariyi Kaydet
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* CARİ HAREKETİ SİLME ONAY MODALI (İSİM SOYİSİM DOĞRULAMALI) */}
+      {/* ------------------------------------------------------------- */}
+      {deleteModalTx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-rose-200 p-6 sm:p-8 space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-xs font-mono font-bold text-slate-400">{deleteModalTx.documentNo}</span>
+                  <h3 className="text-lg font-black text-slate-900">Cari Hareketini Sil</h3>
+                  <p className="text-xs text-rose-600 font-semibold">Yetkili Onayı Gerektirir</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteModalTx(null);
+                  setDeleteAuthorizedName("");
+                }}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Tarih / Saat:</span>
+                <span className="font-mono font-bold text-slate-800">{deleteModalTx.date} {deleteModalTx.time}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">İşlem Başlığı:</span>
+                <span className="font-bold text-slate-800 truncate max-w-[200px]">{deleteModalTx.title}</span>
+              </div>
+              <div className="flex justify-between items-center border-t border-slate-200 pt-2 font-mono">
+                <span className="text-slate-600">İşlem Tutarı:</span>
+                <span className="font-black text-rose-700 text-sm">
+                  {deleteModalTx.debit > 0
+                    ? `+${deleteModalTx.debit.toLocaleString("tr-TR")} ₺ (Borç)`
+                    : `-${deleteModalTx.credit.toLocaleString("tr-TR")} ₺ (Alacak)`}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleDeleteTransactionSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span>Silme İşlemini Onaylayan Yetkili Adı Soyadı *</span>
+                  <span className="text-[10px] text-rose-600 font-normal">Zorunlu Alan</span>
+                </label>
+                <Input
+                  autoFocus
+                  required
+                  placeholder="Örn: Hakan Aydın"
+                  value={deleteAuthorizedName}
+                  onChange={(e) => setDeleteAuthorizedName(e.target.value)}
+                  className="h-11 rounded-xl text-xs font-semibold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
+                />
+                <p className="text-[10px] text-slate-500">
+                  Bu hareket silindiğinde ilgili tutar cari bakiyesine otomatik olarak yansıtılacak ve işlem günlüğüne kaydedilecektir.
+                </p>
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setDeleteModalTx(null);
+                    setDeleteAuthorizedName("");
+                  }}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={deleteAuthorizedName.trim().length < 3}
+                  className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  Hareketi Onayla ve Sil
                 </Button>
               </div>
             </form>
