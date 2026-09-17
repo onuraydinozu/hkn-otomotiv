@@ -45,6 +45,7 @@ import {
   RefreshCw,
   ChevronRight,
   Clock,
+  Printer,
 } from "lucide-react";
 
 // ─── Yardımcı: İşlem tipi için renk ve ikon ──────────────────────────────────
@@ -133,6 +134,12 @@ export default function AdminInventoryPage() {
   const [selectedPart, setSelectedPart] = useState<PartWithInventory | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Dışa Aktarma (Excel & PDF) Filtre Modalı State'leri
+  const [isExportFilterModalOpen, setIsExportFilterModalOpen] = useState(false);
+  const [exportTargetType, setExportTargetType] = useState<"EXCEL" | "PDF">("EXCEL");
+  const [exportStockFilterMode, setExportStockFilterMode] = useState<"ALL" | "EXACT_1" | "EXACT_2" | "EXACT_3" | "CRITICAL" | "OUT" | "CUSTOM">("ALL");
+  const [exportCustomQty, setExportCustomQty] = useState<number | "">(1);
+
   // Yeni Parça Ekleme Form State
   const [newPart, setNewPart] = useState({
     name: "",
@@ -151,8 +158,26 @@ export default function AdminInventoryPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Dışa Aktarma Filtresini Uygula (Seçilen stok adedine göre)
+  const getExportItems = (mode: string, customVal: number | "") => {
+    return filteredData.filter((item) => {
+      const stock = item.available_stock;
+      if (mode === "EXACT_1") return stock === 1;
+      if (mode === "EXACT_2") return stock === 2;
+      if (mode === "EXACT_3") return stock === 3;
+      if (mode === "CRITICAL") return stock > 0 && stock <= (item.critical_stock_threshold || 3);
+      if (mode === "OUT") return stock === 0;
+      if (mode === "CUSTOM") {
+        const target = Number(customVal) || 0;
+        return stock === target;
+      }
+      return true; // "ALL"
+    });
+  };
+
   // ── Gerçek Excel (.xlsx) İndirme ─────────────────────────────────────────
-  const handleExportExcel = async () => {
+  const handleExportExcel = async (overrideItems?: typeof filteredData, filterLabel?: string) => {
+    const items = overrideItems || filteredData;
     try {
       const XLSX = await import("xlsx");
 
@@ -175,7 +200,7 @@ export default function AdminInventoryPage() {
           "Eklenme Tarihi",
         ],
         // Veri satırları
-        ...filteredData.map((item) => [
+        ...items.map((item) => [
           item.sku,
           item.name,
           item.brand,
@@ -228,11 +253,193 @@ export default function AdminInventoryPage() {
 
       const fileName = `HKN_Otomotiv_Envanter_${new Date().toISOString().slice(0, 10)}.xlsx`;
       XLSX.writeFile(wb, fileName);
-      showToast(`Envanter listesi "${fileName}" olarak indirildi.${transactions.length > 0 ? " (Hareket Geçmişi sayfası da eklendi)" : ""}`);
+      showToast(`Envanter listesi (${items.length} parça${filterLabel ? ` - ${filterLabel}` : ""}) "${fileName}" olarak indirildi.`);
     } catch (err) {
       console.error("Excel export error:", err);
       showToast("Excel indirme hatası. Lütfen tekrar deneyin.");
     }
+  };
+
+  // ── Profesyonel A4 PDF Yazdır / Döküm Al ─────────────────────────────────
+  const handlePrintPDF = (overrideItems?: typeof filteredData, filterLabel?: string) => {
+    const items = overrideItems || filteredData;
+    const printWindow = window.open("", "_blank", "width=1050,height=800");
+    if (!printWindow) {
+      window.print();
+      return;
+    }
+
+    const todayStr = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
+    const timeStr = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const reportNo = `HKN-ENV-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const totalItems = items.length;
+    const totalQty = items.reduce((sum, p) => sum + (p.available_stock || 0), 0);
+    const totalValue = items.reduce((sum, p) => sum + (p.available_stock || 0) * (p.sale_price_try || p.sale_price || 0), 0);
+
+    const rowsHtml = items
+      .map((p, idx) => {
+        const stock = p.available_stock || 0;
+        const price = p.sale_price_try || p.sale_price || 0;
+        const lineTotal = stock * price;
+        const loc = p.locations[0]?.location_code || "GENEL";
+        return `
+        <tr>
+          <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
+          <td style="font-family:monospace;font-weight:700;color:#0f172a;">${p.sku || p.hkn_sku || "-"}</td>
+          <td style="font-family:monospace;color:#475569;">${p.oem_number || "-"}</td>
+          <td style="font-weight:600;color:#0f172a;">${p.name}</td>
+          <td style="color:#334155;">${p.brand || "-"}</td>
+          <td style="color:#64748b;">${p.category || "Genel"}</td>
+          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:11px;color:#0284c7;">${loc}</td>
+          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:13px;color:${stock > 0 ? "#059669" : "#e11d48"};">
+            ${stock} ${p.unit || "ADET"}
+          </td>
+          <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
+            ${price.toLocaleString("tr-TR")} ₺
+          </td>
+          <td style="text-align:right;font-family:monospace;font-weight:700;color:#0f172a;">
+            ${lineTotal.toLocaleString("tr-TR")} ₺
+          </td>
+        </tr>
+      `;
+      })
+      .join("");
+
+    const docHtml = `
+      <!DOCTYPE html>
+      <html lang="tr">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Merkez Stok Envanter Raporu - HKN Otomotiv</title>
+        <style>
+          @page { size: A4 portrait; margin: 12mm 12mm 15mm 12mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 24px; font-size: 11px; line-height: 1.4; }
+          .no-print-bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 20px; }
+          .btn-print { background: #1e293b; color: #fff; border: none; padding: 8px 18px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
+          .btn-close { background: #e2e8f0; color: #334155; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; margin-left: 8px; }
+          .header-box { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-start; }
+          .company-title { font-size: 18px; font-weight: 900; letter-spacing: -0.5px; color: #0f172a; margin: 0 0 3px 0; }
+          .sub-title { font-size: 13px; font-weight: 800; color: #ea580c; margin: 0 0 4px 0; }
+          .company-desc { font-size: 10px; color: #64748b; margin: 0; }
+          .meta-box { text-align: right; font-size: 10px; color: #475569; }
+          .meta-box strong { color: #0f172a; }
+          .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+          .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 14px; border-radius: 8px; }
+          .kpi-label { font-size: 10px; text-transform: uppercase; font-weight: 700; color: #64748b; }
+          .kpi-val { font-size: 16px; font-weight: 900; color: #0f172a; font-family: monospace; margin-top: 2px; }
+          table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 10px; }
+          thead { display: table-header-group; }
+          th { background: #f1f5f9; color: #334155; font-weight: 800; text-transform: uppercase; font-size: 9px; border: 1px solid #cbd5e1; padding: 7px 6px; text-align: left; }
+          td { border: 1px solid #e2e8f0; padding: 6px; vertical-align: middle; }
+          tr:nth-child(even) td { background: #f8fafc; }
+          tfoot tr td { background: #e2e8f0; font-weight: 800; border: 1px solid #cbd5e1; padding: 8px; font-size: 11px; }
+          .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 36px; page-break-inside: avoid; }
+          .sign-card { border: 1px dashed #94a3b8; border-radius: 8px; padding: 14px 18px; min-height: 85px; }
+          .sign-title { font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
+          .sign-subtitle { font-size: 9.5px; color: #64748b; }
+          .footer-note { margin-top: 24px; text-align: center; font-size: 9px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 10px; }
+          @media print { .no-print-bar { display: none !important; } body { padding: 0; } }
+        </style>
+      </head>
+      <body>
+        <div class="no-print-bar">
+          <div>
+            <strong style="font-size:13px;color:#0f172a;">Merkez Envanter Raporu</strong>
+            <span style="font-size:11px;color:#64748b;margin-left:8px;">Yazdırma penceresi otomatik açılmazsa butona tıklayın:</span>
+          </div>
+          <div>
+            <button class="btn-print" onclick="window.print()">🖨️ PDF / Yazdır</button>
+            <button class="btn-close" onclick="window.close()">Kapat</button>
+          </div>
+        </div>
+
+        <div class="header-box">
+          <div>
+            <h1 class="company-title">HKN OTOMOTİV SAN. VE TİC. LTD. ŞTİ.</h1>
+            <div class="sub-title">MERKEZ DEPO YEDEK PARÇA STOK ENVANTER RAPORU</div>
+            <p class="company-desc">Genel Merkez / İstanbul • Tel: (0216) 555 01 00</p>
+          </div>
+          <div class="meta-box">
+            <div>Rapor No: <strong>${reportNo}</strong></div>
+            <div>Tarih: <strong>${todayStr}</strong></div>
+            <div>Saat: <strong>${timeStr}</strong></div>
+            <div>Filtre: <strong>${filterLabel || "Tüm Envanter"}</strong></div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Kalem Çeşidi</div>
+            <div class="kpi-val">${totalItems} Çeşit</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Stok Adedi</div>
+            <div class="kpi-val">${totalQty.toLocaleString("tr-TR")} Adet</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Satış Değeri</div>
+            <div class="kpi-val">${totalValue.toLocaleString("tr-TR")} ₺</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width:30px;text-align:center;">#</th>
+              <th style="width:90px;">SKU</th>
+              <th style="width:105px;">OEM No</th>
+              <th>Parça Adı</th>
+              <th style="width:85px;">Marka</th>
+              <th style="width:90px;">Kategori</th>
+              <th style="width:75px;text-align:center;">Raf</th>
+              <th style="width:75px;text-align:center;">Stok</th>
+              <th style="width:80px;text-align:right;">Birim Fiyat</th>
+              <th style="width:90px;text-align:right;">Toplam Tutar</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || `<tr><td colspan="10" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="7" style="text-align:right;">GENEL TOPLAMLAR:</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;">${totalQty.toLocaleString("tr-TR")} Adet</td>
+              <td></td>
+              <td style="text-align:right;font-family:monospace;font-weight:900;">${totalValue.toLocaleString("tr-TR")} ₺</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div class="sign-area">
+          <div class="sign-card">
+            <div class="sign-title">Düzenleyen / Envanter Sorumlusu</div>
+            <div class="sign-subtitle">Ad Soyad: .....................................................</div>
+            <div class="sign-subtitle" style="margin-top:20px;">İmza:</div>
+          </div>
+          <div class="sign-card">
+            <div class="sign-title">Onaylayan / Genel Müdür</div>
+            <div class="sign-subtitle">Kaşe & İmza:</div>
+          </div>
+        </div>
+
+        <div class="footer-note">
+          İşbu envanter dökümü HKN Otomotiv B2B Otomasyon Sistemi üzerinden anlık canlı veritabanı kayıtlarıyla üretilmiştir.
+        </div>
+
+        <script>
+          setTimeout(() => {
+            window.print();
+          }, 350);
+        </script>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(docHtml);
+    printWindow.document.close();
   };
 
   // ── Yeni Parça Ekleme ────────────────────────────────────────────────────
@@ -553,11 +760,32 @@ export default function AdminInventoryPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={handleExportExcel}
+              onClick={() => {
+                setExportTargetType("EXCEL");
+                setExportStockFilterMode("ALL");
+                setIsExportFilterModalOpen(true);
+              }}
               className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200/80 text-slate-700 shadow-sm transition-all active:scale-[0.98]"
+              title="Envanteri Excel (.xlsx) Olarak İndir (Filtre Seçenekli)"
             >
               <Download className="w-4 h-4 text-emerald-600" />
               <span>Excel İndir (.xlsx)</span>
+            </Button>
+
+            {/* PDF İndir / Yazdır */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setExportTargetType("PDF");
+                setExportStockFilterMode("ALL");
+                setIsExportFilterModalOpen(true);
+              }}
+              className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200/80 text-slate-700 shadow-sm transition-all active:scale-[0.98]"
+              title="Envanteri PDF / A4 Belgesi Olarak Yazdır (Filtre Seçenekli)"
+            >
+              <Printer className="w-4 h-4 text-indigo-600" />
+              <span>PDF / Yazdır</span>
             </Button>
 
             {/* Yeni Parça */}
@@ -951,6 +1179,153 @@ export default function AdminInventoryPage() {
             <Button type="button" onClick={() => setSelectedPart(null)} className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
               Tamam
             </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* DIŞA AKTARMA ÖNCESİ STOK ADEDİ FİLTRELEME MODALI (EXCEL & PDF) */}
+      {/* ------------------------------------------------------------- */}
+      {isExportFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className={`p-2.5 rounded-2xl ${
+                  exportTargetType === "EXCEL" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                }`}>
+                  {exportTargetType === "EXCEL" ? <Download className="w-5 h-5" /> : <Printer className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">
+                    {exportTargetType === "EXCEL" ? "Excel (.xlsx) İndirme Filtresi" : "PDF / Yazdırma Filtresi"}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">İndirmeden önce stok adedine göre filtre uygulayın</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsExportFilterModalOpen(false)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filtre Seçenekleri */}
+            <div className="space-y-3">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                Hangi Stoklar Döküme Dahil Edilsin?
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: "ALL", label: "Tüm Stoklar (Filtresiz)", desc: "Mevcut tüm liste" },
+                  { id: "EXACT_1", label: "Sadece 1 Adet Kalanlar", desc: "Stoğu tam 1 olanlar" },
+                  { id: "EXACT_2", label: "Sadece 2 Adet Kalanlar", desc: "Stoğu tam 2 olanlar" },
+                  { id: "EXACT_3", label: "Sadece 3 Adet Kalanlar", desc: "Stoğu tam 3 olanlar" },
+                  { id: "CRITICAL", label: "Kritik Seviyedekiler", desc: "Kritik eşiğin altında" },
+                  { id: "OUT", label: "Tükenenler (0 Adet)", desc: "Stoğu sıfır olanlar" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setExportStockFilterMode(opt.id as any)}
+                    className={`p-3 rounded-2xl border text-left transition-all ${
+                      exportStockFilterMode === opt.id
+                        ? "bg-orange-50 border-orange-500 ring-2 ring-orange-500/20 text-orange-900 font-bold"
+                        : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100 font-medium"
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{opt.label}</div>
+                    <div className="text-[10px] text-slate-400">{opt.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Özel Adet Seçeneği */}
+              <div
+                onClick={() => setExportStockFilterMode("CUSTOM")}
+                className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  exportStockFilterMode === "CUSTOM"
+                    ? "bg-orange-50 border-orange-500 ring-2 ring-orange-500/20"
+                    : "bg-slate-50/70 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Özel Stok Adedi Gir</div>
+                    <div className="text-[10px] text-slate-500">İstediğiniz tam adet sayısına göre filtreleyin</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min="0"
+                      value={exportCustomQty}
+                      onFocus={() => setExportStockFilterMode("CUSTOM")}
+                      onChange={(e) => {
+                        setExportStockFilterMode("CUSTOM");
+                        setExportCustomQty(e.target.value === "" ? "" : Number(e.target.value));
+                      }}
+                      className="w-20 h-9 text-xs font-mono font-bold bg-white text-center rounded-xl"
+                      placeholder="Adet"
+                    />
+                    <span className="text-xs font-bold text-slate-500">Adet</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Seçim Önizleme Bilgisi */}
+            {(() => {
+              const matchedCount = getExportItems(exportStockFilterMode, exportCustomQty).length;
+              return (
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                  <span className="text-slate-600 font-medium">Filtreye Uyan Parça Sayısı:</span>
+                  <span className="font-mono font-black text-orange-600 text-sm">{matchedCount} Parça</span>
+                </div>
+              );
+            })()}
+
+            {/* Aksiyon Butonları */}
+            <div className="flex gap-2 pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsExportFilterModalOpen(false)}
+                className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
+              >
+                Vazgeç
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const items = getExportItems(exportStockFilterMode, exportCustomQty);
+                  const labelMap: Record<string, string> = {
+                    ALL: "Tüm Stoklar",
+                    EXACT_1: "1 Adet Kalanlar",
+                    EXACT_2: "2 Adet Kalanlar",
+                    EXACT_3: "3 Adet Kalanlar",
+                    CRITICAL: "Kritik Stoktakiler",
+                    OUT: "Tükenenler",
+                    CUSTOM: `${exportCustomQty || 0} Adet Olanlar`,
+                  };
+                  const label = labelMap[exportStockFilterMode] || "Filtreli";
+
+                  setIsExportFilterModalOpen(false);
+                  if (exportTargetType === "EXCEL") {
+                    handleExportExcel(items, label);
+                  } else {
+                    handlePrintPDF(items, label);
+                  }
+                }}
+                className={`w-1/2 h-11 rounded-xl text-white text-xs font-bold shadow-md ${
+                  exportTargetType === "EXCEL" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"
+                }`}
+              >
+                {exportTargetType === "EXCEL" ? "Excel Olarak İndir" : "PDF Olarak Aç / Yazdır"}
+              </Button>
+            </div>
           </div>
         </div>
       )}

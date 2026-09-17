@@ -68,6 +68,12 @@ export default function YedpaBranchPage() {
   const [listSearch, setListSearch] = useState("");
   const [listFilter, setListFilter] = useState<"ALL" | "IN_STOCK" | "OUT_OF_STOCK">("ALL");
 
+  // Dışa Aktarma (PDF / Excel) Öncesi Stok Adet Filtresi Modalı
+  const [isExportFilterModalOpen, setIsExportFilterModalOpen] = useState(false);
+  const [exportTargetType, setExportTargetType] = useState<"PDF" | "EXCEL">("PDF");
+  const [exportStockFilterMode, setExportStockFilterMode] = useState<"ALL" | "EXACT_1" | "EXACT_2" | "EXACT_3" | "CRITICAL" | "OUT" | "CUSTOM">("ALL");
+  const [exportCustomQty, setExportCustomQty] = useState<number | "">(1);
+
   // Yeni Parça Ekleme Modalı
   const [isAddPartModalOpen, setIsAddPartModalOpen] = useState(false);
   const [newPartForm, setNewPartForm] = useState({
@@ -261,10 +267,28 @@ export default function YedpaBranchPage() {
     }
   };
 
+  // Dışa Aktarma Filtresini Uygula (Seçilen stok adedine göre)
+  const getExportItems = (mode: string, customVal: number | "") => {
+    return filteredCatalog.filter((p) => {
+      const stock = getYedpaStock(p);
+      if (mode === "EXACT_1") return stock === 1;
+      if (mode === "EXACT_2") return stock === 2;
+      if (mode === "EXACT_3") return stock === 3;
+      if (mode === "CRITICAL") return stock > 0 && stock <= (p.critical_stock_threshold || 3);
+      if (mode === "OUT") return stock === 0;
+      if (mode === "CUSTOM") {
+        const target = Number(customVal) || 0;
+        return stock === target;
+      }
+      return true; // "ALL"
+    });
+  };
+
   // Excel (CSV UTF-8 BOM) İndir
-  const handleExportExcel = () => {
+  const handleExportExcel = (overrideItems?: typeof filteredCatalog, filterLabel?: string) => {
+    const items = overrideItems || filteredCatalog;
     const headers = ["Parça Adı", "Marka", "OEM No", "SKU / Barkod", "Kategori", "Yedpa Şube Stoğu", "Merkez Depo Stoğu", "Satış Fiyatı (TL)"];
-    const rows = filteredCatalog.map((p) => [
+    const rows = items.map((p) => [
       `"${p.name.replace(/"/g, '""')}"`,
       `"${p.brand.replace(/"/g, '""')}"`,
       p.oem_number,
@@ -285,11 +309,12 @@ export default function YedpaBranchPage() {
     link.click();
     document.body.removeChild(link);
 
-    showToast("Yedpa şube stok listesi Excel formatında başarıyla indirildi.");
+    showToast(`Yedpa şube stok listesi (${items.length} parça${filterLabel ? ` - ${filterLabel}` : ""}) Excel formatında indirildi.`);
   };
 
   // PDF / Resmi A4 Envanter Listesi Yazdır (Ekran görüntüsü yerine profesyonel A4 döküm penceresi)
-  const handlePrintPDF = () => {
+  const handlePrintPDF = (overrideItems?: typeof filteredCatalog, filterLabel?: string) => {
+    const items = overrideItems || filteredCatalog;
     const printWindow = window.open("", "_blank", "width=1050,height=800");
     if (!printWindow) {
       window.print();
@@ -307,14 +332,14 @@ export default function YedpaBranchPage() {
     });
     const reportNo = `HKN-YDP-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const totalItems = filteredCatalog.length;
-    const totalQty = filteredCatalog.reduce((sum, p) => sum + getYedpaStock(p), 0);
-    const totalValue = filteredCatalog.reduce(
+    const totalItems = items.length;
+    const totalQty = items.reduce((sum, p) => sum + getYedpaStock(p), 0);
+    const totalValue = items.reduce(
       (sum, p) => sum + getYedpaStock(p) * (p.sale_price || p.sale_price_try || 0),
       0
     );
 
-    const rowsHtml = filteredCatalog
+    const rowsHtml = items
       .map((p, idx) => {
         const stock = getYedpaStock(p);
         const price = p.sale_price || p.sale_price_try || 0;
@@ -1071,9 +1096,13 @@ export default function YedpaBranchPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleExportExcel}
+              onClick={() => {
+                setExportTargetType("EXCEL");
+                setExportStockFilterMode("ALL");
+                setIsExportFilterModalOpen(true);
+              }}
               className="h-9 px-3 rounded-xl gap-1.5 text-xs font-bold text-slate-700 bg-white border-slate-200 hover:bg-slate-50 shadow-sm"
-              title="Yedpa Stoklarını Excel Olarak İndir"
+              title="Yedpa Stoklarını Excel Olarak İndir (Filtre Seçenekli)"
             >
               <Download className="w-3.5 h-3.5 text-emerald-600" />
               <span>Excel İndir</span>
@@ -1083,9 +1112,13 @@ export default function YedpaBranchPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={handlePrintPDF}
+              onClick={() => {
+                setExportTargetType("PDF");
+                setExportStockFilterMode("ALL");
+                setIsExportFilterModalOpen(true);
+              }}
               className="h-9 px-3 rounded-xl gap-1.5 text-xs font-bold text-slate-700 bg-white border-slate-200 hover:bg-slate-50 shadow-sm"
-              title="Yedpa Stoklarını Yazdır / PDF"
+              title="Yedpa Stoklarını Yazdır / PDF (Filtre Seçenekli)"
             >
               <Printer className="w-3.5 h-3.5 text-indigo-600" />
               <span>PDF / Yazdır</span>
@@ -1357,6 +1390,153 @@ export default function YedpaBranchPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* DIŞA AKTARMA ÖNCESİ STOK ADEDİ FİLTRELEME MODALI (PDF & EXCEL) */}
+      {/* ------------------------------------------------------------- */}
+      {isExportFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className={`p-2.5 rounded-2xl ${
+                  exportTargetType === "EXCEL" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                }`}>
+                  {exportTargetType === "EXCEL" ? <Download className="w-5 h-5" /> : <Printer className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">
+                    {exportTargetType === "EXCEL" ? "Excel (.csv) İndirme Filtresi" : "PDF / Yazdırma Filtresi"}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">İndirmeden önce stok adedine göre döküm alın</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsExportFilterModalOpen(false)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filtre Seçenekleri */}
+            <div className="space-y-3">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                Hangi Stoklar Döküme Dahil Edilsin?
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: "ALL", label: "Tüm Stoklar (Filtresiz)", desc: "Mevcut tüm liste" },
+                  { id: "EXACT_1", label: "Sadece 1 Adet Kalanlar", desc: "Stoğu tam 1 olanlar" },
+                  { id: "EXACT_2", label: "Sadece 2 Adet Kalanlar", desc: "Stoğu tam 2 olanlar" },
+                  { id: "EXACT_3", label: "Sadece 3 Adet Kalanlar", desc: "Stoğu tam 3 olanlar" },
+                  { id: "CRITICAL", label: "Kritik Seviyedekiler", desc: "Eşik değerinin altında" },
+                  { id: "OUT", label: "Tükenenler (0 Adet)", desc: "Stoğu sıfır olanlar" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setExportStockFilterMode(opt.id as any)}
+                    className={`p-3 rounded-2xl border text-left transition-all ${
+                      exportStockFilterMode === opt.id
+                        ? "bg-blue-50 border-blue-500 ring-2 ring-blue-500/20 text-blue-900 font-bold"
+                        : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100 font-medium"
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{opt.label}</div>
+                    <div className="text-[10px] text-slate-400">{opt.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Özel Adet Seçeneği */}
+              <div
+                onClick={() => setExportStockFilterMode("CUSTOM")}
+                className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  exportStockFilterMode === "CUSTOM"
+                    ? "bg-blue-50 border-blue-500 ring-2 ring-blue-500/20"
+                    : "bg-slate-50/70 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Özel Stok Adedi Gir</div>
+                    <div className="text-[10px] text-slate-500">İstediğiniz tam adet sayısına göre filtreleyin</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min="0"
+                      value={exportCustomQty}
+                      onFocus={() => setExportStockFilterMode("CUSTOM")}
+                      onChange={(e) => {
+                        setExportStockFilterMode("CUSTOM");
+                        setExportCustomQty(e.target.value === "" ? "" : Number(e.target.value));
+                      }}
+                      className="w-20 h-9 text-xs font-mono font-bold bg-white text-center rounded-xl"
+                      placeholder="Adet"
+                    />
+                    <span className="text-xs font-bold text-slate-500">Adet</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Seçim Önizleme Bilgisi */}
+            {(() => {
+              const matchedCount = getExportItems(exportStockFilterMode, exportCustomQty).length;
+              return (
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                  <span className="text-slate-600 font-medium">Filtreye Uyan Parça Sayısı:</span>
+                  <span className="font-mono font-black text-blue-700 text-sm">{matchedCount} Parça</span>
+                </div>
+              );
+            })()}
+
+            {/* Aksiyon Butonları */}
+            <div className="flex gap-2 pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsExportFilterModalOpen(false)}
+                className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
+              >
+                Vazgeç
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const items = getExportItems(exportStockFilterMode, exportCustomQty);
+                  const labelMap: Record<string, string> = {
+                    ALL: "Tüm Stoklar",
+                    EXACT_1: "1 Adet Kalanlar",
+                    EXACT_2: "2 Adet Kalanlar",
+                    EXACT_3: "3 Adet Kalanlar",
+                    CRITICAL: "Kritik Stoktakiler",
+                    OUT: "Tükenenler",
+                    CUSTOM: `${exportCustomQty || 0} Adet Olanlar`,
+                  };
+                  const label = labelMap[exportStockFilterMode] || "Filtreli";
+
+                  setIsExportFilterModalOpen(false);
+                  if (exportTargetType === "EXCEL") {
+                    handleExportExcel(items, label);
+                  } else {
+                    handlePrintPDF(items, label);
+                  }
+                }}
+                className={`w-1/2 h-11 rounded-xl text-white text-xs font-bold shadow-md ${
+                  exportTargetType === "EXCEL" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"
+                }`}
+              >
+                {exportTargetType === "EXCEL" ? "Excel Olarak İndir" : "PDF Olarak Aç / Yazdır"}
+              </Button>
+            </div>
           </div>
         </div>
       )}

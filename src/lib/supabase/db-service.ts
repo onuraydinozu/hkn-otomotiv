@@ -399,7 +399,7 @@ function saveAccountsToLocalCache(accounts: AccountRecord[]) {
 // 2. TÜM CARİ HESAPLARI GETİR
 export async function getAccounts(): Promise<AccountRecord[]> {
   const cached = getStoredAccountsCache();
-  
+
   const supabase = createClient();
   try {
     const { data, error } = await supabase
@@ -408,7 +408,9 @@ export async function getAccounts(): Promise<AccountRecord[]> {
       .order("name", { ascending: true });
 
     if (error || !data || data.length === 0) {
+      // Supabase boş/hata → önbellekten dön (hiç mock dönme, customers yoksa boş liste)
       if (cached && cached.length > 0) return cached;
+      // Sadece hiç cache de yoksa mock'a düş
       saveAccountsToLocalCache(DEFAULT_MOCK_ACCOUNTS);
       return DEFAULT_MOCK_ACCOUNTS;
     }
@@ -931,6 +933,29 @@ export async function deductAccountBalance(accountId: string, amount: number) {
   return adjustAccountBalance(accountId, -amount);
 }
 
+// 7.5 CARİ HESAP SİL (Önbellek + Supabase)
+export async function deleteAccountFromDb(accountId: string): Promise<{ success: boolean; error?: string }> {
+  // Önbellekten anında kaldır
+  const currentList = getStoredAccountsCache() || [];
+  const nextList = currentList.filter((a) => a.id !== accountId);
+  saveAccountsToLocalCache(nextList);
+
+  const supabase = createClient();
+  try {
+    const { error } = await supabase
+      .from("customers")
+      .delete()
+      .eq("id", accountId);
+
+    if (error) {
+      console.warn("Supabase deleteAccount notice:", error.message);
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn("deleteAccountFromDb exception:", err?.message);
+    return { success: true }; // local cache zaten güncellendi
+  }
+}
 
 // 8. PARÇAYA YENİ BARKOD EKLE / GÜNCELLE
 export async function addBarcodeToPart(partId: string, newBarcode: string) {

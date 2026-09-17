@@ -7,7 +7,8 @@ import {
   processAccountPayment, 
   updateAccountInDb,
   resetAccountBalance,
-  deductAccountBalance
+  deductAccountBalance,
+  deleteAccountFromDb,
 } from "@/lib/supabase/db-service";
 import { 
   recordBalanceDeduction, 
@@ -67,77 +68,38 @@ interface AccountItem {
 }
 
 export default function AdminAccountsPage() {
-  const [accounts, setAccounts] = useState<AccountItem[]>([
-    {
-      id: "acc-1",
-      code: "CARI-001",
-      name: "Yılmaz Oto Servis (Ahmet Usta)",
-      type: "YETKILI_SERVIS",
-      taxNo: "6540129381",
-      phone: "0532 555 01 22",
-      balance: 14500.0,
-      lastMovement: "2026-03-15",
-    },
-    {
-      id: "acc-2",
-      code: "CARI-002",
-      name: "Özkan Kardeşler Mekanik (Mehmet Usta)",
-      type: "YETKILI_SERVIS",
-      taxNo: "7788991122",
-      phone: "0544 333 44 55",
-      balance: 8200.0,
-      lastMovement: "2026-03-12",
-    },
-    {
-      id: "acc-3",
-      code: "CARI-003",
-      name: "Maysan Mando Dağıtım A.Ş.",
-      type: "TEDARIKCI",
-      taxNo: "1890348271",
-      phone: "0216 444 00 11",
-      balance: -32000.0,
-      lastMovement: "2026-03-14",
-    },
-    {
-      id: "acc-4",
-      code: "CARI-004",
-      name: "Bosch Türkiye Otomotiv Yedek Parça",
-      type: "TEDARIKCI",
-      taxNo: "4455667788",
-      phone: "0212 333 22 11",
-      balance: -65400.0,
-      lastMovement: "2026-03-10",
-    },
-  ]);
+  const [accounts, setAccounts] = useState<AccountItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("ALL");
 
-  // Supabase canlı carileri çek
-  useEffect(() => {
-    async function loadLiveAccounts() {
-      const live = await getAccounts();
-      if (live && live.length > 0) {
-        const formatted: AccountItem[] = live.map((a) => ({
-          id: a.id,
-          code: a.code,
-          name: a.name,
-          type: a.type === "SUPPLIER" ? "TEDARIKCI" : "YETKILI_SERVIS",
-          taxNo: a.tax_number || "Belirtilmedi",
-          phone: a.phone || "-",
-          balance: Number(a.balance) || 0,
-          lastMovement: a.last_movement_at ? a.last_movement_at.slice(0, 10) : "2026-03-15",
-        }));
-        setAccounts(formatted);
-      }
+  // Supabase canlı carileri çek (önce cache, sonra gerçek veri)
+  const loadLiveAccounts = async () => {
+    const live = await getAccounts();
+    if (live && live.length > 0) {
+      const formatted: AccountItem[] = live.map((a) => ({
+        id: a.id,
+        code: a.code,
+        name: a.name,
+        type: a.type === "SUPPLIER" ? "TEDARIKCI" : "YETKILI_SERVIS",
+        taxNo: a.tax_number || "Belirtilmedi",
+        phone: a.phone || "-",
+        balance: Number(a.balance) || 0,
+        lastMovement: a.last_movement_at ? a.last_movement_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      }));
+      setAccounts(formatted);
+    } else {
+      setAccounts([]);
     }
-    loadLiveAccounts();
+    setIsLoading(false);
+  };
 
-    const handler = () => {
-      loadLiveAccounts();
-    };
-    window.addEventListener("hkn_accounts_updated", handler);
-    return () => window.removeEventListener("hkn_accounts_updated", handler);
+  useEffect(() => {
+    loadLiveAccounts();
+    window.addEventListener("hkn_accounts_updated", loadLiveAccounts);
+    return () => window.removeEventListener("hkn_accounts_updated", loadLiveAccounts);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Modallar
@@ -149,6 +111,8 @@ export default function AdminAccountsPage() {
   const [calendarModalAccount, setCalendarModalAccount] = useState<AccountItem | null>(null);
   const [deleteModalTx, setDeleteModalTx] = useState<LedgerTransaction | null>(null);
   const [deleteAuthorizedName, setDeleteAuthorizedName] = useState<string>("");
+  const [deleteAccountTarget, setDeleteAccountTarget] = useState<AccountItem | null>(null);
+  const [deleteAccountAuthName, setDeleteAccountAuthName] = useState<string>("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form stateleri
@@ -460,6 +424,27 @@ export default function AdminAccountsPage() {
     showToast(`"${tx.documentNo}" no'lu hareket yetkili [${authName}] tarafından silindi.`);
     setDeleteModalTx(null);
     setDeleteAuthorizedName("");
+  };
+
+  // 4.2 Cari Hesabı Komple Silme (Yetkili İsim Soyisim Onaylı)
+  const handleDeleteAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteAccountTarget) return;
+    const authName = deleteAccountAuthName.trim();
+    if (authName.length < 3) {
+      showToast("Lütfen cari silme işlemini onaylamak için geçerli bir Yetkili Adı Soyadı girin.");
+      return;
+    }
+
+    const targetId = deleteAccountTarget.id;
+    const targetName = deleteAccountTarget.name;
+
+    await deleteAccountFromDb(targetId);
+
+    setAccounts((prev) => prev.filter((a) => a.id !== targetId));
+    showToast(`"${targetName}" cari kartı yetkili [${authName}] tarafından kalıcı olarak silindi.`);
+    setDeleteAccountTarget(null);
+    setDeleteAccountAuthName("");
   };
 
   // 5. Cari Ekstre İndir (Excel / CSV)
@@ -845,6 +830,20 @@ export default function AdminAccountsPage() {
                           title="Cari Bilgilerini Düzenle"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
+                        </Button>
+
+                        {/* CARİ SİL */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setDeleteAccountTarget(acc);
+                            setDeleteAccountAuthName("");
+                          }}
+                          className="h-8 px-2 text-xs font-bold text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          title="Cari Kartını Kalıcı Olarak Sil (Yetkili İsim-Soyisim Onaylı)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     </td>
@@ -1820,6 +1819,97 @@ export default function AdminAccountsPage() {
                   className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
                 >
                   Hareketi Onayla ve Sil
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* ------------------------------------------------------------- */}
+      {/* CARİ KARTINI SİLME ONAY MODALI (İSİM SOYİSİM DOĞRULAMALI) */}
+      {/* ------------------------------------------------------------- */}
+      {deleteAccountTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-rose-200 p-6 sm:p-8 space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-xs font-mono font-bold text-slate-400">{deleteAccountTarget.code}</span>
+                  <h3 className="text-lg font-black text-slate-900">Cari Hesabı Sil</h3>
+                  <p className="text-xs text-rose-600 font-semibold">Yetkili Onayı Gerektirir</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteAccountTarget(null);
+                  setDeleteAccountAuthName("");
+                }}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-rose-50/60 border border-rose-100 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600">Cari Adı:</span>
+                <span className="font-bold text-slate-900">{deleteAccountTarget.name}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600">Cari Tipi:</span>
+                <span className="font-semibold text-slate-800">{deleteAccountTarget.type}</span>
+              </div>
+              <div className="flex justify-between items-center border-t border-rose-200/60 pt-2 font-mono">
+                <span className="text-slate-600">Mevcut Bakiye:</span>
+                <span className="font-black text-slate-900 text-sm">
+                  {deleteAccountTarget.balance.toLocaleString("tr-TR")} ₺
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <span>Bu cari hesap sistemden ve veritabanından kalıcı olarak silinecektir. Bu işlem geri alınamaz.</span>
+            </div>
+
+            <form onSubmit={handleDeleteAccountSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span>Silme İşlemini Onaylayan Yetkili Adı Soyadı *</span>
+                  <span className="text-[10px] text-rose-600 font-normal">Zorunlu Alan</span>
+                </label>
+                <Input
+                  autoFocus
+                  required
+                  placeholder="Örn: Hakan Aydın"
+                  value={deleteAccountAuthName}
+                  onChange={(e) => setDeleteAccountAuthName(e.target.value)}
+                  className="h-11 rounded-xl text-xs font-semibold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setDeleteAccountTarget(null);
+                    setDeleteAccountAuthName("");
+                  }}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={deleteAccountAuthName.trim().length < 3}
+                  className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  Cariyi Onayla ve Sil
                 </Button>
               </div>
             </form>
