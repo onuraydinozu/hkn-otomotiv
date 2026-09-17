@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
-import { MOCK_PARTS } from "@/lib/mock-data";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { getPartsWithInventory, createCounterTransaction } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   AlertTriangle,
   Flame,
@@ -17,7 +17,11 @@ import {
   Plus,
   ArrowUpRight,
   Sparkles,
-  MessageSquare
+  MessageSquare,
+  RefreshCw,
+  Search,
+  Filter,
+  SlidersHorizontal,
 } from "lucide-react";
 
 interface RedListItem extends PartWithInventory {
@@ -25,39 +29,81 @@ interface RedListItem extends PartWithInventory {
 }
 
 export default function RedListPage() {
-  // Stoğu 2'nin veya kritik eşiğin altında olan parçalar
-  const [redList, setRedList] = useState<RedListItem[]>(() => {
-    return MOCK_PARTS
-      .filter((p) => p.available_stock <= 2 || p.available_stock <= (p.critical_stock_threshold || 3))
-      .map((p) => ({
-        ...p,
-        orderQty: Math.max(5, ((p.critical_stock_threshold || 3) * 2) - p.available_stock),
-      }));
-  });
-
-  // Supabase'den Canlı Verileri Çek
-  useEffect(() => {
-    async function fetchLiveRedList() {
-      const liveParts = await getPartsWithInventory();
-      if (liveParts && liveParts.length > 0) {
-        const filtered = liveParts
-          .filter((p) => p.available_stock <= 2 || p.available_stock <= (p.critical_stock_threshold || 3))
-          .map((p) => ({
-            ...p,
-            orderQty: Math.max(5, ((p.critical_stock_threshold || 3) * 2) - p.available_stock),
-          }));
-        setRedList(filtered);
-      }
-    }
-    fetchLiveRedList();
-  }, []);
-
+  const [loading, setLoading] = useState(true);
+  const [rawParts, setRawParts] = useState<PartWithInventory[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [maxStockFilter, setMaxStockFilter] = useState<number>(3); // Varsayılan: Stok <= 3 olanlar
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  // Canlı verileri Supabase'den çek
+  const fetchLiveRedList = useCallback(async (isManual = false) => {
+    setLoading(true);
+    try {
+      const liveParts = await getPartsWithInventory();
+      if (liveParts && liveParts.length > 0) {
+        setRawParts(liveParts);
+      }
+      if (isManual) {
+        showToast("Kritik stok listesi veritabanından güncellendi.");
+      }
+    } catch (err) {
+      console.error("Red list fetch error:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLiveRedList();
+
+    // Diğer sekmeler veya satış işlemlerinden gelen güncellemeleri anlık dinle
+    const handleSync = () => fetchLiveRedList();
+    window.addEventListener("hkn_stock_updated", handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener("hkn_stock_updated", handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
+  }, [fetchLiveRedList]);
+
+  // Filtreleme: Stok <= maxStockFilter VEYA Stok <= kritik eşik
+  const [orderQtyMap, setOrderQtyMap] = useState<Record<string, number | "">>({});
+
+  const redList = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    
+    return rawParts
+      .filter((p) => {
+        const threshold = Number(p.critical_stock_threshold) || 3;
+        const stock = Number(p.available_stock ?? p.stock_quantity ?? 0);
+        // Az olan ürünler: Stok belirtilen eşiğin altında veya kritik eşiğe eşit/altında olanlar
+        const isCritical = stock <= maxStockFilter || stock <= threshold;
+        if (!isCritical) return false;
+
+        if (!query) return true;
+        return (
+          (p.name && p.name.toLowerCase().includes(query)) ||
+          (p.oem_number && p.oem_number.toLowerCase().includes(query)) ||
+          (p.sku && p.sku.toLowerCase().includes(query)) ||
+          (p.brand && p.brand.toLowerCase().includes(query))
+        );
+      })
+      .map((p) => {
+        const threshold = Number(p.critical_stock_threshold) || 3;
+        const stock = Number(p.available_stock ?? p.stock_quantity ?? 0);
+        const defaultNeeded = Math.max(5, (threshold * 2) - stock);
+        const customQty = orderQtyMap[p.id];
+        return {
+          ...p,
+          orderQty: customQty !== undefined ? customQty : defaultNeeded,
+        } as RedListItem;
+      });
+  }, [rawParts, searchQuery, maxStockFilter, orderQtyMap]);
 
   // Toplam Tahmini Sipariş Tutarı
   const totalEstimatedCost = useMemo(() => {
@@ -66,9 +112,10 @@ export default function RedListPage() {
 
   // Sipariş Miktarını Değiştir
   const handleQtyChange = (partId: string, qty: number | "") => {
-    setRedList((prev) =>
-      prev.map((item) => (item.id === partId ? { ...item, orderQty: qty === "" ? "" : Math.max(1, qty) } : item))
-    );
+    setOrderQtyMap((prev) => ({
+      ...prev,
+      [partId]: qty === "" ? "" : Math.max(1, qty),
+    }));
   };
 
   // 1. WhatsApp / Toptancı Sipariş Metni Kopyala
@@ -116,38 +163,47 @@ export default function RedListPage() {
   };
 
   // 3. Toptancıdan Mal Kabulü Yap (+ Stoğu Eşitle & Supabase'e Yaz)
-  const handleQuickReceive = (partId: string) => {
+  const handleQuickReceive = async (partId: string) => {
     const item = redList.find((p) => p.id === partId);
     if (!item) return;
 
     const added = Number(item.orderQty || 0);
+    if (added <= 0) return;
 
     // Supabase hareket tablosuna giriş işle (otomatik trigger stok artırır)
-    createCounterTransaction({
+    const res = await createCounterTransaction({
       part_id: item.id,
       type: "GIRIS",
       payment_method: "TEDARIKCI_FATURA",
       quantity: added,
       unit_price: (item.cost_price || 0),
       total_price: (item.cost_price || 0) * added,
-      shelf_code: item.locations[0]?.location_code ?? "GENEL",
+      shelf_code: item.locations?.[0]?.location_code ?? "GENEL",
       notes: `Kırmızı Liste Acil Mal Kabul (+${added} ${item.unit})`,
     });
 
-    setRedList((prev) =>
+    const newStock = res.newStock !== undefined ? res.newStock : (item.available_stock + added);
+
+    setRawParts((prev) =>
       prev.map((p) => {
         if (p.id === partId) {
           return {
             ...p,
-            available_stock: p.available_stock + added,
-            total_stock: p.total_stock + added,
+            available_stock: newStock,
+            total_stock: newStock,
+            stock_quantity: newStock,
           };
         }
         return p;
       })
     );
 
-    showToast(`+${added} ${item.unit} ${item.name} stoğa işlendi (Supabase Güncellendi)!`);
+    // Diğer sekmelere ve sayfalara anlık yayınla
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("hkn_stock_updated", { detail: { partId, newStock } }));
+    }
+
+    showToast(`+${added} ${item.unit} ${item.name} stoğa işlendi! Yeni Stok: ${newStock}`);
   };
 
   return (
@@ -165,18 +221,29 @@ export default function RedListPage() {
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold mb-2">
             <Flame className="w-4 h-4 text-rose-600 animate-pulse" />
-            <span>KRİTİK & TÜKENEN STOK LİSTESİ (EKRAN 3)</span>
+            <span>KRİTİK & TÜKENEN STOK LİSTESİ (CANLI SİSTEM)</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 flex items-center gap-3">
             Kırmızı Liste (Tedarik Sipariş Ekranı)
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Stoğu 2&apos;nin veya kritik eşiğin altına düşen tüm parçalar. Toptancıya sipariş geçerken sadece bu ekrana bakılır.
+            Stoğu tükenen veya kritik eşiğin altına düşen tüm gerçek parçalar. Toptancıya sipariş geçerken sadece bu ekrana bakılır.
           </p>
         </div>
 
         {/* Aksiyon Butonları */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => fetchLiveRedList(true)}
+            className="gap-2 text-xs font-bold h-11 px-3.5 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm transition-all active:scale-95"
+            title="Veritabanından canlı yenile"
+          >
+            <RefreshCw className={`w-4 h-4 text-slate-600 ${loading ? "animate-spin" : ""}`} />
+            <span>Yenile</span>
+          </Button>
+
           <Button
             type="button"
             variant="outline"
@@ -208,7 +275,7 @@ export default function RedListPage() {
               <AlertTriangle className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Acil tedarik bekleyen parçalar</p>
+          <p className="text-[11px] text-slate-400">Acil tedarik bekleyen parçalar (Canlı Entegre)</p>
         </div>
 
         <div className="p-5 rounded-3xl liquid-glass-card space-y-1">
@@ -234,7 +301,44 @@ export default function RedListPage() {
               <CheckCircle2 className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">16:30 öncesi sipariş geçilmelidir</p>
+          <p className="text-[11px] text-slate-400">16:30 öncesi toptancı siparişi geçilmelidir</p>
+        </div>
+      </div>
+
+      {/* FİLTRE VE ARAMA ÇUBUĞU */}
+      <div className="p-4 rounded-2xl liquid-glass-card space-y-3">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="relative w-full sm:w-96">
+            <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+            <Input
+              placeholder="Kritik parça adı, OEM no, SKU veya marka ara..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-10 h-10 text-xs liquid-glass-input rounded-xl text-slate-900 placeholder:text-slate-400"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <span className="text-xs font-bold text-slate-500">Kritik Eşik Seviyesi:</span>
+            {[
+              { val: 1, label: "Stok ≤ 1 (Acil)" },
+              { val: 3, label: "Stok ≤ 3 (Standart)" },
+              { val: 5, label: "Stok ≤ 5 (Geniş)" },
+            ].map((lvl) => (
+              <button
+                key={lvl.val}
+                type="button"
+                onClick={() => setMaxStockFilter(lvl.val)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  maxStockFilter === lvl.val
+                    ? "bg-rose-600 text-white shadow-sm"
+                    : "bg-white/80 text-slate-600 hover:bg-white border border-slate-200"
+                }`}
+              >
+                {lvl.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -265,68 +369,89 @@ export default function RedListPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {redList.map((item) => (
-                <tr key={item.id} className="hover:bg-white/90 transition-colors bg-white/40">
-                  <td className="px-5 py-4">
-                    <span className="font-extrabold text-slate-900 block">{item.name}</span>
-                    <span className="text-xs font-mono text-slate-500">
-                      {item.brand} • SKU: {item.hkn_sku}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <span className="px-2.5 py-1 rounded-md bg-slate-100 font-mono font-bold text-xs text-slate-900 border border-slate-200">
-                      {item.oem_number}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <span className="inline-flex items-center gap-1 font-mono font-bold text-xs bg-slate-900 text-white px-2.5 py-1 rounded-md shadow-sm">
-                      <MapPin className="w-3 h-3 text-orange-400" />
-                      {item.locations[0]?.location_code ?? "B-02"}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4 font-mono font-black text-base text-rose-600">
-                    {item.available_stock} {item.unit}
-                  </td>
-
-                  <td className="px-5 py-4 font-mono font-semibold text-slate-500">
-                    {(item.critical_stock_threshold || 3)} {item.unit}
-                  </td>
-
-                  {/* Düzenlenebilir Sipariş Miktarı */}
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-1.5 font-mono">
-                      <input
-                        type="number"
-                        min="1"
-                        placeholder="1"
-                        value={Number(item.orderQty || 0)}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => handleQtyChange(item.id, e.target.value === "" ? "" : Number(e.target.value))}
-                        className="w-16 h-9 rounded-lg border border-slate-200 px-2 font-bold text-center text-sm liquid-glass-input"
-                      />
-                      <span className="text-xs text-slate-500 font-sans">{item.unit}</span>
+              {loading && rawParts.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-12 text-center text-slate-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <RefreshCw className="w-6 h-6 animate-spin text-rose-600" />
+                      <span className="text-xs font-bold">Kritik stoklar veritabanından taranıyor...</span>
                     </div>
                   </td>
-
-                  <td className="px-5 py-4 font-mono font-black text-slate-900">
-                    {((item.cost_price || 0) * (Number(item.orderQty || 0) || 0)).toLocaleString("tr-TR")} ₺
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <Button
-                      size="sm"
-                      onClick={() => handleQuickReceive(item.id)}
-                      className="h-9 px-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs gap-1.5 shadow-sm"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Stoğa Al</span>
-                    </Button>
+                </tr>
+              ) : redList.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-12 text-center text-slate-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <CheckCircle2 className="w-8 h-8 text-emerald-500" />
+                      <span className="text-sm font-black text-slate-800">Harika! Kritik veya tükenen stok bulunmuyor.</span>
+                      <p className="text-xs text-slate-400">Tüm ürünlerin stoğu belirlenen eşiğin üzerindedir.</p>
+                    </div>
                   </td>
                 </tr>
-              ))}
+              ) : (
+                redList.map((item) => (
+                  <tr key={item.id} className="hover:bg-white/90 transition-colors bg-white/40">
+                    <td className="px-5 py-4">
+                      <span className="font-extrabold text-slate-900 block">{item.name}</span>
+                      <span className="text-xs font-mono text-slate-500">
+                        {item.brand} • SKU: {item.hkn_sku}
+                      </span>
+                    </td>
+
+                    <td className="px-5 py-4">
+                      <span className="px-2.5 py-1 rounded-md bg-slate-100 font-mono font-bold text-xs text-slate-900 border border-slate-200">
+                        {item.oem_number}
+                      </span>
+                    </td>
+
+                    <td className="px-5 py-4">
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-xs bg-slate-900 text-white px-2.5 py-1 rounded-md shadow-sm">
+                        <MapPin className="w-3 h-3 text-orange-400" />
+                        {item.locations?.[0]?.location_code ?? "GENEL"}
+                      </span>
+                    </td>
+
+                    <td className="px-5 py-4 font-mono font-black text-base text-rose-600">
+                      {item.available_stock} {item.unit}
+                    </td>
+
+                    <td className="px-5 py-4 font-mono font-semibold text-slate-500">
+                      {(item.critical_stock_threshold || 3)} {item.unit}
+                    </td>
+
+                    {/* Düzenlenebilir Sipariş Miktarı */}
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-1.5 font-mono">
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="1"
+                          value={Number(item.orderQty || 0)}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => handleQtyChange(item.id, e.target.value === "" ? "" : Number(e.target.value))}
+                          className="w-16 h-9 rounded-lg border border-slate-200 px-2 font-bold text-center text-sm liquid-glass-input"
+                        />
+                        <span className="text-xs text-slate-500 font-sans">{item.unit}</span>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-4 font-mono font-black text-slate-900">
+                      {((item.cost_price || 0) * (Number(item.orderQty || 0) || 0)).toLocaleString("tr-TR")} ₺
+                    </td>
+
+                    <td className="px-5 py-4 text-right">
+                      <Button
+                        size="sm"
+                        onClick={() => handleQuickReceive(item.id)}
+                        className="h-9 px-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs gap-1.5 shadow-sm"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Stoğa Al</span>
+                      </Button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
