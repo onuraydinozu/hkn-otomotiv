@@ -21,6 +21,7 @@ import {
   Users,
   Fingerprint,
   Clock,
+  Wallet,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
@@ -31,14 +32,15 @@ const ALL_NAV_ITEMS = [
   { title: "Personel QR & Selfie",     href: "/staff/attendance", icon: Fingerprint,  permKey: "counter" as keyof UserPermissions },
   { title: "Canlı Yoklama (Yönetici)", href: "/admin/attendance", icon: Clock,        permKey: "users" as keyof UserPermissions },
   { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter",   icon: Store,          permKey: "counter" as keyof UserPermissions },
+  { title: "Kasa & Cari İşlemleri",    href: "/staff/cash-desk",icon: Wallet,         permKey: "counter" as keyof UserPermissions },
   { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa",    icon: Store,          permKey: "yedpa" as keyof UserPermissions },
   { title: "Barkodlu Stok Girişi",     href: "/staff/scanner",  icon: QrCode,         permKey: "scanner" as keyof UserPermissions },
   { title: "Kritik Stoklar (Sipariş)", href: "/admin/red-list", icon: Flame,          permKey: "red_list" as keyof UserPermissions },
   { title: "Stok Listesi & Envanter",  href: "/admin/inventory",icon: Package,        permKey: "inventory" as keyof UserPermissions },
   { title: "Depo Stok Sayımı",         href: "/staff/audit",    icon: EyeOff,         permKey: "audit_staff" as keyof UserPermissions },
   { title: "Sayım Farkları",           href: "/admin/audit",    icon: FileSpreadsheet,permKey: "audit_admin" as keyof UserPermissions },
-  { title: "Cari Hesaplar",            href: "/admin/accounts", icon: Building2,      permKey: "accounts" as keyof UserPermissions },
-  { title: "Personel ve Yetkiler",     href: "/admin/users",    icon: Users,          permKey: "users" as keyof UserPermissions },
+  { title: "Cari Hesaplar",            href: "/admin/accounts", icon: Building2,      permKey: "accounts" as keyof UserPermissions, adminOnly: true },
+  { title: "Personel ve Yetkiler",     href: "/admin/users",    icon: Users,          permKey: "users" as keyof UserPermissions, adminOnly: true },
 ];
 
 function readPermissionsCookie(): UserPermissions | null {
@@ -156,20 +158,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => window.removeEventListener("hkn_users_updated", syncUser);
   }, []);
 
-  // İzin kontrolü: admin her şeyi görebilir, diğerleri sadece izinli sayfaları
+  // İzin kontrolü: admin her şeyi görebilir, diğerleri sadece izinli sayfaları (adminOnly hariç)
   const visibleNavItems = ALL_NAV_ITEMS.filter((item) => {
     if (userRole === "admin") return true;
+    if ((item as any).adminOnly) return false;
     if (!permissions) return true; // cookie yoksa tümünü göster (geçiş dönemi)
     return permissions[item.permKey] === true;
   });
 
-  // Sayfa erişim koruması — izin yoksa ilk erişilebilir sayfaya yönlendir
+  // Sayfa erişim koruması — izin yoksa veya adminOnly sayfaya yetkisiz girildiyse ilk erişilebilir sayfaya yönlendir
   useEffect(() => {
-    if (!permissions || userRole === "admin") return;
+    if (userRole === "admin") return;
     const currentItem = ALL_NAV_ITEMS.find((item) => pathname.startsWith(item.href));
-    if (currentItem && !permissions[currentItem.permKey]) {
-      const first = visibleNavItems[0];
-      if (first) router.replace(first.href);
+    if (currentItem) {
+      if ((currentItem as any).adminOnly) {
+        const first = visibleNavItems[0];
+        if (first) router.replace(first.href);
+        return;
+      }
+      if (permissions && !permissions[currentItem.permKey]) {
+        const first = visibleNavItems[0];
+        if (first) router.replace(first.href);
+      }
     }
   }, [pathname, permissions, userRole, visibleNavItems, router]);
 

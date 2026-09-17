@@ -456,6 +456,59 @@ export async function processAccountPayment(
   }
 }
 
+// 7.1 CARİ KARTINI DÜZENLE
+export async function updateAccountInDb(
+  accountId: string,
+  updates: {
+    name?: string;
+    phone?: string;
+    tax_number?: string;
+    balance?: number;
+    type?: "CUSTOMER" | "SUPPLIER";
+  }
+) {
+  const supabase = createClient();
+  try {
+    const { data, error } = await supabase
+      .from("customers")
+      .update({ ...updates, last_movement_at: new Date().toISOString() })
+      .eq("id", accountId)
+      .select()
+      .single();
+
+    if (error) return { success: false, error: error.message };
+    return { success: true, data };
+  } catch (err: any) {
+    return { success: false, error: err?.message };
+  }
+}
+
+// 7.2 CARİ BAKİYE DOĞRUDAN DÜŞ / ARTIR
+export async function adjustAccountBalance(accountId: string, delta: number) {
+  const supabase = createClient();
+  try {
+    const { data: current } = await supabase
+      .from("customers")
+      .select("balance")
+      .eq("id", accountId)
+      .single();
+
+    if (!current) return { success: false, error: "Cari bulunamadı" };
+
+    const newBalance = Number(current.balance || 0) + delta;
+
+    const { error } = await supabase
+      .from("customers")
+      .update({ balance: newBalance, last_movement_at: new Date().toISOString() })
+      .eq("id", accountId);
+
+    if (error) return { success: false, error: error.message };
+    return { success: true, newBalance };
+  } catch (err: any) {
+    return { success: false, error: err?.message };
+  }
+}
+
 // 8. PARÇAYA YENİ BARKOD EKLE / GÜNCELLE
 export async function addBarcodeToPart(partId: string, newBarcode: string) {
   const supabase = createClient();

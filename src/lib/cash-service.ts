@@ -1,0 +1,195 @@
+"use client";
+
+import { processAccountPayment, adjustAccountBalance } from "./supabase/db-service";
+
+export type CashActionType = "ODEME_EKLE" | "GUN_SONU" | "BAKIYE_DUS" | "DUKKAN_MASRAFI";
+
+export interface CashMovement {
+  id: string;
+  type: CashActionType;
+  title: string;
+  amount: number;
+  paymentMethod?: "NAKIT" | "KART" | "HAVALE";
+  accountId?: string;
+  accountName?: string;
+  category?: string;
+  description: string;
+  createdAt: string;
+  time: string;
+  createdBy?: string;
+}
+
+const STORAGE_KEY = "hkn_cash_movements";
+
+const DEFAULT_MOVEMENTS: CashMovement[] = [
+  {
+    id: "cm-1",
+    type: "ODEME_EKLE",
+    title: "Cari Tahsilat",
+    amount: 3500,
+    paymentMethod: "NAKIT",
+    accountName: "Özkan Kardeşler Mekanik",
+    description: "Ön fren balatası ve yağ değişimi tahsilatı",
+    createdAt: new Date().toISOString(),
+    time: "10:15",
+  },
+  {
+    id: "cm-2",
+    type: "DUKKAN_MASRAFI",
+    title: "Dükkan Masrafı",
+    amount: 280,
+    paymentMethod: "NAKIT",
+    category: "Yemek",
+    description: "Öğle yemeği (4 porsiyon döner)",
+    createdAt: new Date().toISOString(),
+    time: "12:40",
+  }
+];
+
+export function getCashMovements(): CashMovement[] {
+  if (typeof window === "undefined") return DEFAULT_MOVEMENTS;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_MOVEMENTS));
+      return DEFAULT_MOVEMENTS;
+    }
+    return JSON.parse(raw);
+  } catch {
+    return DEFAULT_MOVEMENTS;
+  }
+}
+
+export async function recordPayment(params: {
+  accountId?: string;
+  accountName: string;
+  amount: number;
+  paymentMethod: "NAKIT" | "KART" | "HAVALE";
+  description?: string;
+}): Promise<CashMovement> {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+  // 1. Eğer cari seçildiyse Supabase'de bakiyesini düş (Alacak tahsilatı)
+  if (params.accountId) {
+    try {
+      await processAccountPayment(params.accountId, params.amount, "TAHSILAT");
+    } catch (e) {
+      console.warn("Supabase account payment sync error:", e);
+    }
+  }
+
+  const movement: CashMovement = {
+    id: `cm-${Date.now()}`,
+    type: "ODEME_EKLE",
+    title: `Ödeme Alındı - ${params.accountName}`,
+    amount: params.amount,
+    paymentMethod: params.paymentMethod,
+    accountId: params.accountId,
+    accountName: params.accountName,
+    description: params.description || `${params.paymentMethod} tahsilat yapıldı`,
+    createdAt: now.toISOString(),
+    time: timeStr,
+  };
+
+  saveAndBroadcast(movement);
+  return movement;
+}
+
+export async function recordDailyClosing(params: {
+  cashAmount: number;
+  posAmount: number;
+  description?: string;
+  dateStr?: string;
+}): Promise<CashMovement> {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const total = (params.cashAmount || 0) + (params.posAmount || 0);
+
+  const desc = params.description 
+    ? `Nakit: ${params.cashAmount} ₺ | POS: ${params.posAmount} ₺ - ${params.description}`
+    : `Nakit: ${params.cashAmount} ₺ | POS: ${params.posAmount} ₺ (Gün Sonu)`;
+
+  const movement: CashMovement = {
+    id: `cm-${Date.now()}`,
+    type: "GUN_SONU",
+    title: "Gün Sonu Kasa Raporu",
+    amount: total,
+    paymentMethod: "NAKIT",
+    description: desc,
+    createdAt: now.toISOString(),
+    time: timeStr,
+  };
+
+  saveAndBroadcast(movement);
+  return movement;
+}
+
+export async function recordBalanceDeduction(params: {
+  accountId: string;
+  accountName: string;
+  amount: number;
+  reason: string;
+}): Promise<CashMovement> {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+  // Supabase'den bakiyeyi düş (Alacak azalır: -tutar)
+  try {
+    await adjustAccountBalance(params.accountId, -params.amount);
+  } catch (e) {
+    console.warn("Supabase balance adjust error:", e);
+  }
+
+  const movement: CashMovement = {
+    id: `cm-${Date.now()}`,
+    type: "BAKIYE_DUS",
+    title: `Bakiye Düşüldü - ${params.accountName}`,
+    amount: params.amount,
+    accountId: params.accountId,
+    accountName: params.accountName,
+    description: params.reason || "Mutabakat / İskonto ile bakiye düşümü",
+    createdAt: now.toISOString(),
+    time: timeStr,
+  };
+
+  saveAndBroadcast(movement);
+  return movement;
+}
+
+export async function recordExpense(params: {
+  category: string;
+  amount: number;
+  description: string;
+  paymentMethod: "NAKIT" | "KART";
+}): Promise<CashMovement> {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+  const movement: CashMovement = {
+    id: `cm-${Date.now()}`,
+    type: "DUKKAN_MASRAFI",
+    title: `Dükkan Masrafı (${params.category})`,
+    amount: params.amount,
+    paymentMethod: params.paymentMethod,
+    category: params.category,
+    description: params.description,
+    createdAt: now.toISOString(),
+    time: timeStr,
+  };
+
+  saveAndBroadcast(movement);
+  return movement;
+}
+
+function saveAndBroadcast(movement: CashMovement) {
+  if (typeof window === "undefined") return;
+  try {
+    const list = getCashMovements();
+    const updated = [movement, ...list];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("hkn_cash_updated", { detail: movement }));
+  } catch (e) {
+    console.error("Cash storage error:", e);
+  }
+}

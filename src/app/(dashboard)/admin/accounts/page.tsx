@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { getAccounts, createAccountInDb, processAccountPayment } from "@/lib/supabase/db-service";
+import { getAccounts, createAccountInDb, processAccountPayment, updateAccountInDb } from "@/lib/supabase/db-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,7 +18,9 @@ import {
   X,
   FileText,
   Sparkles,
-  Wallet
+  Wallet,
+  Edit2,
+  Banknote
 } from "lucide-react";
 
 interface AccountItem {
@@ -103,6 +105,7 @@ export default function AdminAccountsPage() {
   // Modallar
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [paymentModalAccount, setPaymentModalAccount] = useState<AccountItem | null>(null);
+  const [editModalAccount, setEditModalAccount] = useState<AccountItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form stateleri
@@ -114,6 +117,14 @@ export default function AdminAccountsPage() {
     initialBalance: "" as number | "",
   });
 
+  const [editAcc, setEditAcc] = useState({
+    name: "",
+    type: "YETKILI_SERVIS" as AccountItem["type"],
+    taxNo: "",
+    phone: "",
+    balance: 0 as number,
+  });
+
   const [paymentAmount, setPaymentAmount] = useState<number | "">(5000);
   const [paymentType, setPaymentType] = useState<"TAHSILAT" | "ODEME">("TAHSILAT");
   const [paymentDesc, setPaymentDesc] = useState("");
@@ -121,6 +132,18 @@ export default function AdminAccountsPage() {
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Düzenleme modalını aç
+  const handleOpenEdit = (acc: AccountItem) => {
+    setEditModalAccount(acc);
+    setEditAcc({
+      name: acc.name,
+      type: acc.type,
+      taxNo: acc.taxNo === "Belirtilmedi" ? "" : acc.taxNo,
+      phone: acc.phone === "-" ? "" : acc.phone,
+      balance: acc.balance,
+    });
   };
 
   // 1. Yeni Cari Ekleme
@@ -161,7 +184,44 @@ export default function AdminAccountsPage() {
     showToast(`"${created.name}" cari kartı başarıyla açıldı (Supabase Senkronize Edildi).`);
   };
 
-  // 2. Tahsilat / Ödeme İşleme
+  // 1.1 Cari Kart Düzenleme Kaydet
+  const handleEditAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalAccount || !editAcc.name) return;
+
+    try {
+      await updateAccountInDb(editModalAccount.id, {
+        name: editAcc.name,
+        type: editAcc.type === "TEDARIKCI" ? "SUPPLIER" : "CUSTOMER",
+        phone: editAcc.phone,
+        tax_number: editAcc.taxNo,
+        balance: editAcc.balance,
+      });
+
+      setAccounts((prev) =>
+        prev.map((item) =>
+          item.id === editModalAccount.id
+            ? {
+                ...item,
+                name: editAcc.name,
+                type: editAcc.type,
+                phone: editAcc.phone || "-",
+                taxNo: editAcc.taxNo || "Belirtilmedi",
+                balance: editAcc.balance,
+                lastMovement: new Date().toISOString().slice(0, 10),
+              }
+            : item
+        )
+      );
+
+      showToast(`"${editAcc.name}" cari bilgileri ve bakiyesi güncellendi.`);
+      setEditModalAccount(null);
+    } catch (err: any) {
+      showToast("Cari güncellenirken hata oluştu.");
+    }
+  };
+
+  // 2. Ödeme Ekleme (Tahsilat / Ödeme) İşleme
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!paymentModalAccount || paymentAmount === "" || paymentAmount <= 0) return;
@@ -172,8 +232,6 @@ export default function AdminAccountsPage() {
     setAccounts((prev) =>
       prev.map((item) => {
         if (item.id === paymentModalAccount.id) {
-          // Tahsilat yapıldıysa alacağımız azalır (-tutar)
-          // Ödeme yapıldıysa borcumuz azalır (+tutar)
           const change = paymentType === "TAHSILAT" ? -paymentAmount : paymentAmount;
           return {
             ...item,
@@ -185,7 +243,7 @@ export default function AdminAccountsPage() {
       })
     );
 
-    showToast(`${paymentModalAccount.name} için ${paymentAmount.toLocaleString("tr-TR")} ₺ ${paymentType} işlemi kaydedildi.`);
+    showToast(`${paymentModalAccount.name} için ${paymentAmount.toLocaleString("tr-TR")} ₺ ${paymentType === "TAHSILAT" ? "tahsilat" : "ödeme"} kaydedildi.`);
     setPaymentModalAccount(null);
     setPaymentAmount(5000);
     setPaymentDesc("");
@@ -258,7 +316,7 @@ export default function AdminAccountsPage() {
             Cari Hesap Takibi
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Yetkili oto servisleri, toptancı müşteriler ve yedek parça tedarikçileri bakiye dökümü.
+            Yetkili oto servisleri, toptancı müşteriler ve yedek parça tedarikçileri bakiye ve hesap yönetimi.
           </p>
         </div>
 
@@ -415,14 +473,29 @@ export default function AdminAccountsPage() {
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <Button
-                        size="sm"
-                        onClick={() => setPaymentModalAccount(acc)}
-                        className="h-8 px-3 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-sm gap-1.5"
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>Tahsilat / Ödeme</span>
-                      </Button>
+                      <div className="inline-flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setPaymentType("TAHSILAT");
+                            setPaymentModalAccount(acc);
+                          }}
+                          className="h-8 px-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Ödeme Ekle</span>
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleOpenEdit(acc)}
+                          className="h-8 px-3 text-xs font-bold bg-white/80 hover:bg-slate-100 text-slate-700 border-slate-200 rounded-lg shadow-sm gap-1.5"
+                        >
+                          <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Düzenle</span>
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -432,7 +505,7 @@ export default function AdminAccountsPage() {
         </div>
       </div>
 
-      {/* TAHSİLAT / ÖDEME MODALI */}
+      {/* ÖDEME EKLE MODALI */}
       {paymentModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
           <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
@@ -490,7 +563,7 @@ export default function AdminAccountsPage() {
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Açıklama / Belge No</label>
                 <Input
-                  placeholder="Örn: Havale / EFT Ref: 89312 veya Kasa"
+                  placeholder="Örn: Havale / Nakit Tahsilat Makbuzu"
                   value={paymentDesc}
                   onChange={(e) => setPaymentDesc(e.target.value)}
                   className="h-10 liquid-glass-input text-xs rounded-xl"
@@ -508,9 +581,105 @@ export default function AdminAccountsPage() {
                 </Button>
                 <Button
                   type="submit"
+                  className="w-1/2 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                >
+                  Ödemeyi Kaydet
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CARİ DÜZENLE MODALI */}
+      {editModalAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+              <div>
+                <span className="text-xs font-mono font-bold text-slate-500">{editModalAccount.code}</span>
+                <h3 className="text-lg font-bold text-slate-900">Cari Kartı Düzenle</h3>
+                <p className="text-xs text-slate-500">Cari bilgileri ve bakiye düzeltme</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditModalAccount(null)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditAccountSubmit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Firma Resmi Ünvanı *</label>
+                <Input
+                  required
+                  value={editAcc.name}
+                  onChange={(e) => setEditAcc({ ...editAcc, name: e.target.value })}
+                  className="h-10 liquid-glass-input text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Cari Tipi</label>
+                  <select
+                    value={editAcc.type}
+                    onChange={(e) => setEditAcc({ ...editAcc, type: e.target.value as AccountItem["type"] })}
+                    className="w-full h-10 rounded-xl liquid-glass-input px-3 text-xs text-slate-800 outline-none"
+                  >
+                    <option value="YETKILI_SERVIS">Yetkili / Özel Servis</option>
+                    <option value="TOPTAN_MUSTERI">Toptan Müşteri</option>
+                    <option value="TEDARIKCI">Parça Tedarikçisi</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Vergi / TC No</label>
+                  <Input
+                    value={editAcc.taxNo}
+                    onChange={(e) => setEditAcc({ ...editAcc, taxNo: e.target.value })}
+                    className="h-10 liquid-glass-input text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Telefon</label>
+                  <Input
+                    value={editAcc.phone}
+                    onChange={(e) => setEditAcc({ ...editAcc, phone: e.target.value })}
+                    className="h-10 liquid-glass-input text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Güncel Bakiye (TL)</label>
+                  <Input
+                    type="number"
+                    value={editAcc.balance}
+                    onChange={(e) => setEditAcc({ ...editAcc, balance: Number(e.target.value) })}
+                    className="h-10 liquid-glass-input text-xs font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-3 border-t border-slate-200">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditModalAccount(null)}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
                   className="w-1/2 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold"
                 >
-                  İşlemi Kaydet
+                  Değişiklikleri Kaydet
                 </Button>
               </div>
             </form>
