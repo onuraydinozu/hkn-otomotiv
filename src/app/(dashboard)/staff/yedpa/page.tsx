@@ -9,6 +9,8 @@ import {
   matchPart,
   createPartInDb,
   deletePartFromDb,
+  updatePartStockInDb,
+  subscribeToPartsUpdates,
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
@@ -123,16 +125,17 @@ export default function YedpaBranchPage() {
   };
 
   // Canlı Supabase Verilerini Çek (activePart bağımlılığı kaldırıldı -> kendi kendine yenilenme döngüsü engellendi)
-  const loadData = useCallback(async () => {
+  // Canlı Supabase Verilerini Çek
+  const loadData = useCallback(async (force = false) => {
     setIsLoading(true);
     try {
-      const parts = await getPartsWithInventory();
-      if (parts && parts.length > 0) {
+      const parts = await getPartsWithInventory(force);
+      if (parts) {
         setCatalog(parts);
         setActivePart((prev) => {
           if (!prev) return null;
           const match = parts.find((p) => p.id === prev.id);
-          return match || prev;
+          return match || null;
         });
       }
     } catch (e) {
@@ -142,17 +145,32 @@ export default function YedpaBranchPage() {
     }
   }, []);
 
+  // Sayfa açıldığında ve diğer bilgisayarlardan (PC'lerden) parça/stok eklendiğinde ANINDA EŞİTLE
   useEffect(() => {
-    loadData();
+    loadData(true);
+
+    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
+      if (freshParts) {
+        setCatalog(freshParts);
+        setActivePart((prev) => {
+          if (!prev) return null;
+          const match = freshParts.find((p) => p.id === prev.id);
+          return match || null;
+        });
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
   }, [loadData]);
 
-  // Yedpa şube stoğunu oku
+  // Yedpa şube stoğunu oku (Veritabanındaki güncel parça stoğunu esas alır, tüm PC'lerde aynıdır)
   const getYedpaStock = useCallback((part: PartWithInventory): number => {
     if (yedpaStocks[part.id] !== undefined) {
       return yedpaStocks[part.id];
     }
-    const loc = part.locations?.find((l) => l.location_code === "YEDPA");
-    return loc?.quantity ?? 0;
+    return part.stock_quantity !== undefined ? part.stock_quantity : (part.available_stock || 0);
   }, [yedpaStocks]);
 
   // Seçilen parçayı aktifleştir ve karta yumuşakça odaklan
@@ -165,19 +183,19 @@ export default function YedpaBranchPage() {
     }, 50);
   };
 
-  // Parçayı / Stoğu Silme İşlemi
+  // Parçayı ve Stoğu KALICI Olarak Silme (Sayfa yenilense de ASLA geri gelmez)
   const handleDeletePart = async (part: PartWithInventory) => {
-    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasını ve Yedpa şubesindeki tüm stoğunu silmek istediğinize emin misiniz?`;
+    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasını ve tüm kayıtlarını sistemden KALICI OLARAK SİLMEK istediğinize emin misiniz?\n\nBu işlem geri alınamaz ve sayfa yenilendiğinde parça tekrar gelmeyecektir.`;
     if (!window.confirm(confirmMsg)) return;
 
     try {
-      // 1. Supabase / db-service'ten sil
+      // 1. Supabase / db-service'ten ve kara listeden kalıcı sil
       await deletePartFromDb(part.id);
 
-      // 2. Lokal katalogdan çıkar
+      // 2. Lokal katalogdan derhal çıkar
       setCatalog((prev) => prev.filter((p) => p.id !== part.id));
 
-      // 3. Yedpa stocks haritasından çıkar
+      // 3. Yedpa stocks haritasından temizle
       const updatedStocks = { ...yedpaStocks };
       delete updatedStocks[part.id];
       setYedpaStocks(updatedStocks);
@@ -188,9 +206,58 @@ export default function YedpaBranchPage() {
         setActivePart(null);
       }
 
-      showToast(`"${part.name}" başarıyla silindi.`);
+      playBeep();
+      showToast(`"${part.name}" kalıcı olarak silindi.`);
     } catch (e: any) {
-      showToast(`Silme sırasında hata oluştu: ${e?.message || "Bilinmeyen hata"}`);
+      showToast(`Silme sırasında hata: ${e?.message || "Bilinmeyen hata"}`);
+    }
+  };
+
+  // Şube Stoğunu Sıfırla (0 Yap - Parçayı Silmeden Stoğu Boşaltır)
+  const handleZeroStock = async (part: PartWithInventory) => {
+    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasının Yedpa şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?\n\n(Parça sistemden silinmez, stoğu 0 olarak güncellenir ve diğer tüm PC'lere anında yansır)`;
+    if (!window.confirm(confirmMsg)) return;
+
+    try {
+      // 1. Supabase veritabanında stoğu 0 yap (diğer tüm PC'lerle anında eşitlenir)
+      await updatePartStockInDb(part.id, 0);
+
+      // 2. Stok çıkış hareketi yaz
+      const curStock = getYedpaStock(part);
+      if (curStock > 0) {
+        try {
+          createCounterTransaction({
+            part_id: part.id,
+            type: "SATIS",
+            payment_method: "NAKIT_KART",
+            quantity: curStock,
+            unit_price: part.sale_price || part.sale_price_try || 0,
+            total_price: (part.sale_price || 0) * curStock,
+            shelf_code: "YEDPA",
+            notes: `Yedpa Şubesi Stoğu Sıfırlandı (-${curStock})`,
+          });
+        } catch (err) {}
+      }
+
+      // 3. Lokal katalog state güncelle
+      setCatalog((prev) =>
+        prev.map((p) =>
+          p.id === part.id ? { ...p, stock_quantity: 0, available_stock: 0, total_stock: 0 } : p
+        )
+      );
+
+      if (activePart?.id === part.id) {
+        setActivePart((prev) => (prev ? { ...prev, stock_quantity: 0, available_stock: 0, total_stock: 0 } : null));
+      }
+
+      const updatedStocks = { ...yedpaStocks, [part.id]: 0 };
+      setYedpaStocks(updatedStocks);
+      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+
+      playBeep();
+      showToast(`"${part.name}" şube stoğu başarıyla sıfırlandı (0 Adet).`);
+    } catch (e: any) {
+      showToast(`Hata: ${e?.message || "İşlem başarısız"}`);
     }
   };
 
@@ -221,99 +288,345 @@ export default function YedpaBranchPage() {
     showToast("Yedpa şube stok listesi Excel formatında başarıyla indirildi.");
   };
 
-  // PDF / Yazdır
+  // PDF / Resmi A4 Envanter Listesi Yazdır (Ekran görüntüsü yerine profesyonel A4 döküm penceresi)
   const handlePrintPDF = () => {
-    window.print();
-  };
-
-  // Barkod / OEM Arama
-  const lookupBarcode = useCallback((code: string) => {
-    if (!code) return;
-    const cleanCode = code.trim();
-
-    const match = catalog.find((p) => matchPart(p, cleanCode));
-
-    if (match) {
-      setActivePart(match);
-      playBeep();
-      showToast(`Barkod Eşleşti: ${match.name} (Yedpa Şube Stoğu: ${getYedpaStock(match)})`);
-    } else {
-      setActivePart(null);
-      showToast(`Parça bulunamadı: "${cleanCode}". Dilerseniz yeni ekleyebilirsiniz.`);
-      // Formu doldur
-      setNewPartForm((prev) => ({
-        ...prev,
-        oem_number: cleanCode.toUpperCase(),
-      }));
-    }
-  }, [catalog, getYedpaStock]);
-
-  const handleManualSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (manualCode.trim()) {
-      lookupBarcode(manualCode);
-      setManualCode("");
-      setShowScanner(false);
-    }
-  };
-
-  // Yedpa Şubesi Stok Ekleme / Çıkarma
-  const handleYedpaStock = async (delta: number) => {
-    if (!activePart) return;
-    const currentQty = getYedpaStock(activePart);
-
-    if (delta < 0 && currentQty < Math.abs(delta)) {
-      showToast("Yedpa şubesinde yeterli stok yok!");
+    const printWindow = window.open("", "_blank", "width=1050,height=800");
+    if (!printWindow) {
+      window.print();
       return;
     }
 
-    const newQty = Math.max(0, currentQty + delta);
-    const absQty = Math.abs(delta);
+    const todayStr = new Date().toLocaleDateString("tr-TR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+    const timeStr = new Date().toLocaleTimeString("tr-TR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const reportNo = `HKN-YDP-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
 
-    // 1. Supabase hareket tablosuna şube işlemi olarak yaz
-    try {
-      createCounterTransaction({
-        part_id: activePart.id,
-        type: delta > 0 ? "GIRIS" : "SATIS",
-        payment_method: "NAKIT_KART",
-        quantity: absQty,
-        unit_price: activePart.sale_price || activePart.sale_price_try || 0,
-        total_price: (activePart.sale_price || 0) * absQty,
-        shelf_code: "YEDPA",
-        notes: delta > 0 ? `Yedpa Şubesine Giriş (+${absQty})` : `Yedpa Şubesinden Çıkış (-${absQty})`,
-      });
-    } catch (err) {
-      console.warn("Yedpa transaction error:", err);
-    }
-
-    // 2. Yedpa şube stok haritasını güncelle ve kaydet
-    const updatedStocks = {
-      ...yedpaStocks,
-      [activePart.id]: newQty,
-    };
-    setYedpaStocks(updatedStocks);
-    localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
-
-    // 3. Günlük hareket ekle
-    const nowTime = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    setMovementLogs((prev) => [
-      {
-        id: `ym-${Date.now()}`,
-        time: nowTime,
-        partName: activePart.name,
-        type: delta > 0 ? "GIRIS" : "CIKIS",
-        qty: absQty,
-        newStock: newQty,
-      },
-      ...prev,
-    ]);
-
-    playBeep();
-    showToast(
-      delta > 0
-        ? `+${absQty} Adet Yedpa stoğuna eklendi! Güncel Yedpa Stoğu: ${newQty}`
-        : `-${absQty} Adet Yedpa stoğundan düşüldü! Güncel Yedpa Stoğu: ${newQty}`
+    const totalItems = filteredCatalog.length;
+    const totalQty = filteredCatalog.reduce((sum, p) => sum + getYedpaStock(p), 0);
+    const totalValue = filteredCatalog.reduce(
+      (sum, p) => sum + getYedpaStock(p) * (p.sale_price || p.sale_price_try || 0),
+      0
     );
+
+    const rowsHtml = filteredCatalog
+      .map((p, idx) => {
+        const stock = getYedpaStock(p);
+        const price = p.sale_price || p.sale_price_try || 0;
+        const lineTotal = stock * price;
+        return `
+        <tr>
+          <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
+          <td style="font-family:monospace;font-weight:700;color:#0f172a;">${p.oem_number || "-"}</td>
+          <td style="font-family:monospace;color:#475569;">${p.sku || p.hkn_sku || "-"}</td>
+          <td style="font-weight:600;color:#0f172a;">${p.name}</td>
+          <td style="color:#334155;">${p.brand || "-"}</td>
+          <td style="color:#64748b;">${p.category || "Genel"}</td>
+          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:13px;color:${stock > 0 ? "#0284c7" : "#e11d48"};">
+            ${stock} ${p.unit || "ADET"}
+          </td>
+          <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
+            ${price.toLocaleString("tr-TR")} ₺
+          </td>
+          <td style="text-align:right;font-family:monospace;font-weight:700;color:#0f172a;">
+            ${lineTotal.toLocaleString("tr-TR")} ₺
+          </td>
+        </tr>
+      `;
+      })
+      .join("");
+
+    const docHtml = `
+      <!DOCTYPE html>
+      <html lang="tr">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Yedpa Şubesi Stok Raporu - HKN Otomotiv</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 12mm 12mm 15mm 12mm;
+          }
+          * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: #0f172a;
+            background: #fff;
+            margin: 0;
+            padding: 24px;
+            font-size: 11px;
+            line-height: 1.4;
+          }
+          .no-print-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 18px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            margin-bottom: 20px;
+          }
+          .btn-print {
+            background: #1e293b;
+            color: #fff;
+            border: none;
+            padding: 8px 18px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+          }
+          .btn-close {
+            background: #e2e8f0;
+            color: #334155;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 12px;
+            cursor: pointer;
+            margin-left: 8px;
+          }
+          .header-box {
+            border-bottom: 2px solid #0f172a;
+            padding-bottom: 12px;
+            margin-bottom: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+          }
+          .company-title {
+            font-size: 18px;
+            font-weight: 900;
+            letter-spacing: -0.5px;
+            color: #0f172a;
+            margin: 0 0 3px 0;
+          }
+          .sub-title {
+            font-size: 13px;
+            font-weight: 800;
+            color: #2563eb;
+            margin: 0 0 4px 0;
+          }
+          .company-desc {
+            font-size: 10px;
+            color: #64748b;
+            margin: 0;
+          }
+          .meta-box {
+            text-align: right;
+            font-size: 10px;
+            color: #475569;
+          }
+          .meta-box strong {
+            color: #0f172a;
+          }
+          .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 16px;
+          }
+          .kpi-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            padding: 10px 14px;
+            border-radius: 8px;
+          }
+          .kpi-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            font-weight: 700;
+            color: #64748b;
+          }
+          .kpi-val {
+            font-size: 16px;
+            font-weight: 900;
+            color: #0f172a;
+            font-family: monospace;
+            margin-top: 2px;
+          }
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+            font-size: 10.5px;
+          }
+          thead {
+            display: table-header-group;
+          }
+          th {
+            background: #f1f5f9;
+            color: #334155;
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 9.5px;
+            border: 1px solid #cbd5e1;
+            padding: 7px 8px;
+            text-align: left;
+          }
+          td {
+            border: 1px solid #e2e8f0;
+            padding: 6px 8px;
+            vertical-align: middle;
+          }
+          tr:nth-child(even) td {
+            background: #f8fafc;
+          }
+          tfoot tr td {
+            background: #e2e8f0;
+            font-weight: 800;
+            border: 1px solid #cbd5e1;
+            padding: 8px;
+            font-size: 11px;
+          }
+          .sign-area {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 40px;
+            margin-top: 36px;
+            page-break-inside: avoid;
+          }
+          .sign-card {
+            border: 1px dashed #94a3b8;
+            border-radius: 8px;
+            padding: 14px 18px;
+            min-height: 85px;
+          }
+          .sign-title {
+            font-size: 11px;
+            font-weight: 800;
+            color: #0f172a;
+            margin-bottom: 4px;
+          }
+          .sign-subtitle {
+            font-size: 9.5px;
+            color: #64748b;
+          }
+          .footer-note {
+            margin-top: 24px;
+            text-align: center;
+            font-size: 9px;
+            color: #94a3b8;
+            border-top: 1px solid #f1f5f9;
+            padding-top: 10px;
+          }
+          @media print {
+            .no-print-bar {
+              display: none !important;
+            }
+            body {
+              padding: 0;
+            }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="no-print-bar">
+          <div>
+            <strong style="font-size:13px;color:#0f172a;">Yedpa Şubesi Stok & Envanter Raporu</strong>
+            <span style="font-size:11px;color:#64748b;margin-left:8px;">Yazdırma penceresi otomatik açılmazsa butona tıklayın:</span>
+          </div>
+          <div>
+            <button class="btn-print" onclick="window.print()">🖨️ PDF / Yazdır</button>
+            <button class="btn-close" onclick="window.close()">Kapat</button>
+          </div>
+        </div>
+
+        <div class="header-box">
+          <div>
+            <h1 class="company-title">HKN OTOMOTİV SAN. VE TİC. LTD. ŞTİ.</h1>
+            <div class="sub-title">YEDPA TİCARET MERKEZİ ŞUBE ENVANTER & STOK RAPORU</div>
+            <p class="company-desc">Yedpa Ticaret Merkezi / Ataşehir / İstanbul • Tel: (0216) 555 01 00</p>
+          </div>
+          <div class="meta-box">
+            <div>Rapor No: <strong>${reportNo}</strong></div>
+            <div>Tarih: <strong>${todayStr}</strong></div>
+            <div>Saat: <strong>${timeStr}</strong></div>
+            <div>Filtre: <strong>${listFilter === "ALL" ? "Tüm Liste" : listFilter === "IN_STOCK" ? "Sadece Stoktakiler" : "Tükenenler"}</strong></div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Kalem Çeşidi</div>
+            <div class="kpi-val">${totalItems} Çeşit</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Şube Stok Adedi</div>
+            <div class="kpi-val">${totalQty.toLocaleString("tr-TR")} Adet</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Stok Satış Değeri</div>
+            <div class="kpi-val">${totalValue.toLocaleString("tr-TR")} ₺</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width:35px;text-align:center;">#</th>
+              <th style="width:110px;">OEM No</th>
+              <th style="width:110px;">SKU / Barkod</th>
+              <th>Parça Adı</th>
+              <th style="width:90px;">Marka</th>
+              <th style="width:95px;">Kategori</th>
+              <th style="width:80px;text-align:center;">Şube Stoğu</th>
+              <th style="width:85px;text-align:right;">Birim Fiyat</th>
+              <th style="width:95px;text-align:right;">Toplam Tutar</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || `<tr><td colspan="9" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="6" style="text-align:right;">GENEL TOPLAMLAR:</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;">${totalQty.toLocaleString("tr-TR")} Adet</td>
+              <td></td>
+              <td style="text-align:right;font-family:monospace;font-weight:900;">${totalValue.toLocaleString("tr-TR")} ₺</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div class="sign-area">
+          <div class="sign-card">
+            <div class="sign-title">Düzenleyen / Şube Personeli</div>
+            <div class="sign-subtitle">Ad Soyad: .....................................................</div>
+            <div class="sign-subtitle" style="margin-top:20px;">İmza:</div>
+          </div>
+          <div class="sign-card">
+            <div class="sign-title">Kontrol Eden / Şube Sorumlusu</div>
+            <div class="sign-subtitle">Kaşe & İmza:</div>
+          </div>
+        </div>
+
+        <div class="footer-note">
+          İşbu envanter dökümü HKN Otomotiv B2B & Yedpa Şube Entegre Otomasyon Sistemi üzerinden anlık kayıtlarla üretilmiştir.
+        </div>
+
+        <script>
+          setTimeout(() => {
+            window.print();
+          }, 350);
+        </script>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(docHtml);
+    printWindow.document.close();
   };
 
   // Yeni Parça Tanımla ve Yedpa Şubesine Ekle
@@ -396,6 +709,39 @@ export default function YedpaBranchPage() {
     });
 
     showToast(`"${newPartObj.name}" Yedpa şube envanterine eklendi! (Stok: ${initialQty})`);
+  };
+
+  // Barkod / OEM Arama (el terminali ve kamera tarayıcıdan tetiklenir)
+  const lookupBarcode = useCallback((code: string) => {
+    if (!code) return;
+    const cleanCode = code.trim();
+
+    const match = catalog.find((p) => matchPart(p, cleanCode));
+
+    if (match) {
+      setActivePart(match);
+      playBeep();
+      showToast(`Barkod Eşleşti: ${match.name} (Şube Stoğu: ${getYedpaStock(match)})`);
+      setTimeout(() => {
+        activePartCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
+    } else {
+      setActivePart(null);
+      showToast(`Parça bulunamadı: "${cleanCode}". Dilerseniz yeni ekleyebilirsiniz.`);
+      setNewPartForm((prev) => ({
+        ...prev,
+        oem_number: cleanCode.toUpperCase(),
+      }));
+    }
+  }, [catalog, getYedpaStock]);
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (manualCode.trim()) {
+      lookupBarcode(manualCode);
+      setManualCode("");
+      setShowScanner(false);
+    }
   };
 
   // Filtrelenmiş Yedpa Stok Listesi

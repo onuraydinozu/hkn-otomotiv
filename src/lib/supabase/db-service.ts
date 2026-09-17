@@ -147,6 +147,39 @@ export function scorePartMatch(part: PartWithInventory, query: string): number {
 }
 
 
+// ─── SİLİNEN PARÇA KARA LİSTESİ (SAYFA YENİLEMEDE GERİ GELMEYİ %100 ENGELLER) ───
+const DELETED_PARTS_STORAGE_KEY = "hkn_deleted_part_ids";
+
+export function getDeletedPartIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(DELETED_PARTS_STORAGE_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function markPartAsDeleted(partKey: string) {
+  if (typeof window === "undefined" || !partKey) return;
+  try {
+    const current = getDeletedPartIds();
+    current.add(String(partKey).trim().toUpperCase());
+    current.add(String(partKey).trim());
+    localStorage.setItem(DELETED_PARTS_STORAGE_KEY, JSON.stringify(Array.from(current)));
+  } catch {}
+}
+
+export function unmarkPartAsDeleted(partKey: string) {
+  if (typeof window === "undefined" || !partKey) return;
+  try {
+    const current = getDeletedPartIds();
+    current.delete(String(partKey).trim().toUpperCase());
+    current.delete(String(partKey).trim());
+    localStorage.setItem(DELETED_PARTS_STORAGE_KEY, JSON.stringify(Array.from(current)));
+  } catch {}
+}
+
 // ─── BELLEK İÇİ CANLI PARÇA ÖNBELLEĞİ (SAYFA GEÇİŞLERİNDE ANINDA YÜKLEME) ───
 let _memoryPartsCache: PartWithInventory[] | null = null;
 
@@ -177,9 +210,17 @@ export function formatShelfLocation(loc?: string, sku?: string, oem?: string): s
   return `D${depoNo}-${koridorHarfi}-${rafNo}-${gozNo}`;
 }
 
-export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
-  if (_memoryPartsCache && _memoryPartsCache.length > 0) {
-    return _memoryPartsCache;
+export async function getPartsWithInventory(forceRefresh = false): Promise<PartWithInventory[]> {
+  const deletedIds = getDeletedPartIds();
+
+  if (!forceRefresh && _memoryPartsCache && _memoryPartsCache.length > 0) {
+    return _memoryPartsCache.filter((p) => 
+      !deletedIds.has(p.id) &&
+      !deletedIds.has(p.id.toUpperCase()) &&
+      !deletedIds.has(p.sku || "") &&
+      !deletedIds.has(p.hkn_sku || "") &&
+      !deletedIds.has(p.oem_number || "")
+    );
   }
 
   const supabase = createClient();
@@ -193,63 +234,85 @@ export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
 
     if (error) {
       console.warn("Supabase fetch warning, falling back to cached/mock parts:", error.message);
-      return _memoryPartsCache || MOCK_PARTS;
+      const fallback = _memoryPartsCache || MOCK_PARTS;
+      return fallback.filter((p) => 
+        !deletedIds.has(p.id) &&
+        !deletedIds.has(p.id.toUpperCase()) &&
+        !deletedIds.has(p.sku || "") &&
+        !deletedIds.has(p.hkn_sku || "") &&
+        !deletedIds.has(p.oem_number || "")
+      );
     }
 
     if (!parts || parts.length === 0) {
-      return _memoryPartsCache || MOCK_PARTS;
+      _memoryPartsCache = [];
+      return [];
     }
 
-    const mapped: PartWithInventory[] = parts.map((p: any) => {
-      const stock = Number(p.stock_quantity) || 0;
-      const rawLoc = p.locations?.code || p.shelf || p.shelf_code;
-      const locCode = formatShelfLocation(rawLoc, p.sku || p.hkn_sku, p.oem_number);
-      const locId = p.locations?.id || p.location_id || "loc-genel";
-      
-      const barcodeList = [p.barcode, p.oem_number, p.sku].filter(Boolean);
+    const mapped: PartWithInventory[] = parts
+      .filter((p: any) => 
+        !deletedIds.has(p.id) &&
+        !deletedIds.has(String(p.id).toUpperCase()) &&
+        !deletedIds.has(p.sku || "") &&
+        !deletedIds.has(p.oem_number || "")
+      )
+      .map((p: any) => {
+        const stock = Number(p.stock_quantity) || 0;
+        const rawLoc = p.locations?.code || p.shelf || p.shelf_code;
+        const locCode = formatShelfLocation(rawLoc, p.sku || p.hkn_sku, p.oem_number);
+        const locId = p.locations?.id || p.location_id || "loc-genel";
+        
+        const barcodeList = [p.barcode, p.oem_number, p.sku].filter(Boolean);
 
-      return {
-        id: p.id,
-        sku: p.sku || p.hkn_sku || "",
-        hkn_sku: p.sku || p.hkn_sku || "",
-        name: p.name,
-        description: p.description || "",
-        brand: p.brand || "Orijinal / Muadil",
-        oem_number: p.oem_number || "",
-        barcode: p.barcode || "",
-        barcodes: Array.from(new Set(barcodeList)),
-        superseded_by_id: p.superseded_by_id || null,
-        category: p.category || "Genel Parça",
-        condition: p.condition || "NEW_AFTERMARKET",
-        unit: p.unit || "ADET",
-        cost_price: Number(p.purchase_price_eur ? Math.round(p.purchase_price_eur * 38) : p.cost_price) || 0,
-        purchase_price_eur: Number(p.purchase_price_eur) || 0,
-        sale_price: Number(p.sale_price_try || p.sale_price) || 0,
-        sale_price_try: Number(p.sale_price_try || p.sale_price) || 0,
-        critical_stock_threshold: Number(p.critical_stock_threshold) || 3,
-        created_at: p.created_at,
-        updated_at: p.updated_at,
-        stock_quantity: stock,
-        total_stock: stock,
-        available_stock: stock,
-        quarantine_stock: 0,
-        locations: [
-          {
-            location_id: locId,
-            location_code: locCode,
-            quantity: stock,
-            status: "AVAILABLE" as const,
-          }
-        ],
-        compatibility: p.compatibility || [],
-      };
-    });
+        return {
+          id: p.id,
+          sku: p.sku || p.hkn_sku || "",
+          hkn_sku: p.sku || p.hkn_sku || "",
+          name: p.name,
+          description: p.description || "",
+          brand: p.brand || "Orijinal / Muadil",
+          oem_number: p.oem_number || "",
+          barcode: p.barcode || "",
+          barcodes: Array.from(new Set(barcodeList)),
+          superseded_by_id: p.superseded_by_id || null,
+          category: p.category || "Genel Parça",
+          condition: p.condition || "NEW_AFTERMARKET",
+          unit: p.unit || "ADET",
+          cost_price: Number(p.purchase_price_eur ? Math.round(p.purchase_price_eur * 38) : p.cost_price) || 0,
+          purchase_price_eur: Number(p.purchase_price_eur) || 0,
+          sale_price: Number(p.sale_price_try || p.sale_price) || 0,
+          sale_price_try: Number(p.sale_price_try || p.sale_price) || 0,
+          critical_stock_threshold: Number(p.critical_stock_threshold) || 3,
+          created_at: p.created_at,
+          updated_at: p.updated_at,
+          stock_quantity: stock,
+          total_stock: stock,
+          available_stock: stock,
+          quarantine_stock: 0,
+          locations: [
+            {
+              location_id: locId,
+              location_code: locCode,
+              quantity: stock,
+              status: "AVAILABLE" as const,
+            }
+          ],
+          compatibility: p.compatibility || [],
+        };
+      });
 
     _memoryPartsCache = mapped;
     return mapped;
   } catch (err) {
     console.error("Supabase connection error:", err);
-    return _memoryPartsCache || MOCK_PARTS;
+    const fallback = _memoryPartsCache || MOCK_PARTS;
+    return fallback.filter((p) => 
+      !deletedIds.has(p.id) &&
+      !deletedIds.has(p.id.toUpperCase()) &&
+      !deletedIds.has(p.sku || "") &&
+      !deletedIds.has(p.hkn_sku || "") &&
+      !deletedIds.has(p.oem_number || "")
+    );
   }
 }
 
@@ -522,32 +585,176 @@ export async function createPartInDb(part: {
       await supabase.from("parts").update({ stock_quantity: initQty }).eq("id", newPart.id);
     }
 
+    // Kara listeden kaldır (yeniden oluşturulduysa gösterilsin)
+    unmarkPartAsDeleted(newPart.id);
+    unmarkPartAsDeleted(cleanSku);
+    unmarkPartAsDeleted(cleanOem);
+
+    // Diğer bileşenleri ve sekmeleri uyar
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("hkn_parts_updated"));
+    }
+
     return { success: true, data: { ...newPart, stock_quantity: initQty } };
   } catch (err: any) {
     return { success: false, error: err?.message || "Bilinmeyen hata" };
   }
 }
 
-// 5.1 PARÇAYI SİL
+// 5.1 PARÇAYI SİL (Kalıcı Olarak Veritabanından ve Önbellekten Temizle)
 export async function deletePartFromDb(partId: string): Promise<{ success: boolean; error?: string }> {
-  // Önce bellekten temizle
+  // 1. Kara listeye ekle (sayfa yenilense de geri gelmez)
+  markPartAsDeleted(partId);
+
+  // Önbellekte varsa OEM ve SKU'yu da kara listeye ekle
   if (_memoryPartsCache) {
+    const target = _memoryPartsCache.find((p) => p.id === partId);
+    if (target) {
+      if (target.sku) markPartAsDeleted(target.sku);
+      if (target.hkn_sku) markPartAsDeleted(target.hkn_sku);
+      if (target.oem_number) markPartAsDeleted(target.oem_number);
+    }
     _memoryPartsCache = _memoryPartsCache.filter((p) => p.id !== partId);
   }
 
+  // 2. Lokal sekmeleri anında haberdar et
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hkn_parts_updated"));
+  }
+
+  // 3. Supabase veritabanından kalıcı olarak sil
   const supabase = createClient();
   try {
-    // İlgili transactions varsa önce transactions sil veya parçayı sil
-    await supabase.from("transactions").delete().eq("part_id", partId);
-    const { error } = await supabase.from("parts").delete().eq("id", partId);
-    if (error) {
-      console.warn("Supabase delete part notice:", error.message);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(partId);
+    if (isUuid) {
+      await supabase.from("transactions").delete().eq("part_id", partId);
+      const { error } = await supabase.from("parts").delete().eq("id", partId);
+      if (error) {
+        console.warn("Supabase delete part notice:", error.message);
+      }
+    } else {
+      // UUID değilse sku üzerinden kontrol et
+      await supabase.from("parts").delete().eq("sku", partId);
     }
     return { success: true };
   } catch (err: any) {
     console.warn("deletePartFromDb exception:", err?.message);
     return { success: true };
   }
+}
+
+// 5.2 PARÇA STOK ADEDİNİ DOĞRUDAN GÜNCELLE (Supabase + Önbellek + Cross-Device)
+export async function updatePartStockInDb(partId: string, newStock: number): Promise<{ success: boolean; error?: string }> {
+  const qty = Math.max(0, Math.round(Number(newStock) || 0));
+
+  // Bellek önbelleğini anında güncelle
+  if (_memoryPartsCache) {
+    _memoryPartsCache = _memoryPartsCache.map((p) => {
+      if (p.id === partId || p.sku === partId) {
+        return {
+          ...p,
+          stock_quantity: qty,
+          total_stock: qty,
+          available_stock: qty,
+          locations: (p.locations && p.locations.length > 0)
+            ? p.locations.map((l) => ({ ...l, quantity: qty }))
+            : [{ location_id: "loc-yedpa", location_code: "YEDPA", quantity: qty, status: "AVAILABLE" as const }],
+        };
+      }
+      return p;
+    });
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hkn_parts_updated"));
+  }
+
+  const supabase = createClient();
+  try {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(partId);
+    let query = supabase.from("parts").update({ stock_quantity: qty, updated_at: new Date().toISOString() });
+    if (isUuid) {
+      query = query.eq("id", partId);
+    } else {
+      query = query.eq("sku", partId);
+    }
+    const { error } = await query;
+    if (error) {
+      console.warn("Supabase updatePartStock error:", error.message);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn("updatePartStockInDb exception:", err?.message);
+    return { success: false, error: err?.message };
+  }
+}
+
+// 5.3 CANLI PARÇA & STOK SENKRONİZASYONU (Supabase Realtime + Polling Fallback)
+export function subscribeToPartsUpdates(onUpdate: (parts: PartWithInventory[]) => void): () => void {
+  let isMounted = true;
+  const supabase = createClient();
+
+  // 1. Supabase Realtime WebSocket kanalı
+  const channel = supabase
+    .channel("hkn-live-parts-sync-" + Math.random().toString(36).slice(2, 7))
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "parts" },
+      async () => {
+        if (!isMounted) return;
+        const fresh = await getPartsWithInventory(true);
+        if (isMounted) onUpdate(fresh);
+      }
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "transactions" },
+      async () => {
+        if (!isMounted) return;
+        const fresh = await getPartsWithInventory(true);
+        if (isMounted) onUpdate(fresh);
+      }
+    )
+    .subscribe();
+
+  // 2. Sayfa odağı ve sekme geçişi dinleyicisi
+  const handleRefresh = async () => {
+    if (!isMounted) return;
+    const fresh = await getPartsWithInventory(true);
+    if (isMounted) onUpdate(fresh);
+  };
+
+  const handleVisibility = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      handleRefresh();
+    }
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", handleRefresh);
+    window.addEventListener("hkn_parts_updated", handleRefresh);
+    document.addEventListener("visibilitychange", handleVisibility);
+  }
+
+  // 3. Farklı bilgisayarlar (PC'ler) arası garantili 5 saniyelik senkronizasyon (Polling)
+  const intervalId = setInterval(async () => {
+    if (!isMounted) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    const fresh = await getPartsWithInventory(true);
+    if (isMounted) onUpdate(fresh);
+  }, 5000);
+
+  return () => {
+    isMounted = false;
+    channel.unsubscribe();
+    clearInterval(intervalId);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("focus", handleRefresh);
+      window.removeEventListener("hkn_parts_updated", handleRefresh);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    }
+  };
 }
 
 // 6. YENİ CARİ HESAP EKLE

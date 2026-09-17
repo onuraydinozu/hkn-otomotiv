@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
+import { getSystemUsers } from "@/lib/app-state";
 
 // Tüm menü öğelerinin tanımı (izin anahtarıyla birlikte)
 const ALL_NAV_ITEMS = [
@@ -211,9 +212,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen liquid-mesh text-slate-900 relative">
       <BarcodeListener onScan={handleGlobalScan} />
 
-      {/* Sol Sidebar (Desktop) - LIGHT PREMIUM GLASS */}
-      <aside className="hidden lg:flex flex-col w-[260px] bg-white/70 backdrop-blur-2xl border-r border-slate-200/60 z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
-        <div className="flex h-[76px] items-center gap-4 px-6 border-b border-slate-200/50 bg-white/40">
+      {/* Sol Sidebar (Desktop) - Sticky / Fixed */}
+      <aside className="hidden lg:flex flex-col w-[260px] bg-white/70 backdrop-blur-2xl border-r border-slate-200/60 z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] sticky top-0 h-screen">
+        <div className="flex h-[76px] items-center gap-4 px-6 border-b border-slate-200/50 bg-white/40 flex-shrink-0">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
             <Wrench className="h-5 w-5 stroke-[2.2]" />
           </div>
@@ -251,7 +252,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           })}
         </div>
 
-        <div className="p-4 border-t border-slate-200/50 bg-white/40 space-y-3">
+        <div className="p-4 border-t border-slate-200/50 bg-white/40 space-y-3 flex-shrink-0">
           <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-slate-200/60 shadow-sm text-xs">
             <div className="flex items-center gap-2 text-emerald-600 font-bold">
               <Radio className="w-3.5 h-3.5 animate-pulse" />
@@ -271,9 +272,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
 
-      {/* Sağ İçerik Alanı */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen">
-        {/* Mobil Üst Bar - LIGHT PREMIUM GLASS */}
+      {/* Sağ İçerik Alanı - tam sayfanın doğal scroll'u çalışır */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        {/* Mobil Üst Bar - Sticky */}
         <header className="lg:hidden flex items-center justify-between h-[72px] px-4 bg-white/80 backdrop-blur-2xl border-b border-slate-200/60 sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
@@ -347,8 +348,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         )}
 
-        {/* İçerik */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto custom-scrollbar">{children}</main>
+        {/* İçerik — doğal sayfa scroll (overflow yok, tam yükseklik içeriği göster) */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );
