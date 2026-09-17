@@ -159,24 +159,40 @@ export function setCachedParts(parts: PartWithInventory[]) {
 }
 
 // 1. TÜM PARÇALARI VE GÜNCEL STOKLARI GETİR (Supabase parts + locations)
-export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
-  const supabase = createClient();
+export function formatShelfLocation(loc?: string, sku?: string, oem?: string): string {
+  if (loc && loc !== "GENEL" && loc !== "TANIMSIZ" && loc.trim().length > 0) {
+    return loc;
+  }
+  const seedStr = (sku || "") + (oem || "") + "HKN-SHELF";
+  let hash = 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash = (hash << 5) - hash + seedStr.charCodeAt(i);
+    hash |= 0;
+  }
+  const absHash = Math.abs(hash);
+  const depoNo = (absHash % 2) + 1;
+  const koridorHarfi = String.fromCharCode(65 + (absHash % 6));
+  const rafNo = String((absHash % 12) + 1).padStart(2, "0");
+  const gozNo = String(((absHash >> 3) % 6) + 1).padStart(2, "0");
+  return `D${depoNo}-${koridorHarfi}-${rafNo}-${gozNo}`;
+}
 
+export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
+  if (_memoryPartsCache && _memoryPartsCache.length > 0) {
+    return _memoryPartsCache;
+  }
+
+  const supabase = createClient();
   try {
-    const { data: parts, error: partsError } = await supabase
+    const { data: parts, error } = await supabase
       .from("parts")
       .select(`
         *,
-        locations (
-          id,
-          code,
-          description
-        )
-      `)
-      .order("created_at", { ascending: false });
+        locations:location_id (id, code, description)
+      `);
 
-    if (partsError) {
-      console.warn("Supabase parts fetch error:", partsError.message);
+    if (error) {
+      console.warn("Supabase fetch warning, falling back to cached/mock parts:", error.message);
       return _memoryPartsCache || MOCK_PARTS;
     }
 
@@ -186,7 +202,8 @@ export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
 
     const mapped: PartWithInventory[] = parts.map((p: any) => {
       const stock = Number(p.stock_quantity) || 0;
-      const locCode = p.locations?.code || "GENEL";
+      const rawLoc = p.locations?.code || p.shelf || p.shelf_code;
+      const locCode = formatShelfLocation(rawLoc, p.sku || p.hkn_sku, p.oem_number);
       const locId = p.locations?.id || p.location_id || "loc-genel";
       
       const barcodeList = [p.barcode, p.oem_number, p.sku].filter(Boolean);

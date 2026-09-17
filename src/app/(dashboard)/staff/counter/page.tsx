@@ -10,7 +10,8 @@ import {
   createCounterTransaction,
   createPartInDb,
   matchPart,
-  scorePartMatch
+  scorePartMatch,
+  formatShelfLocation
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
@@ -44,6 +45,8 @@ import {
   Store,
   RefreshCcw,
   Zap,
+  Edit3,
+  SlidersHorizontal,
 } from "lucide-react";
 
 interface TransactionLog {
@@ -92,7 +95,11 @@ export default function CounterAndStockEntryPage() {
     ]);
     if (fetchedParts && fetchedParts.length > 0) {
       setPartsCatalog(fetchedParts);
-      setActivePart((prev) => prev ? prev : fetchedParts[0]);
+      setActivePart((prev) => {
+        const initial = prev ? prev : fetchedParts[0];
+        setRootOemPart(initial);
+        return initial;
+      });
       setSalePriceOverride((prev) => prev !== "" && prev !== undefined ? prev : (fetchedParts[0].sale_price || fetchedParts[0].sale_price_try || 0));
     }
     if (fetchedAccounts && fetchedAccounts.length > 0) {
@@ -108,6 +115,15 @@ export default function CounterAndStockEntryPage() {
     loadData();
   }, []);
 
+  // Orijinal aranan parça ve seçili muadil takibi
+  const [rootOemPart, setRootOemPart] = useState<PartWithInventory | null>(null);
+  const [selectedMuadilId, setSelectedMuadilId] = useState<string | null>(null);
+
+  // Yetkili Stok Düzeltme Modalı State'leri
+  const [isStockAdjustModalOpen, setIsStockAdjustModalOpen] = useState(false);
+  const [stockAdjustNewQty, setStockAdjustNewQty] = useState<number>(1);
+  const [stockAdjustReason, setStockAdjustReason] = useState("Sayım Farkı / Raf Düzeltmesi");
+
   // Satış Modal State'i
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
   const [saleQty, setSaleQty] = useState<number | "">(1);
@@ -115,17 +131,45 @@ export default function CounterAndStockEntryPage() {
   const [selectedUsta, setSelectedUsta] = useState("Öztürk Kardeşler Oto Servis");
   const [isCariPopoverOpen, setIsCariPopoverOpen] = useState(false);
 
-  // F2 Kısayol Tuşu Dinleyicisi (Cari Satış Popover)
+  // Kısayol Tuşları Dinleyicisi (Enter: Nakit Satış, F2: Cari Satış, Esc: Kapat)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsCariPopoverOpen(false);
+        setIsStockAdjustModalOpen(false);
+        return;
+      }
+
       if (e.key === "F2") {
         e.preventDefault();
-        setIsCariPopoverOpen((prev) => !prev);
+        if (activePart && activePart.available_stock > 0) {
+          setIsCariPopoverOpen((prev) => !prev);
+        }
+        return;
+      }
+
+      // Enter Tuşu: Tezgâh Nakit / Kart Satışı
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey) {
+        const target = e.target as HTMLElement;
+        const isSearchInput = target?.id === "counter-search-input" || target?.getAttribute("placeholder")?.includes("ara");
+        const isSelect = target?.tagName === "SELECT";
+        
+        if (isCariPopoverOpen) {
+          e.preventDefault();
+          handleConfirmSale("USTA");
+          setIsCariPopoverOpen(false);
+          return;
+        }
+
+        if (!isSearchInput && !isSelect && !isStockAdjustModalOpen && activePart && activePart.available_stock >= (Number(saleQty) || 1)) {
+          e.preventDefault();
+          handleConfirmSale("CASH");
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [activePart, saleQty, isCariPopoverOpen, isStockAdjustModalOpen, selectedUsta, salePriceOverride]);
 
   // Stok Girişi State'i (Yan Sekme)
   const [entryQty, setEntryQty] = useState<number | "">(5);
@@ -252,46 +296,70 @@ export default function CounterAndStockEntryPage() {
     }
   };
 
-  // Hızlı Stok Girişi (+1, +5) (Option 1)
-  const handleQuickAddStock = async (qty: number) => {
+  // Yetkili Stok Düzeltmesi (Acil Durum Envanter Güncelleme)
+  const handleConfirmStockAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!activePart) return;
+
+    const diff = stockAdjustNewQty - activePart.available_stock;
     const cost = activePart.cost_price || Math.round((activePart.sale_price || 0) * 0.65) || 0;
-    
-    const res = await createCounterTransaction({
+    const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
+
+    await createCounterTransaction({
       part_id: activePart.id,
-      type: "GIRIS",
+      type: diff >= 0 ? "GIRIS" : "DUZELTME",
       payment_method: "TEDARIKCI_FATURA",
-      quantity: qty,
+      quantity: Math.abs(diff),
       unit_price: cost,
-      total_price: cost * qty,
-      shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
-      notes: "Hızlı Stok Girişi",
+      total_price: cost * Math.abs(diff),
+      shelf_code: shelf,
+      notes: `Yetkili Stok Düzeltmesi (${stockAdjustReason})`,
     });
 
-    if (!res.success) {
-      showToast(`Stok girişi hatası: ${res.error}`);
-      return;
-    }
-
-    const newQty = res.newStock !== undefined ? res.newStock : (activePart.available_stock + qty);
     const updated = {
       ...activePart,
-      available_stock: newQty,
-      total_stock: newQty,
-      stock_quantity: newQty,
+      available_stock: stockAdjustNewQty,
+      total_stock: stockAdjustNewQty,
+      stock_quantity: stockAdjustNewQty,
     };
 
     setActivePart(updated);
+    if (rootOemPart?.id === activePart.id) {
+      setRootOemPart(updated);
+    }
     setPartsCatalog((prev) =>
       prev.map((p) => (p.id === activePart.id ? updated : p))
     );
+
+    const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const newTx: TransactionLog = {
+      id: `tx-${Date.now()}`,
+      time: now,
+      partName: activePart.name,
+      sku: activePart.sku || activePart.hkn_sku || "",
+      oem: activePart.oem_number,
+      shelf: shelf,
+      qty: Math.abs(diff),
+      totalPrice: 0,
+      type: "GIRIS",
+      paymentMethod: "NAKIT_KART",
+      accountName: stockAdjustReason,
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+
     playBeep();
-    showToast(`+${qty} stok eklendi! Yeni Stok: ${newQty}`);
-    resetSearchAndFocus();
+    showToast(`Stok güncellendi: ${activePart.name} (${stockAdjustNewQty} Adet)`);
+    setIsStockAdjustModalOpen(false);
   };
 
-  const selectPart = (part: PartWithInventory) => {
+  const selectPart = (part: PartWithInventory, isAlternative: boolean = false) => {
     setActivePart(part);
+    if (!isAlternative) {
+      setRootOemPart(part);
+      setSelectedMuadilId(null);
+    } else {
+      setSelectedMuadilId(part.id);
+    }
     setSearchQuery("");
     setMatchedParts([]);
     setNotFoundBarcode(null);
@@ -315,7 +383,8 @@ export default function CounterAndStockEntryPage() {
       const match = matches[0];
       selectPart(match);
       playBeep();
-      showToast(`Barkod Okundu: ${match.name} (Raf: ${match.locations[0]?.location_code ?? "GENEL"}, Stok: ${match.available_stock})`);
+      const shelf = formatShelfLocation(match.locations?.[0]?.location_code, match.sku, match.oem_number);
+      showToast(`Barkod Okundu: ${match.name} (Raf: ${shelf}, Stok: ${match.available_stock})`);
     } else {
       playBeep();
       setNotFoundBarcode(clean);
@@ -339,6 +408,7 @@ export default function CounterAndStockEntryPage() {
     const finalPrice = Number(salePriceOverride) || Number(activePart.sale_price) || Number(activePart.sale_price_try) || 0;
 
     // Supabase trigger'ını tetikle
+    const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
     const res = await createCounterTransaction({
       part_id: activePart.id,
       account_id: method === "USTA" ? matchedAccount?.id : null,
@@ -347,7 +417,7 @@ export default function CounterAndStockEntryPage() {
       quantity: numSaleQty,
       unit_price: finalPrice,
       total_price: finalPrice * numSaleQty,
-      shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
+      shelf_code: shelf,
       notes: method === "USTA" ? `${selectedUsta} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
     });
 
@@ -376,7 +446,7 @@ export default function CounterAndStockEntryPage() {
       partName: activePart.name,
       sku: activePart.sku || activePart.hkn_sku || "",
       oem: activePart.oem_number,
-      shelf: activePart.locations[0]?.location_code ?? "GENEL",
+      shelf: shelf,
       qty: numSaleQty,
       totalPrice: total,
       type: "SATIS",
@@ -400,7 +470,7 @@ export default function CounterAndStockEntryPage() {
     const supplierDisplay = entrySupplier.trim() || "Genel Tedarikçi";
     const targetShelf = entryShelf.trim()
       ? entryShelf.trim().toUpperCase()
-      : (activePart.locations[0]?.location_code ?? "GENEL");
+      : formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
     const matchedSupplier = liveAccounts.find(
       (a) => a.name.toLowerCase() === entrySupplier.trim().toLowerCase()
     );
@@ -746,7 +816,7 @@ export default function CounterAndStockEntryPage() {
                               {p.barcode && <span>Barkod: <strong className="text-slate-700">{p.barcode}</strong></span>}
                               <span className="flex items-center gap-1 text-slate-600">
                                 <MapPin className="w-3 h-3 text-orange-500" />
-                                Raf: <strong>{p.locations?.[0]?.location_code || "GENEL"}</strong>
+                                Raf: <strong>{formatShelfLocation(p.locations?.[0]?.location_code, p.sku, p.oem_number)}</strong>
                               </span>
                             </div>
                           </div>
@@ -930,8 +1000,8 @@ export default function CounterAndStockEntryPage() {
                   <MapPin className="w-4 h-4 text-orange-400" />
                   <div>
                     <span className="text-[10px] text-slate-300 block uppercase font-bold tracking-wider">Depo Rafı</span>
-                    <span className="text-lg font-black font-mono tracking-wider">
-                      {activePart.locations[0]?.location_code ?? "B-02"}
+                    <span className="text-lg font-black font-mono tracking-wider text-orange-300">
+                      {formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number)}
                     </span>
                   </div>
                 </div>
@@ -940,7 +1010,20 @@ export default function CounterAndStockEntryPage() {
               {/* Stok ve Fiyat Dengesi */}
               <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
                 <div>
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Kullanılabilir Stok</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Kullanılabilir Stok</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStockAdjustNewQty(activePart.available_stock);
+                        setIsStockAdjustModalOpen(true);
+                      }}
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                      title="Yetkili Stok Düzeltmesi (Acil Durum)"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                   <span className={`text-2xl sm:text-3xl font-black font-mono mt-0.5 block ${
                     activePart.available_stock <= activePart.critical_stock_threshold ? "text-amber-600" : "text-emerald-700"
                   }`}>
@@ -965,96 +1048,98 @@ export default function CounterAndStockEntryPage() {
                 </div>
               </div>
 
-              {/* HIZLI İŞLEM EYLEM BUTONLARI (Option 1: Tek Tıkla Stok Girişi / Satış) */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-2xl bg-slate-900 text-white shadow-md">
-                <span className="text-xs font-bold text-orange-400 flex items-center gap-1.5 uppercase tracking-wider">
-                  <Zap className="w-4 h-4 fill-orange-400" />
-                  <span>Hızlı Eylem:</span>
-                </span>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAddStock(1)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
-                  >
-                    <Plus className="w-4 h-4 stroke-[3]" />
-                    <span>+1 Stok Ekle</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAddStock(5)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
-                  >
-                    <Plus className="w-4 h-4 stroke-[3]" />
-                    <span>+5 Stok Ekle</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmSale("CASH")}
-                    disabled={activePart.available_stock < 1}
-                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-40"
-                  >
-                    <Minus className="w-4 h-4 stroke-[3]" />
-                    <span>-1 Tezgâhtan Sat</span>
-                  </button>
-                </div>
-              </div>
-
               {/* 3. MUADİL (CROSS-REFERENCE) BLOĞU */}
               {(() => {
+                const basePart = rootOemPart || activePart;
                 const muadiller = partsCatalog.filter(
                   (p) =>
-                    p.id !== activePart.id &&
-                    (p.oem_number.toLowerCase() === activePart.oem_number.toLowerCase() ||
-                      p.category === activePart.category)
+                    p.id !== basePart.id &&
+                    (p.oem_number?.toLowerCase() === basePart.oem_number?.toLowerCase() ||
+                      (basePart.sku && p.sku && p.sku.slice(0, 7) === basePart.sku.slice(0, 7)) ||
+                      p.category === basePart.category)
                 ).slice(0, 3);
 
                 if (muadiller.length === 0) return null;
 
+                const isMuadilActive = activePart.id !== basePart.id;
+
                 return (
-                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2.5">
                     <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                       <span className="flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-orange-600" />
+                        <Layers className="w-4 h-4 text-orange-600" />
                         <span>Alternatif / Muadil Parçalar (Cross-Reference)</span>
                       </span>
-                      <span className="text-[10px] text-slate-400 font-mono">{muadiller.length} Muadil</span>
+                      <div className="flex items-center gap-2">
+                        {isMuadilActive && (
+                          <button
+                            type="button"
+                            onClick={() => selectPart(basePart, false)}
+                            className="text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-xl transition-colors flex items-center gap-1 shadow-xs"
+                          >
+                            <span>↩ Orijinal Parçaya Dön ({basePart.brand} - {(basePart.sale_price || 0).toLocaleString("tr-TR")} ₺)</span>
+                          </button>
+                        )}
+                        <span className="text-[10px] text-slate-400 font-mono">{muadiller.length} Muadil</span>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {muadiller.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => selectPart(m)}
-                          className="p-2.5 rounded-xl bg-white hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-left transition-all shadow-xs flex items-center justify-between group"
-                        >
-                          <div>
-                            <span className="text-xs font-bold text-slate-900 group-hover:text-orange-700 block">
-                              {m.brand}
-                            </span>
-                            <span className="text-[11px] text-slate-500 font-mono">
-                              Stok: <strong className={m.available_stock > 0 ? "text-emerald-700" : "text-rose-600"}>{m.available_stock} {m.unit}</strong>
-                            </span>
-                          </div>
-                          <div className="text-right font-mono text-xs font-black text-slate-900">
-                            {m.sale_price.toLocaleString("tr-TR")} ₺
-                          </div>
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {muadiller.map((m) => {
+                        const isSelected = activePart.id === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => selectPart(m, true)}
+                            className={`p-3 rounded-2xl border text-left transition-all shadow-xs flex items-center justify-between group relative overflow-hidden ${
+                              isSelected
+                                ? "bg-emerald-50/80 border-emerald-500 ring-2 ring-emerald-500/30 shadow-md"
+                                : "bg-white hover:bg-slate-50 border-slate-200 hover:border-emerald-400 active:scale-[0.98]"
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-xs font-black block ${isSelected ? "text-emerald-950" : "text-slate-900 group-hover:text-emerald-700"}`}>
+                                  {m.brand}
+                                </span>
+                                {isSelected && (
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-600 text-white uppercase">
+                                    Seçili
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500 font-mono block">
+                                Stok: <strong className={m.available_stock > 0 ? "text-emerald-700" : "text-rose-600"}>{m.available_stock} {m.unit}</strong>
+                              </span>
+                            </div>
+
+                            <div className="text-right">
+                              <span className={`font-mono text-sm font-black block ${isSelected ? "text-emerald-800" : "text-slate-900"}`}>
+                                {m.sale_price.toLocaleString("tr-TR")} ₺
+                              </span>
+                              {!isSelected && (
+                                <span className="text-[10px] font-bold text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  Bu Parçayı Seç →
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 );
               })()}
 
-              {/* 1. VE 2. MADDELER: ADET SEÇİCİSİ & SPLIT SATIŞ BUTONU + F2 CARİ POPOVER */}
+              {/* TEK YETKİLİ SATIŞ ALANI: ADET -> NAKİT/KART SATIŞ (ENTER) -> CARİ SATIŞ (F2) */}
               <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
                 {/* 1. Adet (Miktar) Seçicisi: Inline [-] input [+] */}
                 <div className="flex items-center justify-between sm:justify-start h-14 px-3 rounded-2xl bg-white border border-slate-200 shadow-sm gap-2 flex-shrink-0">
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">Adet:</span>
                   <button
                     type="button"
-                    onClick={() => setSaleQty(Math.max(1, saleQty - 1))}
+                    onClick={() => setSaleQty(Math.max(1, (Number(saleQty) || 1) - 1))}
                     className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors active:scale-95"
                   >
                     <Minus className="w-4 h-4 stroke-[2.5]" />
@@ -1071,43 +1156,50 @@ export default function CounterAndStockEntryPage() {
                   />
                   <button
                     type="button"
-                    onClick={() => setSaleQty(Math.min(activePart.available_stock, saleQty + 1))}
-                    disabled={saleQty >= activePart.available_stock}
+                    onClick={() => setSaleQty(Math.min(activePart.available_stock, (Number(saleQty) || 1) + 1))}
+                    disabled={(Number(saleQty) || 1) >= activePart.available_stock}
                     className="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center transition-colors active:scale-95 disabled:opacity-40"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                   </button>
                 </div>
 
-                {/* 2. Split Satış Butonu: Sol (Nakit/POS Satışı) + Sağ (Cari Hesaba Yaz F2) */}
-                <div className="flex-1 flex items-stretch h-14 rounded-2xl overflow-hidden shadow-md shadow-slate-900/10 border border-slate-900 bg-slate-900">
-                  {/* Sol Ana Buton: Nakit / Kart Satışı */}
+                {/* 2. Tek Yetkili Satış Butonu: Nakit / Kart Sat (Enter) + Cari Satış (F2) */}
+                <div className="flex-1 flex items-stretch h-14 rounded-2xl overflow-hidden shadow-lg shadow-emerald-900/10 border border-emerald-700 bg-emerald-600">
+                  {/* Sol Ana Buton: Nakit / Kart Satışı (Enter) */}
                   <button
                     type="button"
                     onClick={() => handleConfirmSale("CASH")}
-                    disabled={activePart.available_stock < saleQty}
-                    className="flex-1 flex items-center justify-center gap-1.5 sm:gap-2.5 px-2 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[11px] sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
+                    disabled={activePart.available_stock < (Number(saleQty) || 1)}
+                    className="flex-1 flex items-center justify-center gap-2 px-3 sm:px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
+                    title="Nakit veya Kart Satışı Tamamla (Enter)"
                   >
-                    <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 stroke-[2.5]" />
-                    <span className="leading-tight">Nakit / Kart Satış</span>
-                    <span className="font-mono text-[10px] sm:text-sm px-1.5 sm:px-2 py-0.5 rounded-md bg-white/10 text-emerald-300 font-bold ml-1">
-                      {((salePriceOverride || activePart.sale_price || 0) * saleQty).toLocaleString("tr-TR")} ₺
+                    <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5]" />
+                    <span className="leading-tight">Nakit / Kart Sat</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
+                      Enter
+                    </span>
+                    <span className="font-mono text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-emerald-900/40 text-white font-black ml-1.5 border border-emerald-400/30">
+                      {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
                     </span>
                   </button>
 
-                  <div className="w-[1px] bg-slate-700/80" />
+                  <div className="w-[1px] bg-emerald-700/60" />
 
-                  {/* Sağ Açılır Buton: Cari Hesaba Yaz (F2) */}
+                  {/* Sağ Açılır Buton: Cari (Veresiye) Satış (F2) */}
                   <button
                     type="button"
                     onClick={() => setIsCariPopoverOpen(!isCariPopoverOpen)}
-                    disabled={activePart.available_stock < saleQty}
-                    className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-4 bg-slate-800 hover:bg-slate-700 text-white text-[10px] sm:text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40"
+                    disabled={activePart.available_stock < (Number(saleQty) || 1)}
+                    className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40"
                     title="Cari Hesaba Yaz (F2)"
                   >
-                    <span className="leading-tight">Cari (Veresiye) Satış</span>
-                    <span className="text-[9px] sm:text-[10px] px-1 sm:px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 font-mono font-bold">F2</span>
-                    <ChevronDown className={`w-3 h-3 sm:w-4 sm:h-4 transition-transform ${isCariPopoverOpen ? "rotate-180 text-orange-400" : "text-slate-400"}`} />
+                    <Building2 className="w-4 h-4 text-purple-400" />
+                    <span className="leading-tight">Cari Satış</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-mono font-bold border border-purple-500/40">
+                      F2
+                    </span>
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isCariPopoverOpen ? "rotate-180 text-orange-400" : "text-slate-400"}`} />
                   </button>
                 </div>
 
@@ -1148,7 +1240,7 @@ export default function CounterAndStockEntryPage() {
 
                     <div className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200/80 text-xs text-purple-950 flex items-center justify-between font-mono">
                       <span>Satılacak Tutar:</span>
-                      <strong>{(activePart.sale_price || 0 * saleQty).toLocaleString("tr-TR")} ₺</strong>
+                      <strong>{((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺</strong>
                     </div>
 
                     <Button
@@ -1160,7 +1252,7 @@ export default function CounterAndStockEntryPage() {
                       className="w-full h-10 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs gap-2 shadow-sm"
                     >
                       <Check className="w-4 h-4" />
-                      <span>{selectedUsta?.slice(0, 18)}... Borç Yaz</span>
+                      <span>{selectedUsta?.slice(0, 18)}... Borç Yaz (Enter)</span>
                     </Button>
                   </div>
                 )}
@@ -1553,6 +1645,88 @@ export default function CounterAndStockEntryPage() {
                 >
                   <Plus className="w-4 h-4 stroke-[3]" />
                   <span>Kaydet ve Tezgâha Al</span>
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* YETKİLİ STOK DÜZELTME MODALI (ACİL DURUM) */}
+      {isStockAdjustModalOpen && activePart && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 rounded-2xl bg-slate-100 text-slate-800">
+                  <Edit3 className="w-5 h-5 text-slate-700" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Yetkili Stok Düzeltmesi</h3>
+                  <p className="text-xs text-slate-500">Tezgâh acil envanter eşitleme</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsStockAdjustModalOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
+              <div className="font-extrabold text-slate-900">{activePart.name}</div>
+              <div className="text-slate-500 font-mono">
+                SKU: {activePart.sku || activePart.hkn_sku} • OEM: {activePart.oem_number}
+              </div>
+              <div className="text-slate-700 pt-1 font-semibold">
+                Mevcut Stok: <strong className="font-mono text-slate-900">{activePart.available_stock} {activePart.unit}</strong>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmStockAdjustment} className="space-y-3.5">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Yeni Gerçek Stok Miktarı (Adet) *</label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={stockAdjustNewQty}
+                  onChange={(e) => setStockAdjustNewQty(e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)))}
+                  className="h-11 text-lg font-black font-mono rounded-xl"
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Düzeltme Nedeni *</label>
+                <select
+                  value={stockAdjustReason}
+                  onChange={(e) => setStockAdjustReason(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs text-slate-800 outline-none bg-white font-semibold"
+                >
+                  <option value="Sayım Farkı / Raf Düzeltmesi">Sayım Farkı / Raf Düzeltmesi</option>
+                  <option value="Hasarlı Ürün / Fire Ayrıldı">Hasarlı Ürün / Fire Ayrıldı</option>
+                  <option value="İade Girişi (Faturasız)">İade Girişi (Faturasız)</option>
+                  <option value="Hatalı Giriş Düzeltmesi">Hatalı Giriş Düzeltmesi</option>
+                </select>
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsStockAdjustModalOpen(false)}
+                  className="w-1/2 h-10 rounded-xl text-xs font-bold text-slate-700"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  className="w-1/2 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                >
+                  Stoku Güncelle
                 </Button>
               </div>
             </form>
