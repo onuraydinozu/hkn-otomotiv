@@ -97,8 +97,47 @@ export default function AdminAccountsPage() {
 
   useEffect(() => {
     loadLiveAccounts();
-    window.addEventListener("hkn_accounts_updated", loadLiveAccounts);
-    return () => window.removeEventListener("hkn_accounts_updated", loadLiveAccounts);
+
+    const handleUpdate = () => {
+      loadLiveAccounts();
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (
+        e.key === "hkn_accounts_cache" ||
+        e.key === "hkn_parts_cache" ||
+        e.key?.startsWith("hkn_custom_ledger_txs")
+      ) {
+        loadLiveAccounts();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        loadLiveAccounts();
+      }
+    };
+
+    window.addEventListener("hkn_accounts_updated", handleUpdate);
+    window.addEventListener("hkn_ledger_updated", handleUpdate);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", handleUpdate);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const pollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        loadLiveAccounts();
+      }
+    }, 4000);
+
+    return () => {
+      window.removeEventListener("hkn_accounts_updated", handleUpdate);
+      window.removeEventListener("hkn_ledger_updated", handleUpdate);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", handleUpdate);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      clearInterval(pollTimer);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -492,15 +531,20 @@ export default function AdminAccountsPage() {
   const totalReceivables = accounts.filter((a) => a.balance > 0).reduce((acc, a) => acc + a.balance, 0);
   const totalPayables = accounts.filter((a) => a.balance < 0).reduce((acc, a) => acc + Math.abs(a.balance), 0);
 
+  const activeCalendarAccount = useMemo(() => {
+    if (!calendarModalAccount) return null;
+    return accounts.find((a) => a.id === calendarModalAccount.id) || calendarModalAccount;
+  }, [calendarModalAccount, accounts]);
+
   // 5 Yıllık Ekstre Verisi
   const ledgerData = useMemo(() => {
-    if (!calendarModalAccount) return null;
+    if (!activeCalendarAccount) return null;
     return generate5YearLedger(
-      calendarModalAccount.id,
-      calendarModalAccount.name,
-      calendarModalAccount.balance
+      activeCalendarAccount.id,
+      activeCalendarAccount.name,
+      activeCalendarAccount.balance
     );
-  }, [calendarModalAccount, accounts]);
+  }, [activeCalendarAccount, accounts]);
 
   const activeYearSummary: YearSummary | null = useMemo(() => {
     if (!ledgerData || !calendarSelectedYear) return null;
@@ -858,7 +902,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {/* 5 YILLIK GERİYE DÖNÜK TAKVİM & EKSTRE MODALI */}
       {/* ------------------------------------------------------------- */}
-      {calendarModalAccount && activeYearSummary && (
+      {activeCalendarAccount && activeYearSummary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in-50 overflow-y-auto">
           <div className="relative w-full max-w-5xl rounded-3xl bg-white shadow-2xl border border-slate-200 p-4 sm:p-6 space-y-5 my-auto max-h-[92vh] flex flex-col">
             
@@ -870,16 +914,16 @@ export default function AdminAccountsPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-slate-500">{calendarModalAccount.code}</span>
+                    <span className="text-xs font-mono font-bold text-slate-500">{activeCalendarAccount.code}</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {calendarModalAccount.type === "TEDARIKCI" ? "Tedarikçi" : "Müşteri / Servis"}
+                      {activeCalendarAccount.type === "TEDARIKCI" ? "Tedarikçi" : "Müşteri / Servis"}
                     </span>
                   </div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900">{calendarModalAccount.name}</h2>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900">{activeCalendarAccount.name}</h2>
                   <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                    <span>Vergi No: {calendarModalAccount.taxNo}</span>
+                    <span>Vergi No: {activeCalendarAccount.taxNo}</span>
                     <span>•</span>
-                    <span>Tel: {calendarModalAccount.phone}</span>
+                    <span>Tel: {activeCalendarAccount.phone}</span>
                   </p>
                 </div>
               </div>
@@ -888,9 +932,9 @@ export default function AdminAccountsPage() {
                 <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-right">
                   <span className="text-[10px] font-bold text-slate-500 uppercase block">Güncel Bakiye</span>
                   <span className={`text-base font-black font-mono ${
-                    calendarModalAccount.balance > 0 ? "text-emerald-700" : calendarModalAccount.balance < 0 ? "text-rose-600" : "text-slate-800"
+                    activeCalendarAccount.balance > 0 ? "text-emerald-700" : activeCalendarAccount.balance < 0 ? "text-rose-600" : "text-slate-800"
                   }`}>
-                    {calendarModalAccount.balance.toLocaleString("tr-TR")} ₺
+                    {activeCalendarAccount.balance.toLocaleString("tr-TR")} ₺
                   </span>
                 </div>
 

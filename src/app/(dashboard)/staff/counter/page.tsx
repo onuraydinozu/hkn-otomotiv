@@ -15,6 +15,7 @@ import {
   scorePartMatch,
   formatShelfLocation,
   updatePartStockInDb,
+  updatePartPriceInDb,
   subscribeToPartsUpdates,
 } from "@/lib/supabase/db-service";
 import { appendCustomLedgerTransaction } from "@/lib/account-ledger-service";
@@ -126,12 +127,32 @@ export default function CounterAndStockEntryPage() {
       // Aktif parça varsa stoğunu güncelle
       setActivePart((prev) => {
         if (!prev) return prev;
-        const found = freshParts.find((p) => p.id === prev.id);
+        const found = freshParts.find((p) => p.id === prev.id || (prev.sku && p.sku === prev.sku));
         return found ? { ...prev, ...found } : prev;
       });
     });
 
-    return unsubscribe;
+    const handleAccountsUpdate = async () => {
+      const live = await getAccounts();
+      if (live && live.length > 0) {
+        setLiveAccounts(live);
+      }
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "hkn_accounts_cache") {
+        handleAccountsUpdate();
+      }
+    };
+
+    window.addEventListener("hkn_accounts_updated", handleAccountsUpdate);
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("hkn_accounts_updated", handleAccountsUpdate);
+      window.removeEventListener("storage", handleStorage);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -349,19 +370,6 @@ export default function CounterAndStockEntryPage() {
     const cost = activePart.cost_price || Math.round((activePart.sale_price || 0) * 0.65) || 0;
     const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
 
-    await createCounterTransaction({
-      part_id: activePart.id,
-      type: diff >= 0 ? "GIRIS" : "OUT",
-      payment_method: "TEDARIKCI_FATURA",
-      quantity: Math.abs(diff),
-      unit_price: cost,
-      total_price: cost * Math.abs(diff),
-      shelf_code: shelf,
-      notes: `Yetkili Stok Düzeltmesi (${stockAdjustReason})`,
-      target_stock: stockAdjustNewQty,
-    });
-    await updatePartStockInDb(activePart.id, stockAdjustNewQty);
-
     const updated = {
       ...activePart,
       available_stock: stockAdjustNewQty,
@@ -376,6 +384,25 @@ export default function CounterAndStockEntryPage() {
     setPartsCatalog((prev) =>
       prev.map((p) => (p.id === activePart.id ? updated : p))
     );
+
+    await updatePartStockInDb(activePart.id, stockAdjustNewQty, {
+      sku: activePart.sku || activePart.hkn_sku,
+      oem_number: activePart.oem_number,
+    });
+
+    await createCounterTransaction({
+      part_id: activePart.id,
+      sku: activePart.sku || activePart.hkn_sku,
+      oem_number: activePart.oem_number,
+      type: diff >= 0 ? "GIRIS" : "OUT",
+      payment_method: "TEDARIKCI_FATURA",
+      quantity: Math.abs(diff),
+      unit_price: cost,
+      total_price: cost * Math.abs(diff),
+      shelf_code: shelf,
+      notes: `Yetkili Stok Düzeltmesi (${stockAdjustReason})`,
+      target_stock: stockAdjustNewQty,
+    });
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
     const newTx: TransactionLog = {
@@ -427,11 +454,16 @@ export default function CounterAndStockEntryPage() {
     );
 
     // 2. Supabase ve diğer bilgisayarlara anında yayınla
-    await updatePartStockInDb(activePart.id, newStock);
+    await updatePartStockInDb(activePart.id, newStock, {
+      sku: activePart.sku || activePart.hkn_sku,
+      oem_number: activePart.oem_number,
+    });
 
-    // 3. Hareket kaydı oluştur
+    // 3. Hareket kaydı oluştur (target_stock ile kilitli)
     await createCounterTransaction({
       part_id: activePart.id,
+      sku: activePart.sku || activePart.hkn_sku,
+      oem_number: activePart.oem_number,
       type: diff >= 0 ? "GIRIS" : "OUT",
       payment_method: "TEDARIKCI_FATURA",
       quantity: Math.abs(diff),
@@ -441,9 +473,6 @@ export default function CounterAndStockEntryPage() {
       notes: `Hızlı Stok ${diff >= 0 ? "Arttırma" : "Azaltma"} (${diff > 0 ? `+${diff}` : diff} Adet)`,
       target_stock: newStock,
     });
-
-    // 4. Hedef stoğu garantile
-    await updatePartStockInDb(activePart.id, newStock);
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
     const newTx: TransactionLog = {
@@ -516,6 +545,15 @@ export default function CounterAndStockEntryPage() {
     }
 
     const finalPrice = Number(salePriceOverride) || Number(activePart.sale_price) || Number(activePart.sale_price_try) || 0;
+    
+    // Eğer fiyat 0 TL ise ve kullanıcı bilerek 0 bırakmadıysa uyarı ver
+    if (finalPrice <= 0) {
+      const proceedZero = window.confirm(
+        `"${activePart.name}" parçasının birim satış fiyatı 0 ₺ olarak tanımlı.\n\nBedelsiz (0 ₺) olarak işleme devam etmek istiyor musunuz?\n\n(Fiyat girmek için İptal'e basıp Tezgâh Satış Fiyatı kutusuna tutarı yazabilirsiniz.)`
+      );
+      if (!proceedZero) return;
+    }
+
     const total = finalPrice * numSaleQty;
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
     const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
@@ -568,6 +606,8 @@ export default function CounterAndStockEntryPage() {
     const newStock = Math.max(0, activePart.available_stock - numSaleQty);
     const updated = {
       ...activePart,
+      sale_price: finalPrice > 0 ? finalPrice : activePart.sale_price,
+      sale_price_try: finalPrice > 0 ? finalPrice : activePart.sale_price_try,
       available_stock: newStock,
       total_stock: newStock,
       stock_quantity: newStock,
@@ -580,7 +620,19 @@ export default function CounterAndStockEntryPage() {
     setPartsCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
 
     // 2. Supabase ve diğer tüm bilgisayarlara yeni stoğu anında yansıt
-    await updatePartStockInDb(activePart.id, newStock);
+    await updatePartStockInDb(activePart.id, newStock, {
+      sku: activePart.sku || activePart.hkn_sku,
+      oem_number: activePart.oem_number,
+      sale_price: finalPrice > 0 ? finalPrice : undefined,
+    });
+
+    // Eğer yeni bir satış fiyatı girildiyse veritabanında kalıcı güncelle
+    if (finalPrice > 0 && finalPrice !== activePart.sale_price) {
+      updatePartPriceInDb(activePart.id, finalPrice, {
+        sku: activePart.sku || activePart.hkn_sku,
+        oem_number: activePart.oem_number,
+      });
+    }
 
     // 3. Eğer Usta Carisine Satış ise bakiyeyi doğrudan artır ve ekstreye ekle
     if (method === "USTA" && matchedAccount) {
@@ -608,9 +660,11 @@ export default function CounterAndStockEntryPage() {
       );
     }
 
-    // 4. Supabase hareket tablosuna (transactions) kaydet
+    // 4. Supabase hareket tablosuna (transactions) kaydet (target_stock ile kilitli)
     await createCounterTransaction({
       part_id: activePart.id,
+      sku: activePart.sku || activePart.hkn_sku,
+      oem_number: activePart.oem_number,
       account_id: method === "USTA" ? matchedAccount?.id : null,
       type: "SATIS",
       payment_method: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
@@ -619,6 +673,7 @@ export default function CounterAndStockEntryPage() {
       total_price: total,
       shelf_code: shelf,
       notes: method === "USTA" ? `${customerName} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
+      target_stock: newStock,
     });
 
     const newTx: TransactionLog = {
@@ -1309,7 +1364,14 @@ export default function CounterAndStockEntryPage() {
                 </div>
 
                 <div className="text-right flex flex-col items-end">
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Tezgâh Satış Fiyatı</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Tezgâh Satış Fiyatı</span>
+                    {((Number(salePriceOverride) || Number(activePart.sale_price) || 0) === 0) && (
+                      <span className="text-[10px] text-amber-700 font-bold bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 animate-pulse">
+                        ⚠️ Fiyat 0 ₺!
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center justify-end gap-1 mt-0.5">
                     <Input
                       type="number"
@@ -1318,10 +1380,12 @@ export default function CounterAndStockEntryPage() {
                       placeholder="0"
                       onFocus={(e) => e.target.select()}
                       onChange={(e) => setSalePriceOverride(e.target.value === "" ? "" : Number(e.target.value))}
-                      className="w-28 sm:w-32 h-10 text-right font-black font-mono text-2xl sm:text-3xl text-slate-900 bg-transparent border-0 border-b-2 border-transparent hover:border-slate-200 focus:border-slate-900 rounded-none focus-visible:ring-0 p-0 shadow-none"
+                      className="w-28 sm:w-36 h-10 text-right font-black font-mono text-2xl sm:text-3xl text-slate-900 bg-transparent border-0 border-b-2 border-slate-300 hover:border-slate-500 focus:border-emerald-600 rounded-none focus-visible:ring-0 p-0 shadow-none transition-colors"
+                      title="Fiyatı değiştirmek için tıklayıp yazabilirsiniz"
                     />
                     <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">₺</span>
                   </div>
+                  <span className="text-[10px] text-slate-400 font-semibold mt-0.5">KDV Dahil Net Fiyat (Değiştirmek için tıklayın)</span>
                 </div>
               </div>
 
@@ -1607,11 +1671,37 @@ export default function CounterAndStockEntryPage() {
                       );
                     })()}
 
+                    {/* Birim Satış Fiyatı Kutusu */}
+                    <div className="space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          Birim Satış Fiyatı:
+                        </label>
+                        {((Number(salePriceOverride) || Number(activePart.sale_price) || 0) === 0) && (
+                          <span className="text-[10px] text-amber-700 font-bold bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 animate-pulse">
+                            ⚠️ Fiyat 0 ₺!
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          min="0"
+                          value={salePriceOverride}
+                          placeholder="0"
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => setSalePriceOverride(e.target.value === "" ? "" : Math.max(0, Number(e.target.value)))}
+                          className="h-9 text-xs font-black font-mono text-slate-900 bg-white border-slate-300"
+                        />
+                        <span className="text-xs font-black text-slate-700 font-mono">₺</span>
+                      </div>
+                    </div>
+
                     {/* Satış Tutarı Özeti */}
                     <div className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200/80 text-xs text-purple-950 flex items-center justify-between font-mono">
                       <span>Satılacak Tutar ({saleQty} Adet):</span>
                       <strong className="text-sm">
-                        {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
+                        {((Number(salePriceOverride) || Number(activePart.sale_price) || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
                       </strong>
                     </div>
 
@@ -1626,7 +1716,7 @@ export default function CounterAndStockEntryPage() {
                       <Check className="w-4 h-4 stroke-[2.5]" />
                       <span className="truncate">
                         {selectedUsta.trim()
-                          ? `"${selectedUsta.trim().slice(0, 18)}" Carisine Borç Yaz`
+                          ? `"${selectedUsta.trim().slice(0, 16)}" Carisine ${((Number(salePriceOverride) || Number(activePart.sale_price) || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺ Borç Yaz`
                           : "Cari Seçiniz veya Yazınız"}
                       </span>
                     </Button>

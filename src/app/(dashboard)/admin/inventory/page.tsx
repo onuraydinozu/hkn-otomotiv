@@ -14,6 +14,7 @@ import { MOCK_PARTS } from "@/lib/mock-data";
 import {
   getPartsWithInventory,
   getCachedParts,
+  getStoredPartsCache,
   createPartInDb,
   createCounterTransaction,
   getTransactionHistory,
@@ -110,7 +111,20 @@ export default function AdminInventoryPage() {
       setData(freshParts);
     });
 
-    return unsubscribe;
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "hkn_parts_cache") {
+        const cached = getStoredPartsCache();
+        if (cached && cached.length > 0) {
+          setData(cached);
+        }
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   // Hareket geçmişini yükle (panel açıldığında)
@@ -465,12 +479,12 @@ export default function AdminInventoryPage() {
       sale_price_try: Number(newPart.sale_price),
       cost_price: Number((newPart as any).cost_price) || Math.round(Number(newPart.sale_price) * 0.65),
       sale_price: Number(newPart.sale_price),
-      stock_quantity: Number((newPart as any).initial_stock) || Number(newPart.quantity),
-      critical_stock_threshold: Number((newPart as any).critical_stock_threshold) || Number(newPart.critical_threshold),
+      stock_quantity: Number(newPart.quantity) || 0,
+      critical_stock_threshold: Number(newPart.critical_threshold) || 3,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      total_stock: Number(newPart.quantity),
-      available_stock: Number((newPart as any).initial_stock) || 0,
+      total_stock: Number(newPart.quantity) || 0,
+      available_stock: Number(newPart.quantity) || 0,
       quarantine_stock: 0,
       barcodes: [],
       location_id: null,
@@ -478,7 +492,7 @@ export default function AdminInventoryPage() {
         {
           location_id: `loc-${Date.now()}`,
           location_code: (newPart.shelf.trim() || "GENEL").toUpperCase(),
-          quantity: Number(newPart.quantity),
+          quantity: Number(newPart.quantity) || 0,
           status: "AVAILABLE",
         },
       ],
@@ -507,7 +521,7 @@ export default function AdminInventoryPage() {
       created.total_stock = res.data.stock_quantity ?? Number(newPart.quantity);
     }
 
-    setData((prev) => [created, ...prev]);
+    setData((prev) => [created, ...prev.filter(p => p.id !== created.id && p.sku !== sku)]);
     setIsAddModalOpen(false);
     setNewPart({ name: "", brand: "", oem_number: "", hkn_sku: "", category: "Fren Sistemi", shelf: "", quantity: 10, critical_threshold: 3, sale_price: 750 });
     showToast(`"${created.name}" envantere başarıyla eklendi (Raf: ${targetShelf}, Stok: ${created.available_stock}).`);
@@ -518,36 +532,36 @@ export default function AdminInventoryPage() {
     const part = data.find((p) => p.id === partId);
     if (!part) return;
 
-    const res = await createCounterTransaction({
+    const newStock = Math.max(0, part.available_stock + delta);
+    const updated = { 
+      ...part, 
+      available_stock: newStock, 
+      total_stock: newStock, 
+      stock_quantity: newStock 
+    };
+    if (selectedPart?.id === partId) setSelectedPart(updated);
+    setData((prev) => prev.map((item) => (item.id === partId ? updated : item)));
+
+    // Supabase ve tüm sekmelere önbellek üzerinden kesin yeni stoğu yayınla
+    await updatePartStockInDb(partId, newStock, {
+      sku: part.sku || part.hkn_sku,
+      oem_number: part.oem_number,
+    });
+
+    await createCounterTransaction({
       part_id: part.id,
-      type: delta > 0 ? "GIRIS" : "SATIS",
+      sku: part.sku || part.hkn_sku,
+      oem_number: part.oem_number,
+      type: delta > 0 ? "GIRIS" : "OUT",
       payment_method: "NAKIT_KART",
       quantity: Math.abs(delta),
       unit_price: part.sale_price_try || part.sale_price || 0,
       total_price: 0,
       shelf_code: part.locations[0]?.location_code ?? "GENEL",
       notes: "Hızlı Stok Düzeltme (Admin)",
+      target_stock: newStock,
     });
 
-    const newStock = res.newStock !== undefined ? res.newStock : Math.max(0, part.available_stock + delta);
-    setData((prev) =>
-      prev.map((item) => {
-        if (item.id === partId) {
-          const updated = { 
-            ...item, 
-            available_stock: newStock, 
-            total_stock: newStock, 
-            stock_quantity: newStock 
-          };
-          if (selectedPart?.id === partId) setSelectedPart(updated);
-          return updated;
-        }
-        return item;
-      })
-    );
-
-    // ✅ Supabase'e ve diğer tüm PC/hesaplara yeni stoğu yansıt
-    await updatePartStockInDb(partId, newStock);
     showToast(`Stok güncellendi: ${part.name} (Yeni Stok: ${newStock})`);
   };
 

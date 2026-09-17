@@ -260,6 +260,8 @@ export function appendCustomLedgerTransaction(tx: LedgerTransaction) {
     const list: LedgerTransaction[] = saved ? JSON.parse(saved) : [];
     list.push(tx);
     localStorage.setItem(customKey, JSON.stringify(list));
+    window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId: tx.accountId, tx } }));
+    window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
   } catch (e) {
     console.error("Save custom ledger tx error:", e);
   }
@@ -274,6 +276,8 @@ export function deleteCustomLedgerTransaction(accountId: string, txId: string): 
     const list: LedgerTransaction[] = JSON.parse(saved);
     const updated = list.filter((t) => t.id !== txId);
     localStorage.setItem(customKey, JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId, txId } }));
+    window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
     return true;
   } catch (e) {
     console.error("Delete custom ledger tx error:", e);
@@ -286,6 +290,8 @@ export function clearCustomLedgerTransactions(accountId: string) {
   try {
     const customKey = `hkn_custom_ledger_txs_${accountId}`;
     localStorage.removeItem(customKey);
+    window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId } }));
+    window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
   } catch (e) {
     console.error("Clear custom ledger tx error:", e);
   }
