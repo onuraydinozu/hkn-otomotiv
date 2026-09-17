@@ -130,6 +130,12 @@ export default function AdminAccountsPage() {
       }
     }
     loadLiveAccounts();
+
+    const handler = () => {
+      loadLiveAccounts();
+    };
+    window.addEventListener("hkn_accounts_updated", handler);
+    return () => window.removeEventListener("hkn_accounts_updated", handler);
   }, []);
 
   // Modallar
@@ -564,8 +570,18 @@ export default function AdminAccountsPage() {
             onClick={handleExportAccounts}
             className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
           >
-            <Download className="w-4 h-4 text-slate-500" />
-            <span>Cari Listesi İndir</span>
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>Excel İndir (.csv)</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => window.print()}
+            className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
+          >
+            <Printer className="w-4 h-4 text-indigo-600" />
+            <span>PDF İndir / Yazdır</span>
           </Button>
 
           <Button

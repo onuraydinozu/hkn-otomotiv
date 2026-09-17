@@ -126,28 +126,31 @@ export async function recordDailyClosing(params: {
 }
 
 export async function recordBalanceDeduction(params: {
-  accountId: string;
-  accountName: string;
+  accountId?: string;
+  accountName?: string;
   amount: number;
   reason: string;
 }): Promise<CashMovement> {
   const now = new Date();
   const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const finalName = params.accountName?.trim() || "Genel Kasa / Müşteri Seçilmedi";
 
-  // Supabase'den bakiyeyi düş (Alacak azalır: -tutar)
-  try {
-    await adjustAccountBalance(params.accountId, -params.amount);
-  } catch (e) {
-    console.warn("Supabase balance adjust error:", e);
+  // Eğer cari seçilmişse bakiyesini düş (Alacak azalır: -tutar)
+  if (params.accountId) {
+    try {
+      await adjustAccountBalance(params.accountId, -params.amount);
+    } catch (e) {
+      console.warn("Supabase balance adjust error:", e);
+    }
   }
 
   const movement: CashMovement = {
     id: `cm-${Date.now()}`,
     type: "BAKIYE_DUS",
-    title: `Bakiye Düşüldü - ${params.accountName}`,
+    title: `Bakiye Düşüldü - ${finalName}`,
     amount: params.amount,
-    accountId: params.accountId,
-    accountName: params.accountName,
+    accountId: params.accountId || undefined,
+    accountName: finalName,
     description: params.reason || "Mutabakat / İskonto ile bakiye düşümü",
     createdAt: now.toISOString(),
     time: timeStr,
@@ -155,6 +158,20 @@ export async function recordBalanceDeduction(params: {
 
   saveAndBroadcast(movement);
   return movement;
+}
+
+export function deleteCashMovement(id: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const list = getCashMovements();
+    const updated = list.filter((m) => m.id !== id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
+    return true;
+  } catch (e) {
+    console.error("Delete cash movement error:", e);
+    return false;
+  }
 }
 
 export async function recordAccountReset(params: {

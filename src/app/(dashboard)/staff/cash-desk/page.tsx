@@ -7,6 +7,7 @@ import {
   recordDailyClosing,
   recordBalanceDeduction,
   recordExpense,
+  deleteCashMovement,
   CashMovement,
 } from "@/lib/cash-service";
 import { getAccounts, AccountRecord } from "@/lib/supabase/db-service";
@@ -25,7 +26,11 @@ import {
   Building2,
   Clock,
   Banknote,
-  Scissors
+  Scissors,
+  Trash2,
+  Download,
+  Printer,
+  FileSpreadsheet
 } from "lucide-react";
 
 export default function StaffCashDeskPage() {
@@ -78,16 +83,25 @@ export default function StaffCashDeskPage() {
     setMovements(getCashMovements());
   };
 
-  useEffect(() => {
-    refreshMovements();
-    // Carileri yükle
+  const loadAccounts = () => {
     getAccounts().then((data) => {
       if (data) setAccounts(data);
     });
+  };
 
-    const handler = () => refreshMovements();
-    window.addEventListener("hkn_cash_updated", handler);
-    return () => window.removeEventListener("hkn_cash_updated", handler);
+  useEffect(() => {
+    refreshMovements();
+    loadAccounts();
+
+    const cashHandler = () => refreshMovements();
+    const accountsHandler = () => loadAccounts();
+
+    window.addEventListener("hkn_cash_updated", cashHandler);
+    window.addEventListener("hkn_accounts_updated", accountsHandler);
+    return () => {
+      window.removeEventListener("hkn_cash_updated", cashHandler);
+      window.removeEventListener("hkn_accounts_updated", accountsHandler);
+    };
   }, []);
 
   // 1. Ödeme Ekle Gönder
@@ -121,6 +135,7 @@ export default function StaffCashDeskPage() {
       description: "",
     });
     refreshMovements();
+    loadAccounts();
   };
 
   // 2. Gün Sonu Ekle Gönder
@@ -128,7 +143,10 @@ export default function StaffCashDeskPage() {
     e.preventDefault();
     const cash = Number(closingForm.cashAmount) || 0;
     const pos = Number(closingForm.posAmount) || 0;
-    if (cash <= 0 && pos <= 0) return;
+    if (cash <= 0 && pos <= 0) {
+      showToast("Lütfen nakit veya POS tutarından en az birini giriniz.");
+      return;
+    }
 
     await recordDailyClosing({
       cashAmount: cash,
@@ -137,7 +155,7 @@ export default function StaffCashDeskPage() {
       dateStr: closingForm.date,
     });
 
-    showToast(`Gün sonu kapatıldı: Nakit ${cash.toLocaleString("tr-TR")} ₺ + POS ${pos.toLocaleString("tr-TR")} ₺`);
+    showToast(`Gün sonu kaydedildi: Nakit ${cash.toLocaleString("tr-TR")} ₺ + POS ${pos.toLocaleString("tr-TR")} ₺`);
     setActiveModal(null);
     setClosingForm({
       date: new Date().toISOString().slice(0, 10),
@@ -148,22 +166,30 @@ export default function StaffCashDeskPage() {
     refreshMovements();
   };
 
-  // 3. Bakiye Düş Gönder
+  // 3. Bakiye Düş Gönder (Müşteri seçmek zorunlu DEĞİL)
   const handleDeductionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deductionForm.accountId || !deductionForm.amount || Number(deductionForm.amount) <= 0) return;
+    if (!deductionForm.amount || Number(deductionForm.amount) <= 0) {
+      showToast("Lütfen geçerli bir düşülecek tutar giriniz.");
+      return;
+    }
 
-    const acc = accounts.find((a) => a.id === deductionForm.accountId);
-    const targetName = acc ? acc.name : "Cari Müşteri";
+    let targetName = "Genel Kasa / Müşterisiz Düşüm";
+    if (deductionForm.accountId) {
+      const acc = accounts.find((a) => a.id === deductionForm.accountId);
+      if (acc) targetName = acc.name;
+    } else if (deductionForm.accountName.trim()) {
+      targetName = deductionForm.accountName.trim();
+    }
 
     await recordBalanceDeduction({
-      accountId: deductionForm.accountId,
+      accountId: deductionForm.accountId || undefined,
       accountName: targetName,
       amount: Number(deductionForm.amount),
       reason: deductionForm.reason || "Bakiye düşümü yapıldı",
     });
 
-    showToast(`${targetName} cari bakiyesinden ${Number(deductionForm.amount).toLocaleString("tr-TR")} ₺ düşüldü.`);
+    showToast(`${targetName} için ${Number(deductionForm.amount).toLocaleString("tr-TR")} ₺ bakiye düşümü yapıldı.`);
     setActiveModal(null);
     setDeductionForm({
       accountId: "",
@@ -172,6 +198,7 @@ export default function StaffCashDeskPage() {
       reason: "",
     });
     refreshMovements();
+    loadAccounts();
   };
 
   // 4. Dükkan Masrafı Düş Gönder
@@ -201,6 +228,47 @@ export default function StaffCashDeskPage() {
     refreshMovements();
   };
 
+  // 5. Hareket Silme İşlemi
+  const handleDeleteMovement = (id: string, title: string) => {
+    if (window.confirm(`"${title}" kaydını silmek istediğinize emin misiniz?`)) {
+      const success = deleteCashMovement(id);
+      if (success) {
+        showToast("Kasa hareketi başarıyla silindi.");
+        refreshMovements();
+      }
+    }
+  };
+
+  // 6. Excel (CSV UTF-8 BOM) İndir
+  const handleExportExcel = () => {
+    const headers = ["Saat", "İşlem Türü", "Başlık", "Ödeme Yöntemi", "Açıklama", "Tutar (TL)"];
+    const rows = movements.map((m) => [
+      m.time,
+      m.type,
+      `"${(m.title || "").replace(/"/g, '""')}"`,
+      m.paymentMethod || "-",
+      `"${(m.description || "").replace(/"/g, '""')}"`,
+      m.amount,
+    ]);
+
+    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `HKN_Kasa_Raporu_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showToast("Kasa hareketleri Excel formatında başarıyla indirildi.");
+  };
+
+  // 7. PDF / Yazdır
+  const handlePrintPDF = () => {
+    window.print();
+  };
+
   // Toplamlar (Bugün)
   const todayTotalPayments = movements
     .filter((m) => m.type === "ODEME_EKLE")
@@ -220,19 +288,43 @@ export default function StaffCashDeskPage() {
         </div>
       )}
 
-      {/* Üst Başlık */}
-      <div>
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-200/80 border border-slate-300 text-slate-800 text-xs font-semibold mb-2">
-          <Wallet className="w-3.5 h-3.5 text-orange-600" />
-          <span>KASA & CARİ YÖNETİMİ</span>
+      {/* Üst Başlık ve Export Butonları */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-200/80 border border-slate-300 text-slate-800 text-xs font-semibold mb-2">
+            <Wallet className="w-3.5 h-3.5 text-orange-600" />
+            <span>KASA & CARİ YÖNETİMİ</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
+            <CreditCard className="w-7 h-7 text-slate-900" />
+            Kasa & Cari İşlemleri
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Hızlı ödeme alma, gün sonu kasa kapatma, müşteri bakiye düşümü ve dükkan masraflarını işleyin.
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
-          <CreditCard className="w-7 h-7 text-slate-900" />
-          Kasa & Cari İşlemleri
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Hızlı ödeme alma, gün sonu kasa kapatma, müşteri bakiye düşümü ve dükkan masraflarını işleyin.
-        </p>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportExcel}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>Excel İndir</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handlePrintPDF}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm"
+          >
+            <Printer className="w-4 h-4 text-indigo-600" />
+            <span>PDF / Yazdır</span>
+          </Button>
+        </div>
       </div>
 
       {/* ÖZET DURUM KARTLARI */}
@@ -407,18 +499,29 @@ export default function StaffCashDeskPage() {
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <span className={`text-base font-black font-mono block ${
-                      isPayment ? "text-emerald-700" :
-                      isExpense ? "text-rose-600" :
-                      isClosing ? "text-blue-700" :
-                      "text-amber-700"
-                    }`}>
-                      {isPayment && "+"}
-                      {isExpense && "-"}
-                      {mov.amount.toLocaleString("tr-TR")} ₺
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-400 font-semibold">{mov.time}</span>
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <span className={`text-base font-black font-mono block ${
+                        isPayment ? "text-emerald-700" :
+                        isExpense ? "text-rose-600" :
+                        isClosing ? "text-blue-700" :
+                        "text-amber-700"
+                      }`}>
+                        {isPayment && "+"}
+                        {isExpense && "-"}
+                        {mov.amount.toLocaleString("tr-TR")} ₺
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-400 font-semibold">{mov.time}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMovement(mov.id, mov.title)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                      title="Bu Hareketi Sil"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               );
@@ -665,9 +768,8 @@ export default function StaffCashDeskPage() {
 
             <form onSubmit={handleDeductionSubmit} className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Cari Seçin *</label>
+                <label className="text-xs font-bold text-slate-700">Cari Seçin (İsteğe Bağlı)</label>
                 <select
-                  required
                   value={deductionForm.accountId}
                   onChange={(e) => {
                     const id = e.target.value;
@@ -680,7 +782,7 @@ export default function StaffCashDeskPage() {
                   }}
                   className="w-full h-11 rounded-xl liquid-glass-input px-3 text-xs text-slate-800 outline-none"
                 >
-                  <option value="">-- Müşteri / Cari Seçin --</option>
+                  <option value="">-- Müşteri Seçmeden Genel Kasa Düşümü --</option>
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name} ({a.balance.toLocaleString("tr-TR")} ₺ Bakiye)
@@ -688,6 +790,18 @@ export default function StaffCashDeskPage() {
                   ))}
                 </select>
               </div>
+
+              {!deductionForm.accountId && (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Müşteri / Firma Adı (Opsiyonel)</label>
+                  <Input
+                    placeholder="Örn: Genel İskonto veya Müşteri Adı"
+                    value={deductionForm.accountName}
+                    onChange={(e) => setDeductionForm({ ...deductionForm, accountName: e.target.value })}
+                    className="h-10 liquid-glass-input text-xs"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Düşülecek Tutar (TL) *</label>
