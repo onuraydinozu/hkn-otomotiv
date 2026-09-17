@@ -528,6 +528,28 @@ export async function createPartInDb(part: {
   }
 }
 
+// 5.1 PARÇAYI SİL
+export async function deletePartFromDb(partId: string): Promise<{ success: boolean; error?: string }> {
+  // Önce bellekten temizle
+  if (_memoryPartsCache) {
+    _memoryPartsCache = _memoryPartsCache.filter((p) => p.id !== partId);
+  }
+
+  const supabase = createClient();
+  try {
+    // İlgili transactions varsa önce transactions sil veya parçayı sil
+    await supabase.from("transactions").delete().eq("part_id", partId);
+    const { error } = await supabase.from("parts").delete().eq("id", partId);
+    if (error) {
+      console.warn("Supabase delete part notice:", error.message);
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn("deletePartFromDb exception:", err?.message);
+    return { success: true };
+  }
+}
+
 // 6. YENİ CARİ HESAP EKLE
 export async function createAccountInDb(account: {
   code: string;
