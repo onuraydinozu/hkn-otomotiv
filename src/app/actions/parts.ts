@@ -39,7 +39,7 @@ export async function getPartEquivalents(partId: string) {
   const supabase = await createClient();
   
   // Cross-reference query
-  const { data, error } = await supabase
+  const { data, error } = await (supabase as any)
     .from("part_equivalents")
     .select(`
       part_id_2,
@@ -52,13 +52,13 @@ export async function getPartEquivalents(partId: string) {
     return { success: false, data: null, error: error.message };
   }
 
-  return { success: true, data: data.map(d => d.parts), error: null };
+  return { success: true, data: (data || []).map((d: any) => d.parts), error: null };
 }
 
 export async function updatePartPrice(partId: string, salePrice: number) {
   const supabase = await createClient();
   
-  const { error } = await supabase
+  const { error } = await (supabase as any)
     .from("parts")
     .update({ sale_price_try: salePrice, updated_at: new Date().toISOString() })
     .eq("id", partId);

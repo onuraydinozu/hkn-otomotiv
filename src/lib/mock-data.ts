@@ -1,6 +1,6 @@
 import { PartWithInventory } from "@/types/inventory";
 
-export const MOCK_PARTS: PartWithInventory[] = [
+const RAW_PARTS = [
   {
     id: "p-01",
     hkn_sku: "HKN-FRN-001",
@@ -207,3 +207,15 @@ export const MOCK_PARTS: PartWithInventory[] = [
     ],
   },
 ];
+
+export const MOCK_PARTS: PartWithInventory[] = RAW_PARTS.map((p) => ({
+  ...p,
+  sku: p.hkn_sku,
+  barcode: p.barcodes?.[0] || p.oem_number,
+  purchase_price_eur: Math.round(p.cost_price / 38),
+  sale_price_try: p.sale_price,
+  stock_quantity: p.available_stock,
+  location_id: p.locations?.[0]?.location_id || "loc-genel",
+  locations: p.locations.map((l) => ({ ...l, status: l.status as any })),
+}));
+

@@ -21,7 +21,7 @@ export async function processTransaction(input: TransactionInput) {
   const total_price = input.quantity * input.unit_price;
 
   // Insert transaction - Trigger will handle stock and balance updates automatically!
-  const { data, error } = await supabase
+  const { data, error } = await (supabase as any)
     .from("transactions")
     .insert({
       part_id: input.part_id,

@@ -22,7 +22,7 @@ export default function StaffAttendancePage() {
       if (rawUser) {
         const decodedUser = decodeURIComponent(rawUser);
         const systemUsers = JSON.parse(localStorage.getItem("hkn_system_users") || "[]");
-        const activeUser = systemUsers.find(u => u.fullName === decodedUser);
+        const activeUser = systemUsers.find((u: any) => u.fullName === decodedUser);
         
         if (activeUser && activeUser.is_suspended) {
           setStatus("ERROR");

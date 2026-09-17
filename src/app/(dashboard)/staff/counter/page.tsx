@@ -331,7 +331,7 @@ export default function CounterAndStockEntryPage() {
 
     await createCounterTransaction({
       part_id: activePart.id,
-      type: diff >= 0 ? "GIRIS" : "DUZELTME",
+      type: diff >= 0 ? "GIRIS" : "ADJUSTMENT",
       payment_method: "TEDARIKCI_FATURA",
       quantity: Math.abs(diff),
       unit_price: cost,
@@ -410,7 +410,7 @@ export default function CounterAndStockEntryPage() {
     // 3. Hareket kaydı oluştur
     await createCounterTransaction({
       part_id: activePart.id,
-      type: diff >= 0 ? "GIRIS" : "DUZELTME",
+      type: diff >= 0 ? "GIRIS" : "ADJUSTMENT",
       payment_method: "TEDARIKCI_FATURA",
       quantity: Math.abs(diff),
       unit_price: cost,
@@ -638,7 +638,7 @@ export default function CounterAndStockEntryPage() {
 
     const res = await createAccountInDb(newAcc);
     const createdAccount: AccountRecord = {
-      id: res.data?.id || `acc-${Date.now()}`,
+      id: res.account?.id || (res as any).data?.id || `acc-${Date.now()}`,
       code: newAcc.code,
       name: newAcc.name,
       type: "CUSTOMER",
@@ -688,7 +688,7 @@ export default function CounterAndStockEntryPage() {
     });
 
     if (!res.success) {
-      showToast(`Mal kabul hatası: ${res.error}`);
+      showToast(`Mal kabul hatası: ${(res as any).error || "İşlem tamamlanamadı"}`);
       return;
     }
 
@@ -754,6 +754,8 @@ export default function CounterAndStockEntryPage() {
       condition: "NEW_AFTERMARKET",
       unit: "ADET",
       cost_price: Math.round(sPrice * 0.65),
+      purchase_price_eur: 0,
+      location_id: "loc-genel",
       sale_price: sPrice,
       sale_price_try: sPrice,
       critical_stock_threshold: Number(quickPartForm.critical_threshold) || 3,
@@ -926,7 +928,7 @@ export default function CounterAndStockEntryPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={loadData}
+                  onClick={() => loadData()}
                   title="Canlı Stok Verisini Yenile"
                   className="h-12 w-12 p-0 flex-shrink-0 rounded-xl bg-white border-slate-200 text-slate-600 hover:text-orange-600 hover:border-orange-200 transition-colors"
                 >
@@ -1239,7 +1241,7 @@ export default function CounterAndStockEntryPage() {
                       </button>
 
                       <span className={`text-2xl sm:text-3xl font-black font-mono px-2.5 min-w-[3rem] text-center ${
-                        activePart.available_stock <= activePart.critical_stock_threshold ? "text-amber-600" : "text-emerald-700"
+                        activePart.available_stock <= (activePart.critical_stock_threshold ?? 3) ? "text-amber-600" : "text-emerald-700"
                       }`}>
                         {activePart.available_stock}
                       </span>
@@ -1364,7 +1366,7 @@ export default function CounterAndStockEntryPage() {
 
                             <div className="text-right">
                               <span className={`font-mono text-sm font-black block ${isSelected ? "text-emerald-800" : "text-slate-900"}`}>
-                                {m.sale_price.toLocaleString("tr-TR")} ₺
+                                {(m.sale_price || m.sale_price_try || 0).toLocaleString("tr-TR")} ₺
                               </span>
                               {!isSelected && (
                                 <span className="text-[10px] font-bold text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity">

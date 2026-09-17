@@ -42,7 +42,14 @@ export default function StaffScannerPage() {
   const [activePart, setActivePart] = useState<PartWithInventory | null>(null);
   const [unknownScannedCode, setUnknownScannedCode] = useState<string | null>(null);
   const [matchMode, setMatchMode] = useState<"NEW_PART" | "ATTACH_EXISTING">("NEW_PART");
-  const [newCardForm, setNewCardForm] = useState({
+  const [newCardForm, setNewCardForm] = useState<{
+    name: string;
+    brand: string;
+    category: string;
+    shelf: string;
+    initialQty: number | string;
+    salePrice: number | string;
+  }>({
     name: "",
     brand: "",
     category: "Genel / Diğer",
@@ -113,6 +120,8 @@ export default function StaffScannerPage() {
       condition: "NEW_AFTERMARKET",
       unit: "ADET",
       cost_price: Math.round(salePrice * 0.65),
+      purchase_price_eur: 0,
+      location_id: "loc-genel",
       sale_price: salePrice,
       sale_price_try: salePrice,
       critical_stock_threshold: 3,
@@ -218,7 +227,7 @@ export default function StaffScannerPage() {
       });
 
       if (!res.success) {
-        setActionMessage(`Çıkış hatası: ${res.error}`);
+        setActionMessage(`Çıkış hatası: ${(res as any).error || "İşlem tamamlanamadı"}`);
         return;
       }
 
@@ -259,7 +268,7 @@ export default function StaffScannerPage() {
       });
 
       if (!res.success) {
-        setActionMessage(`Giriş hatası: ${res.error}`);
+        setActionMessage(`Giriş hatası: ${(res as any).error || "İşlem tamamlanamadı"}`);
         return;
       }
 
@@ -305,7 +314,7 @@ export default function StaffScannerPage() {
           id: `log-${Date.now()}`,
           time: now,
           partName: activePart.name,
-          sku: activePart.hkn_sku,
+          sku: activePart.sku || activePart.hkn_sku || "",
           action: "KARANTİNA",
           qty: actionQty,
         },

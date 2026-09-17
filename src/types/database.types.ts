@@ -12,26 +12,64 @@ export interface Database {
       attendance: {
         Row: {
           id: string
-          user_id: string
+          user_id: string | null
           check_in: string
           check_out: string | null
           notes: string | null
           created_at: string
+          work_date?: string | null
+          check_in_photo?: string | null
+          check_out_photo?: string | null
+          staff_name?: string | null
+          latitude?: number | null
+          longitude?: number | null
         }
         Insert: {
           id?: string
-          user_id: string
+          user_id?: string | null
           check_in?: string
           check_out?: string | null
           notes?: string | null
           created_at?: string
+          work_date?: string | null
+          check_in_photo?: string | null
+          check_out_photo?: string | null
+          staff_name?: string | null
+          latitude?: number | null
+          longitude?: number | null
         }
         Update: {
           id?: string
-          user_id?: string
+          user_id?: string | null
           check_in?: string
           check_out?: string | null
           notes?: string | null
+          created_at?: string
+          work_date?: string | null
+          check_in_photo?: string | null
+          check_out_photo?: string | null
+          staff_name?: string | null
+          latitude?: number | null
+          longitude?: number | null
+        }
+      }
+      device_locks: {
+        Row: {
+          id?: string
+          staff_name: string
+          device_id: string
+          created_at?: string
+        }
+        Insert: {
+          id?: string
+          staff_name: string
+          device_id: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          staff_name?: string
+          device_id?: string
           created_at?: string
         }
       }
@@ -232,3 +270,6 @@ export interface Database {
     }
   }
 }
+
+export type PartCondition = "NEW" | "USED" | "REFURBISHED";
+export type StockStatus = "AVAILABLE" | "RESERVED" | "QUARANTINE";

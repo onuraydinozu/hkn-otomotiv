@@ -1028,7 +1028,7 @@ export default function AdminInventoryPage() {
               <div className="p-3 border-t border-slate-100 flex-shrink-0">
                 <button
                   type="button"
-                  onClick={handleExportExcel}
+                  onClick={() => handleExportExcel()}
                   className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />

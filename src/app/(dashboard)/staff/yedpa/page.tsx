@@ -267,6 +267,62 @@ export default function YedpaBranchPage() {
     }
   };
 
+  // Yedpa Şube Stok Artır / Azalt
+  const handleYedpaStock = async (delta: number) => {
+    const targetPart = activePart;
+    if (!targetPart) {
+      showToast("Lütfen önce bir parça seçin.");
+      return;
+    }
+
+    const curStock = getYedpaStock(targetPart);
+    const newStock = Math.max(0, curStock + delta);
+    if (newStock === curStock && delta < 0) {
+      showToast("Stok zaten 0 adet, daha fazla düşürülemez.");
+      return;
+    }
+
+    try {
+      await updatePartStockInDb(targetPart.id, newStock);
+
+      try {
+        await createCounterTransaction({
+          part_id: targetPart.id,
+          type: delta < 0 ? "SATIS" : "GIRIS",
+          payment_method: delta < 0 ? "CASH" : "TEDARIKCI_FATURA",
+          quantity: Math.abs(delta),
+          unit_price: targetPart.sale_price || targetPart.sale_price_try || 0,
+          total_price: (targetPart.sale_price || 0) * Math.abs(delta),
+          shelf_code: "YEDPA",
+          notes: `Yedpa Şube Hızlı Stok ${delta > 0 ? `Girişi (+${delta})` : `Çıkışı (${delta})`}`,
+        });
+      } catch {}
+
+      const updatedPart: PartWithInventory = {
+        ...targetPart,
+        stock_quantity: newStock,
+        available_stock: newStock,
+        total_stock: newStock,
+      };
+
+      setCatalog((prev) =>
+        prev.map((p) => (p.id === targetPart.id ? updatedPart : p))
+      );
+      setActivePart(updatedPart);
+
+      const updatedStocks = { ...yedpaStocks, [targetPart.id]: newStock };
+      setYedpaStocks(updatedStocks);
+      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+
+      playBeep();
+      showToast(
+        `${delta > 0 ? `+${delta}` : delta} adet güncellendi. Yeni Yedpa Stoğu: ${newStock} Adet`
+      );
+    } catch (e: any) {
+      showToast(`Stok güncelleme hatası: ${e?.message || "Bilinmeyen hata"}`);
+    }
+  };
+
   // Dışa Aktarma Filtresini Uygula (Seçilen stok adedine göre)
   const getExportItems = (mode: string, customVal: number | "") => {
     return filteredCatalog.filter((p) => {
@@ -695,6 +751,9 @@ export default function YedpaBranchPage() {
       cost_price: Math.round(price * 0.65),
       purchase_price_eur: Math.round((price * 0.65) / 38),
       critical_stock_threshold: 2,
+      location_id: "loc-yedpa",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
       stock_quantity: initialQty,
       total_stock: initialQty,
       available_stock: initialQty,
@@ -843,7 +902,7 @@ export default function YedpaBranchPage() {
           <Button
             type="button"
             variant="outline"
-            onClick={loadData}
+            onClick={() => loadData()}
             disabled={isLoading}
             className="gap-2 text-xs font-bold h-11 px-3.5 bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-xl"
             title="Veritabanını Yenile"

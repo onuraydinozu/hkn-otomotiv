@@ -17,7 +17,7 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
     return { success: false, error: "Geçersiz QR Kod! Yanlış bir yeri okuttunuz." };
   }
 
-  const { data: lockData } = await supabase
+  const { data: lockData } = await (supabase as any)
     .from("device_locks")
     .select("device_id")
     .eq("staff_name", staffName)
@@ -28,7 +28,7 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
       return { success: false, error: "Cihaz Uyuşmazlığı! Hesabınız başka bir telefona kilitlenmiş." };
     }
   } else {
-    await supabase.from("device_locks").insert({ staff_name: staffName, device_id: deviceId });
+    await (supabase as any).from("device_locks").insert({ staff_name: staffName, device_id: deviceId });
   }
 
   const base64Data = photoBase64.replace(/^data:image\/\w+;base64,/, "");
@@ -49,7 +49,7 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
 
   const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0]; // Turkey Time (UTC+3) 
   
-  const { data: existingRecord } = await supabase
+  const { data: existingRecord } = await (supabase as any)
     .from("attendance")
     .select("*")
     .eq("staff_name", staffName)
@@ -57,7 +57,7 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
     .single();
 
   if (!existingRecord) {
-    const { error: insertErr } = await supabase
+    const { error: insertErr } = await (supabase as any)
       .from("attendance")
       .insert({
         staff_name: staffName,
@@ -77,14 +77,11 @@ export async function processQRScan(deviceId: string, qrCode: string, photoBase6
        return { success: false, error: "Bugün zaten çıkış yapmışsınız!" };
     }
 
-    const { error: updateErr } = await supabase
+    const { error: updateErr } = await (supabase as any)
       .from("attendance")
       .update({
         check_out: new Date().toISOString(),
         check_out_photo: photoUrl,
-        // Çıkış yaparken de konum kaydedebiliriz (üzerine yazmak veya çıkış konumunu tutmak).
-        // Şimdilik sadece latitude'u güncelliyoruz, ama giriş konumunu bozmamak daha iyidir.
-        // İdeal olan check_out_lat / check_out_lng eklemek olurdu ancak varolan yapıya uyalım.
       })
       .eq("id", existingRecord.id);
 

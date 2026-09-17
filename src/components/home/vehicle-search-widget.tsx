@@ -34,7 +34,7 @@ export function VehicleSearchWidget() {
     const filtered = MOCK_PARTS.filter(
       (p) =>
         p.oem_number.toLowerCase().replace(/\s+/g, "").includes(q) ||
-        p.hkn_sku.toLowerCase().includes(q) ||
+        (p.hkn_sku || p.sku || "").toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
         p.barcodes.some((b) => b.includes(q))
     );
@@ -183,7 +183,7 @@ export function VehicleSearchWidget() {
           ) : (
             <div className="space-y-3">
               {results.map((part) => {
-                const isCritical = part.available_stock <= part.critical_stock_threshold;
+                const isCritical = part.available_stock <= (part.critical_stock_threshold ?? 3);
                 const isOut = part.available_stock === 0;
 
                 return (
@@ -238,7 +238,7 @@ export function VehicleSearchWidget() {
 
                       <div className="text-right">
                         <span className="text-lg font-mono font-black text-foreground">
-                          {part.sale_price.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ₺
+                          {(part.sale_price || part.sale_price_try || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ₺
                         </span>
                         <span className="text-[10px] text-muted-foreground block">+ KDV</span>
                       </div>

@@ -1,9 +1,33 @@
 import { Database, PartCondition, StockStatus } from "./database.types";
 
 export type Part = Database["public"]["Tables"]["parts"]["Row"];
-export type WarehouseLocation = Database["public"]["Tables"]["warehouse_locations"]["Row"];
-export type VehicleCompatibility = Database["public"]["Tables"]["vehicle_compatibility"]["Row"];
-export type StockMovement = Database["public"]["Tables"]["stock_movements"]["Row"];
+
+export interface WarehouseLocation {
+  id: string;
+  code: string;
+  description?: string | null;
+  shelf?: string | null;
+  created_at?: string;
+}
+
+export interface VehicleCompatibility {
+  id: string;
+  part_id: string;
+  make: string;
+  model: string;
+  years: string;
+  engine_code?: string | null;
+  created_at?: string;
+}
+
+export interface StockMovement {
+  id: string;
+  part_id: string;
+  type: "IN" | "OUT" | "RETURN_IN" | "ADJUSTMENT";
+  quantity: number;
+  notes?: string | null;
+  created_at: string;
+}
 
 export interface PartWithInventory extends Part {
   total_stock: number;

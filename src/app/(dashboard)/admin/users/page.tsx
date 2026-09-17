@@ -133,7 +133,7 @@ export default function AdminUsersPage() {
 
   const handlePermChange = (key: keyof UserPermissions, val: boolean) => {
     if (formData.role === "admin") return; // Admin her zaman tam yetkili
-    setFormData((prev) => ({ ...prev, permissions: { ...prev.permissions, [key]: val } }));
+    setFormData((prev: any) => ({ ...prev, permissions: { ...prev.permissions, [key]: val } }));
   };
 
   

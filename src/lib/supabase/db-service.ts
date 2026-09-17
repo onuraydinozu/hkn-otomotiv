@@ -283,6 +283,7 @@ export async function getPartsWithInventory(forceRefresh = false): Promise<PartW
           sale_price: Number(p.sale_price_try || p.sale_price) || 0,
           sale_price_try: Number(p.sale_price_try || p.sale_price) || 0,
           critical_stock_threshold: Number(p.critical_stock_threshold) || 3,
+          location_id: locId || null,
           created_at: p.created_at,
           updated_at: p.updated_at,
           stock_quantity: stock,
@@ -322,31 +323,31 @@ let _memoryAccountsCache: AccountRecord[] | null = null;
 
 export const DEFAULT_MOCK_ACCOUNTS: AccountRecord[] = [
   {
-    id: "acc-1",
+    id: "2a8893bc-4d62-4fc1-91ce-0cf6c11b9f8d",
     code: "CARI-001",
     name: "Yılmaz Oto Servis (Ahmet Usta)",
     type: "CUSTOMER",
     phone: "0532 555 01 22",
     city: "İstanbul",
-    tax_number: "6540129381",
-    balance: 14500.0,
+    tax_number: "1111111111",
+    balance: 14600.0,
     last_movement_at: "2026-03-15",
     created_at: "2026-01-01",
   },
   {
-    id: "acc-2",
+    id: "2966bde3-a71f-43d5-98fa-221a5207fd55",
     code: "CARI-002",
-    name: "Özkan Kardeşler Mekanik (Mehmet Usta)",
+    name: "Özkan Kardeşler Mekanik",
     type: "CUSTOMER",
     phone: "0544 333 44 55",
     city: "Bursa",
-    tax_number: "7788991122",
-    balance: 8200.0,
+    tax_number: "2222222222",
+    balance: 9600.0,
     last_movement_at: "2026-03-12",
     created_at: "2026-01-10",
   },
   {
-    id: "acc-3",
+    id: "de3b3132-1bc5-4f0d-8619-c1877977d75c",
     code: "CARI-003",
     name: "Maysan Mando Dağıtım A.Ş.",
     type: "SUPPLIER",
@@ -358,7 +359,7 @@ export const DEFAULT_MOCK_ACCOUNTS: AccountRecord[] = [
     created_at: "2026-01-05",
   },
   {
-    id: "acc-4",
+    id: "c85cbbb6-f75c-4b62-9f93-8299da53bca3",
     code: "CARI-004",
     name: "Bosch Türkiye Otomotiv Yedek Parça",
     type: "SUPPLIER",
@@ -824,8 +825,37 @@ export async function createAccountInDb(account: {
   tax_number?: string;
   balance?: number;
 }) {
+  const supabase = createClient();
+  let realId = crypto.randomUUID();
+
+  // Supabase customers tablosunda var olan gerçek sütunlar
+  const dbPayload = {
+    code: account.code,
+    name: account.name,
+    type: account.type,
+    phone: account.phone || null,
+    tax_number: account.tax_number || null,
+    balance: Number(account.balance) || 0,
+  };
+
+  try {
+    const { data, error } = await supabase
+      .from("customers")
+      .insert([dbPayload])
+      .select()
+      .single();
+
+    if (!error && data?.id) {
+      realId = data.id;
+    } else if (error) {
+      console.warn("Supabase createAccount notice:", error.message);
+    }
+  } catch (err: any) {
+    console.warn("Supabase createAccount exception:", err?.message);
+  }
+
   const newRecord: AccountRecord = {
-    id: `acc-${Date.now()}`,
+    id: realId,
     code: account.code,
     name: account.name,
     type: account.type,
@@ -837,26 +867,9 @@ export async function createAccountInDb(account: {
     created_at: new Date().toISOString(),
   };
 
-  // 1. Önce önbelleğe ekle ve yayınla
   const currentList = getStoredAccountsCache() || DEFAULT_MOCK_ACCOUNTS;
-  saveAccountsToLocalCache([newRecord, ...currentList.filter(a => a.id !== newRecord.id)]);
-
-  // 2. Supabase ile senkronize et
-  const supabase = createClient();
-  try {
-    const { data, error } = await supabase
-      .from("customers")
-      .insert([account])
-      .select()
-      .single();
-    if (error) {
-      console.warn("Supabase createAccount notice (saved locally):", error.message);
-      return { success: true, account: newRecord };
-    }
-    return { success: true, account: data };
-  } catch (err: any) {
-    return { success: true, account: newRecord };
-  }
+  saveAccountsToLocalCache([newRecord, ...currentList.filter((a) => a.id !== newRecord.id)]);
+  return { success: true, account: newRecord, data: newRecord };
 }
 
 // 7. CARİ TAHSİLAT / ÖDEME İŞLEMİ
@@ -904,19 +917,29 @@ export async function updateAccountInDb(
   }
 
   const supabase = createClient();
-  try {
-    const { data, error } = await supabase
-      .from("customers")
-      .update({ ...updates, last_movement_at: new Date().toISOString() })
-      .eq("id", accountId)
-      .select()
-      .single();
+  const dbUpdates: Record<string, any> = {};
+  if (updates.name !== undefined) dbUpdates.name = updates.name;
+  if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
+  if (updates.tax_number !== undefined) dbUpdates.tax_number = updates.tax_number;
+  if (updates.balance !== undefined) dbUpdates.balance = Number(updates.balance);
+  if (updates.type !== undefined) dbUpdates.type = updates.type;
 
-    if (error) {
-      console.warn("Supabase updateAccount notice (saved locally):", error.message);
-      return { success: true, data: updatedRecord };
+  try {
+    const isValidUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId);
+    if (isValidUuid && Object.keys(dbUpdates).length > 0) {
+      const { data, error } = await supabase
+        .from("customers")
+        .update(dbUpdates)
+        .eq("id", accountId)
+        .select()
+        .single();
+
+      if (error) {
+        console.warn("Supabase updateAccount notice:", error.message);
+      }
+      return { success: true, data: data || updatedRecord };
     }
-    return { success: true, data };
+    return { success: true, data: updatedRecord };
   } catch (err: any) {
     return { success: true, data: updatedRecord };
   }
@@ -940,22 +963,37 @@ export async function adjustAccountBalance(accountId: string, delta: number) {
 
   const supabase = createClient();
   try {
-    const { data: current } = await supabase
-      .from("customers")
-      .select("balance")
-      .eq("id", accountId)
-      .single();
+    let targetId = accountId;
+    const isValidUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId);
 
-    if (current) {
-      const sbNewBalance = Number(current.balance || 0) + delta;
-      await supabase
+    if (!isValidUuid && existing) {
+      const { data: found } = await supabase
         .from("customers")
-        .update({ balance: sbNewBalance, last_movement_at: new Date().toISOString() })
-        .eq("id", accountId);
+        .select("id")
+        .or(`code.eq.${existing.code},name.eq.${existing.name}`)
+        .limit(1)
+        .single();
+      if (found?.id) targetId = found.id;
+    }
+
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId)) {
+      const { data: current } = await supabase
+        .from("customers")
+        .select("balance")
+        .eq("id", targetId)
+        .single();
+
+      if (current) {
+        const sbNewBalance = Number(current.balance || 0) + delta;
+        await supabase
+          .from("customers")
+          .update({ balance: sbNewBalance })
+          .eq("id", targetId);
+      }
     }
     return { success: true, newBalance };
   } catch (err: any) {
-    console.warn("Supabase adjustAccountBalance notice (saved locally):", err?.message);
+    console.warn("Supabase adjustAccountBalance notice:", err?.message);
     return { success: true, newBalance };
   }
 }
@@ -963,6 +1001,8 @@ export async function adjustAccountBalance(accountId: string, delta: number) {
 // 7.3 CARİ BAKİYE SIFIRLA (HESAP KAPATMA / MUTABAKAT)
 export async function resetAccountBalance(accountId: string) {
   const currentList = getStoredAccountsCache() || DEFAULT_MOCK_ACCOUNTS;
+  const existing = currentList.find((a) => a.id === accountId);
+
   const nextList = currentList.map((a) =>
     a.id === accountId
       ? { ...a, balance: 0, last_movement_at: new Date().toISOString() }
@@ -972,10 +1012,25 @@ export async function resetAccountBalance(accountId: string) {
 
   const supabase = createClient();
   try {
-    await supabase
-      .from("customers")
-      .update({ balance: 0, last_movement_at: new Date().toISOString() })
-      .eq("id", accountId);
+    let targetId = accountId;
+    const isValidUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId);
+
+    if (!isValidUuid && existing) {
+      const { data: found } = await supabase
+        .from("customers")
+        .select("id")
+        .or(`code.eq.${existing.code},name.eq.${existing.name}`)
+        .limit(1)
+        .single();
+      if (found?.id) targetId = found.id;
+    }
+
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId)) {
+      await supabase
+        .from("customers")
+        .update({ balance: 0 })
+        .eq("id", targetId);
+    }
 
     return { success: true, newBalance: 0 };
   } catch (err: any) {
@@ -992,23 +1047,33 @@ export async function deductAccountBalance(accountId: string, amount: number) {
 export async function deleteAccountFromDb(accountId: string): Promise<{ success: boolean; error?: string }> {
   // Önbellekten anında kaldır
   const currentList = getStoredAccountsCache() || [];
+  const targetAcc = currentList.find((a) => a.id === accountId);
   const nextList = currentList.filter((a) => a.id !== accountId);
   saveAccountsToLocalCache(nextList);
 
   const supabase = createClient();
   try {
-    const { error } = await supabase
-      .from("customers")
-      .delete()
-      .eq("id", accountId);
+    const isValidUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId);
+    if (isValidUuid) {
+      const { error } = await supabase
+        .from("customers")
+        .delete()
+        .eq("id", accountId);
 
-    if (error) {
-      console.warn("Supabase deleteAccount notice:", error.message);
+      if (error) {
+        console.warn("Supabase deleteAccount notice:", error.message);
+      }
+    } else if (targetAcc) {
+      if (targetAcc.code) {
+        await supabase.from("customers").delete().eq("code", targetAcc.code);
+      } else if (targetAcc.name) {
+        await supabase.from("customers").delete().eq("name", targetAcc.name);
+      }
     }
     return { success: true };
   } catch (err: any) {
     console.warn("deleteAccountFromDb exception:", err?.message);
-    return { success: true }; // local cache zaten güncellendi
+    return { success: true };
   }
 }
 
