@@ -27,65 +27,125 @@ export interface CounterTransactionPayload {
   notes?: string;
 }
 
+// ─── TÜRKÇE VE GENEL KARAKTER NORMALİZASYONU ───────────────────────────────────
+export function normalizeTurkish(text: string): string {
+  if (!text) return "";
+  return text
+    .toString()
+    .replace(/İ/g, "i")
+    .replace(/I/g, "ı")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ş/g, "s")
+    .replace(/ı/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function cleanCode(text: string): string {
+  if (!text) return "";
+  return text.toString().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
 // ─── ARAMA VE BARKOD EŞLEŞTİRME YARDIMCISI ─────────────────────────────────────
 export function matchPart(part: PartWithInventory, query: string): boolean {
   if (!part || !query) return false;
-  const rawClean = query.trim().toLowerCase();
-  if (!rawClean) return false;
+  const rawQuery = query.trim();
+  if (!rawQuery) return false;
 
-  const noPunct = (str: string) => (str || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const searchClean = noPunct(rawClean);
+  const searchCode = cleanCode(rawQuery);
+  const searchNormalized = normalizeTurkish(rawQuery);
 
-  const oemClean = noPunct(part.oem_number);
-  const skuClean = noPunct(part.sku || part.hkn_sku || "");
-  const barcodeClean = noPunct(part.barcode || "");
-  const nameClean = (part.name || "").toLowerCase();
-  const brandClean = (part.brand || "").toLowerCase();
-  const locClean = noPunct(part.locations?.[0]?.location_code || "");
+  // 1. Kod araması (OEM, Barkod, SKU, Raf)
+  const oemCode = cleanCode(part.oem_number);
+  const skuCode = cleanCode(part.sku || part.hkn_sku || "");
+  const barcodeCode = cleanCode(part.barcode || "");
+  const locCode = cleanCode(part.locations?.[0]?.location_code || "");
 
-  // 1. Doğrudan veya arındırılmış tam eşleşmeler (Barkod / OEM / SKU)
-  if (oemClean === searchClean || skuClean === searchClean || barcodeClean === searchClean) {
-    return true;
-  }
+  if (searchCode.length >= 2) {
+    if (oemCode === searchCode || skuCode === searchCode || barcodeCode === searchCode) return true;
+    if (oemCode.includes(searchCode) || searchCode.includes(oemCode)) return true;
+    if (skuCode.includes(searchCode) || searchCode.includes(skuCode)) return true;
+    if (barcodeCode.includes(searchCode)) return true;
+    if (locCode && locCode === searchCode) return true;
 
-  // 2. Barcodes dizisi varsa içindeki kodlar
-  if (Array.isArray(part.barcodes)) {
-    for (const b of part.barcodes) {
-      const bClean = noPunct(b);
-      if (bClean === searchClean || (searchClean.length >= 3 && bClean.includes(searchClean))) {
-        return true;
+    // Barcodes dizisi
+    if (Array.isArray(part.barcodes)) {
+      for (const b of part.barcodes) {
+        const bCode = cleanCode(b);
+        if (bCode === searchCode || (searchCode.length >= 3 && bCode.includes(searchCode))) {
+          return true;
+        }
       }
     }
   }
 
-  // 3. Alt dize (substring) kontrolü
-  if (searchClean.length >= 3) {
-    if (oemClean.includes(searchClean) || searchClean.includes(oemClean)) return true;
-    if (skuClean.includes(searchClean) || searchClean.includes(skuClean)) return true;
-    if (barcodeClean.includes(searchClean) || searchClean.includes(barcodeClean)) return true;
-    if (locClean && locClean === searchClean) return true;
-  }
+  // 2. Çok kelimeli ve Türkçe toleranslı metin araması (İsim, Marka, Kategori, Açıklama, Araç Uyumluluğu)
+  const queryTokens = searchNormalized.split(" ").filter(Boolean);
+  if (queryTokens.length === 0) return false;
 
-  // 4. Çok kelimeli isim / marka araması (Örn: "golf 7 ön balata")
-  const tokens = rawClean.split(/\s+/).filter(Boolean);
-  if (tokens.length > 0) {
-    const fullText = [
-      part.name,
-      part.brand,
-      part.category,
-      part.oem_number,
-      part.sku,
-      part.hkn_sku,
-      part.barcode,
-      part.locations?.[0]?.location_code
-    ].filter(Boolean).join(" ").toLowerCase();
+  const compatibilityText = Array.isArray(part.compatibility)
+    ? part.compatibility
+        .map((c: any) =>
+          typeof c === "string"
+            ? c
+            : `${c.make || ""} ${c.model || ""} ${c.years || ""} ${c.engine_code || ""}`
+        )
+        .join(" ")
+    : "";
 
-    const allTokensMatch = tokens.every(token => fullText.includes(token));
-    if (allTokensMatch) return true;
-  }
+  const fullText = normalizeTurkish([
+    part.name,
+    part.brand,
+    part.category,
+    part.oem_number,
+    part.sku,
+    part.hkn_sku,
+    part.barcode,
+    part.description,
+    part.locations?.[0]?.location_code,
+    compatibilityText,
+  ].filter(Boolean).join(" "));
 
-  return false;
+  return queryTokens.every((token) => fullText.includes(token));
 }
+
+// Arama sonuçlarını alaka düzeyine ve stok durumuna göre sıralama
+export function scorePartMatch(part: PartWithInventory, query: string): number {
+  if (!part || !query) return 0;
+  const rawQuery = query.trim();
+  const searchCode = cleanCode(rawQuery);
+  const searchNormalized = normalizeTurkish(rawQuery);
+
+  let score = 0;
+
+  const oemCode = cleanCode(part.oem_number);
+  const skuCode = cleanCode(part.sku || part.hkn_sku || "");
+  const barcodeCode = cleanCode(part.barcode || "");
+
+  if (searchCode.length >= 2) {
+    if (barcodeCode === searchCode) score += 1000;
+    else if (oemCode === searchCode) score += 900;
+    else if (skuCode === searchCode) score += 800;
+    else if (oemCode.startsWith(searchCode)) score += 650;
+    else if (skuCode.startsWith(searchCode)) score += 600;
+    else if (oemCode.includes(searchCode)) score += 400;
+  }
+
+  const nameNorm = normalizeTurkish(part.name || "");
+  if (nameNorm.startsWith(searchNormalized)) score += 500;
+  else if (nameNorm.includes(searchNormalized)) score += 350;
+
+  // Stokta varsa öne çıkar
+  if ((part.available_stock || 0) > 0) score += 50;
+
+  return score;
+}
+
 
 // 1. TÜM PARÇALARI VE GÜNCEL STOKLARI GETİR (Supabase parts + locations)
 export async function getPartsWithInventory(): Promise<PartWithInventory[]> {

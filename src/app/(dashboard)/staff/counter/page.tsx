@@ -8,7 +8,8 @@ import {
   AccountRecord,
   createCounterTransaction,
   createPartInDb,
-  matchPart
+  matchPart,
+  scorePartMatch
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
@@ -70,6 +71,9 @@ export default function CounterAndStockEntryPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activePart, setActivePart] = useState<PartWithInventory | null>(MOCK_PARTS[0]);
   const [matchedParts, setMatchedParts] = useState<PartWithInventory[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [salePriceOverride, setSalePriceOverride] = useState<number | "">("");
 
@@ -199,18 +203,45 @@ export default function CounterAndStockEntryPage() {
   // Anlık Arama ve Akıllı Araç/Model/Barkod Arama
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
+    setNotFoundBarcode(null);
     const clean = val.trim();
     if (!clean) {
       setMatchedParts([]);
+      setSelectedIndex(0);
       return;
     }
 
-    const matches = partsCatalog.filter((p) => matchPart(p, clean));
+    let matches = partsCatalog.filter((p) => matchPart(p, clean));
+    
+    if (selectedCategory !== "ALL") {
+      if (selectedCategory === "IN_STOCK") {
+        matches = matches.filter((p) => (p.available_stock || 0) > 0);
+      } else {
+        matches = matches.filter((p) => 
+          (p.category || "").toLowerCase().includes(selectedCategory.toLowerCase())
+        );
+      }
+    }
+
+    matches.sort((a, b) => scorePartMatch(b, clean) - scorePartMatch(a, clean));
 
     setMatchedParts(matches);
-    if (matches.length > 0) {
-      setActivePart(matches[0]);
-      setSalePriceOverride(matches[0].sale_price || matches[0].sale_price_try || 0);
+    setSelectedIndex(0);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (matchedParts.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev + 1) % matchedParts.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev - 1 + matchedParts.length) % matchedParts.length);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setSearchQuery("");
+      setMatchedParts([]);
     }
   };
 
@@ -256,30 +287,32 @@ export default function CounterAndStockEntryPage() {
     setActivePart(part);
     setSearchQuery("");
     setMatchedParts([]);
+    setNotFoundBarcode(null);
+    setSelectedIndex(0);
     setSaleQty(1);
     setEntryQty(5);
     setSalePriceOverride(part.sale_price || part.sale_price_try || 0);
   };
 
-  // Barkod veya QR Okutulduğunda (Kamera veya El Terminali)
+  // Barkod veya QR Okutulduğunda (Kamera veya Fiziksel Okuyucu)
   const handleBarcodeScanned = (code: string) => {
     if (!code) return;
     const clean = code.trim();
-    const match = partsCatalog.find((p) => matchPart(p, clean));
+    if (!clean) return;
 
-    if (match) {
-      setActivePart(match);
-      setSalePriceOverride(match.sale_price || match.sale_price_try || 0);
+    const matches = partsCatalog
+      .filter((p) => matchPart(p, clean))
+      .sort((a, b) => scorePartMatch(b, clean) - scorePartMatch(a, clean));
+
+    if (matches.length > 0) {
+      const match = matches[0];
+      selectPart(match);
       playBeep();
       showToast(`Barkod Okundu: ${match.name} (Raf: ${match.locations[0]?.location_code ?? "GENEL"}, Stok: ${match.available_stock})`);
     } else {
-      setQuickPartForm((prev) => ({
-        ...prev,
-        oem_number: clean.toUpperCase(),
-      }));
-      setIsQuickAddOpen(true);
       playBeep();
-      showToast(`"${clean}" kodlu yeni parça kartı açılıyor...`);
+      setNotFoundBarcode(clean);
+      showToast(`⚠️ "${clean}" kodlu barkod sistemde bulunamadı.`);
     }
   };
 
@@ -567,9 +600,8 @@ export default function CounterAndStockEntryPage() {
             <form onSubmit={(e) => {
               e.preventDefault();
               if (matchedParts.length > 0) {
-                selectPart(matchedParts[0]);
-              } else if (searchQuery.trim()) {
-                handleBarcodeScanned(searchQuery.trim());
+                const chosen = matchedParts[selectedIndex] || matchedParts[0];
+                selectPart(chosen);
               }
             }}>
               <div className="p-2 rounded-2xl liquid-glass-card shadow-sm flex items-center gap-2">
@@ -578,9 +610,10 @@ export default function CounterAndStockEntryPage() {
                   <Input
                     id="main-search-input"
                     type="text"
-                    placeholder="Araç modeli (Örn: Golf 7 balata), OEM, marka veya barkod..."
+                    placeholder="Araç modeli (Örn: Golf 7 balata), OEM, parça adı veya barkod... (F2)"
                     value={searchQuery}
                     onChange={(e) => handleSearchChange(e.target.value)}
+                    onKeyDown={handleSearchKeyDown}
                     className="w-full pl-12 pr-4 h-12 text-sm font-semibold rounded-xl bg-transparent border-0 focus-visible:ring-0 text-slate-900 placeholder:text-slate-400 font-mono"
                     autoFocus
                   />
@@ -590,6 +623,7 @@ export default function CounterAndStockEntryPage() {
                       onClick={() => {
                         setSearchQuery("");
                         setMatchedParts([]);
+                        setSelectedIndex(0);
                       }}
                       className="p-2 mr-2 text-slate-400 hover:text-slate-700"
                     >
@@ -597,6 +631,20 @@ export default function CounterAndStockEntryPage() {
                     </button>
                   )}
                 </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsCameraOpen(!isCameraOpen)}
+                  title={isCameraOpen ? "Kamerayı Kapat" : "Kamera ile Barkod Okut"}
+                  className={`h-12 w-12 p-0 flex-shrink-0 rounded-xl border-slate-200 transition-colors ${
+                    isCameraOpen
+                      ? "bg-rose-50 text-rose-600 border-rose-300"
+                      : "bg-white text-slate-600 hover:text-orange-600 hover:border-orange-200"
+                  }`}
+                >
+                  {isCameraOpen ? <X className="w-5 h-5" /> : <Camera className="w-5 h-5" />}
+                </Button>
                 
                 <Button
                   type="button"
@@ -610,49 +658,223 @@ export default function CounterAndStockEntryPage() {
               </div>
             </form>
 
-            {/* Arama Önerileri Açılır Menüsü */}
-            {matchedParts.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-2 rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden z-30 divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                {matchedParts.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      selectPart(p);
-                    }}
-                    onClick={() => selectPart(p)}
-                    className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+            {/* Kamera Barkod Okuyucu Alanı */}
+            {isCameraOpen && (
+              <div className="mt-3 p-4 rounded-2xl bg-white border-2 border-orange-300 shadow-xl animate-in fade-in">
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100 text-xs font-bold text-slate-700">
+                  <span className="flex items-center gap-2">
+                    <Camera className="w-4 h-4 text-orange-600 animate-pulse" />
+                    Kamera Barkod Okuyucu Aktif - Barkodu kameraya gösterin
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setIsCameraOpen(false)}
+                    className="h-7 px-2 text-slate-500 hover:text-slate-800"
                   >
+                    <X className="w-4 h-4" /> Kapat
+                  </Button>
+                </div>
+                <div className="max-w-md mx-auto rounded-xl overflow-hidden shadow-inner">
+                  <BarcodeScanner
+                    onScan={(code) => {
+                      handleBarcodeScanned(code);
+                      setIsCameraOpen(false);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Arama Sonuçları Listesi */}
+            {searchQuery.trim().length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-2 rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden z-40 max-h-96 flex flex-col">
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] font-bold text-slate-500">
+                  <span>
+                    {matchedParts.length > 0
+                      ? `${matchedParts.length} parça bulundu`
+                      : "Sonuç bulunamadı"}
+                  </span>
+                  <span className="text-slate-400 font-mono hidden sm:inline">
+                    ↑ ↓ Gezin • Enter Seç • Esc Kapat
+                  </span>
+                </div>
+
+                {matchedParts.length > 0 ? (
+                  <div className="overflow-y-auto divide-y divide-slate-100">
+                    {matchedParts.map((p, idx) => {
+                      const isSelected = selectedIndex === idx;
+                      const hasStock = (p.available_stock || 0) > 0;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            selectPart(p);
+                          }}
+                          onClick={() => selectPart(p)}
+                          className={`w-full p-3.5 flex items-center justify-between transition-colors text-left ${
+                            isSelected
+                              ? "bg-orange-50/90 border-l-4 border-orange-500 pl-3"
+                              : "hover:bg-slate-50/80"
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
+                                {p.brand || "GENEL"}
+                              </span>
+                              <span className="font-bold text-slate-900 text-sm">
+                                {p.name}
+                              </span>
+                              {p.category && (
+                                <span className="text-[10px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full font-medium">
+                                  {p.category}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3 text-xs font-mono text-slate-500">
+                              <span>OEM: <strong className="text-slate-700">{p.oem_number || "-"}</strong></span>
+                              {p.barcode && <span>Barkod: <strong className="text-slate-700">{p.barcode}</strong></span>}
+                              <span className="flex items-center gap-1 text-slate-600">
+                                <MapPin className="w-3 h-3 text-orange-500" />
+                                Raf: <strong>{p.locations?.[0]?.location_code || "GENEL"}</strong>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-right flex flex-col items-end gap-1">
+                            <span className="text-base font-black font-mono text-slate-900">
+                              {((p.sale_price || p.sale_price_try || 0)).toLocaleString("tr-TR")} ₺
+                            </span>
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold font-mono ${
+                                hasStock
+                                  ? p.available_stock <= (p.critical_stock_threshold || 3)
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {hasStock ? `Stok: ${p.available_stock} ${p.unit || "Adet"}` : "Tükendi (0)"}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-8 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                      <Search className="w-6 h-6" />
+                    </div>
                     <div>
-                      <span className="font-bold text-slate-900 text-sm block">{p.name}</span>
-                      <span className="text-xs font-mono text-slate-500">
-                        {p.brand} • OEM: {p.oem_number} • Raf: {p.locations[0]?.location_code}
-                      </span>
+                      <div className="font-bold text-slate-800 text-sm">
+                        "{searchQuery}" ile eşleşen parça bulunamadı
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                        Farklı bir araç modeli, OEM numarası veya parça adı deneyebilirsiniz.
+                      </p>
                     </div>
-                    <div className="text-right">
-                      <span className="text-sm font-black font-mono text-slate-900 block">{ (p.sale_price || 0).toLocaleString("tr-TR")} ₺</span>
-                      <span className="text-xs text-emerald-700 font-bold font-mono">Stok: {p.available_stock} {p.unit}</span>
-                    </div>
-                  </button>
-                ))}
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setQuickPartForm((prev) => ({
+                          ...prev,
+                          name: searchQuery.trim(),
+                          oem_number: "",
+                        }));
+                        setIsQuickAddOpen(true);
+                      }}
+                      className="h-10 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs gap-1.5 shadow-md shadow-orange-600/20"
+                    >
+                      <Plus className="w-4 h-4 stroke-[3]" />
+                      <span>Bu İsimle Yeni Parça Kartı Tanımla</span>
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Hızlı Seçim Hapları */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-400 uppercase mr-1">Hızlı Seç:</span>
-            {MOCK_PARTS.slice(0, 3).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => selectPart(p)}
-                className="px-3 py-1.5 rounded-xl bg-white text-xs font-mono font-semibold text-slate-700 border border-slate-200 shadow-xs hover:border-slate-400 transition-colors"
-              >
-                {p.oem_number} ({p.name})
-              </button>
-            ))}
+          {/* Bulunamayan Barkod Bildirim Şeridi */}
+          {notFoundBarcode && (
+            <div className="flex items-center justify-between p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-amber-900 text-xs font-semibold animate-in fade-in">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                <span><strong>"{notFoundBarcode}"</strong> barkodlu ürün sistemde bulunamadı.</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setQuickPartForm((prev) => ({
+                      ...prev,
+                      oem_number: notFoundBarcode.toUpperCase(),
+                      barcode: notFoundBarcode,
+                    }));
+                    setIsQuickAddOpen(true);
+                    setNotFoundBarcode(null);
+                  }}
+                  className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 text-xs rounded-xl"
+                >
+                  + Yeni Parça Kartı Aç
+                </Button>
+                <button
+                  onClick={() => setNotFoundBarcode(null)}
+                  className="p-1 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Kategori Filtreleme & Hızlı Seçim */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { label: "Tümü", key: "ALL" },
+                { label: "Fren Grubu", key: "fren" },
+                { label: "Filtre", key: "filtre" },
+                { label: "Motor & Mekanik", key: "motor" },
+                { label: "Sıvı & Yağ", key: "yağ" },
+                { label: "Sadece Stoktakiler", key: "IN_STOCK" },
+              ].map((cat) => (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat.key);
+                    if (searchQuery.trim()) {
+                      handleSearchChange(searchQuery);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    selectedCategory === cat.key
+                      ? "bg-slate-900 text-white shadow-sm"
+                      : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-400 uppercase mr-1">Hızlı Seç:</span>
+              {partsCatalog.slice(0, 3).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => selectPart(p)}
+                  className="px-2.5 py-1 rounded-lg bg-white text-xs font-mono font-medium text-slate-700 border border-slate-200 shadow-xs hover:border-orange-300 hover:text-orange-600 transition-colors"
+                >
+                  {p.oem_number || p.sku} ({p.name.slice(0, 15)}...)
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* DÜZENLİ, ŞIK VE SADE PARÇA KARTI */}

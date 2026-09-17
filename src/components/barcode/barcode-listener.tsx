@@ -5,42 +5,65 @@ import { useEffect, useRef } from "react";
 interface BarcodeListenerProps {
   onScan: (barcode: string) => void;
   minChars?: number;
-  maxIntervalMs?: number; // Barkod okuyucular tuşları çok hızlı (genelde <50ms) basar
+  maxIntervalMs?: number; // Barkod okuyucular tuşları çok hızlı (genelde 10-40ms) basar
 }
 
 /**
  * Fiziksel El Terminali ve USB/Bluetooth Barkod Okuyucu Dinleyicisi (HID Keyboard Wedge)
+ * İnsan klavye yazımı ile barkod okuyucu sinyalini hız analiziyle kusursuz ayırt eder.
  */
 export function BarcodeListener({
   onScan,
   minChars = 3,
-  maxIntervalMs = 250,
+  maxIntervalMs = 65,
 }: BarcodeListenerProps) {
   const bufferRef = useRef<string>("");
   const lastKeyTimeRef = useRef<number>(0);
+  const isScannerBurstRef = useRef<boolean>(true);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // El terminalleri ve barkod okuyucular Enter tuşu ile sonlandırır
+      const isInput =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as HTMLElement)?.isContentEditable;
+
+      // Enter tuşu geldiğinde:
       if (e.key === "Enter") {
-        if (bufferRef.current.length >= minChars) {
+        const currentTime = Date.now();
+        const diff = currentTime - lastKeyTimeRef.current;
+
+        // Barkod okuyucu son tuş ile Enter arasını da çok kısa tutar (< 80ms)
+        const isRapidScan = isScannerBurstRef.current && diff <= (isInput ? 60 : 90);
+
+        if (bufferRef.current.length >= minChars && isRapidScan) {
           const scanned = bufferRef.current.trim();
           bufferRef.current = "";
+          isScannerBurstRef.current = true;
           onScan(scanned);
         } else {
+          // İnsan yazımı veya geçersiz tarama - sıfırla, onScan çağırma!
           bufferRef.current = "";
+          isScannerBurstRef.current = true;
         }
         return;
       }
 
-      // Sadece yazdırılabilir tek karakterleri yakala
-      if (e.key.length === 1) {
+      // Sadece tek yazdırılabilir karakterleri dinle
+      if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const currentTime = Date.now();
         const diff = currentTime - lastKeyTimeRef.current;
+        const maxAllowedInterval = isInput ? 50 : maxIntervalMs;
 
-        // Bluetooth veya yavaş okuyucularda tolerans için 250ms'ye çıkarıldı
-        if (diff > maxIntervalMs) {
+        // İki tuş arasındaki süre barkod hızından yavaşsa buffer'ı sıfırla
+        if (lastKeyTimeRef.current !== 0 && diff > maxAllowedInterval) {
           bufferRef.current = "";
+          isScannerBurstRef.current = false;
+        }
+
+        // İlk tuş basılıyorsa veya hızlı akış devam ediyorsa
+        if (bufferRef.current === "") {
+          isScannerBurstRef.current = true;
         }
 
         bufferRef.current += e.key;
@@ -56,3 +79,4 @@ export function BarcodeListener({
 
   return null;
 }
+
