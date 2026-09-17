@@ -11,7 +11,9 @@ import {
   createPartInDb,
   matchPart,
   scorePartMatch,
-  formatShelfLocation
+  formatShelfLocation,
+  updatePartStockInDb,
+  subscribeToPartsUpdates,
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
@@ -88,9 +90,9 @@ export default function CounterAndStockEntryPage() {
   });
 
   // Supabase'den Canlı Verileri Çek
-  const loadData = async () => {
+  const loadData = async (force = false) => {
     const [fetchedParts, fetchedAccounts] = await Promise.all([
-      getPartsWithInventory(),
+      getPartsWithInventory(force),
       getAccounts(),
     ]);
     if (fetchedParts && fetchedParts.length > 0) {
@@ -112,7 +114,22 @@ export default function CounterAndStockEntryPage() {
   };
 
   useEffect(() => {
-    loadData();
+    // İlk yüklemede Supabase'den taze veri çek
+    loadData(true);
+
+    // Realtime çapraz-PC senkronizasyonu: başka bir hesap/bilgisayar stok değiştirince burası da güncellenir
+    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
+      setPartsCatalog(freshParts);
+      // Aktif parça varsa stoğunu güncelle
+      setActivePart((prev) => {
+        if (!prev) return prev;
+        const found = freshParts.find((p) => p.id === prev.id);
+        return found ? { ...prev, ...found } : prev;
+      });
+    });
+
+    return unsubscribe;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Orijinal aranan parça ve seçili muadil takibi
@@ -437,6 +454,9 @@ export default function CounterAndStockEntryPage() {
     setActivePart(updated);
     setPartsCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
 
+    // ✅ Supabase'e ve diğer tüm PC/hesaplara yeni stoğu yansıt
+    await updatePartStockInDb(activePart.id, newStock);
+
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
     const total = finalPrice * numSaleQty;
 
@@ -505,6 +525,9 @@ export default function CounterAndStockEntryPage() {
 
     setActivePart(updated);
     setPartsCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
+
+    // ✅ Supabase'e ve diğer tüm PC/hesaplara yeni stoğu yansıt
+    await updatePartStockInDb(activePart.id, newStock);
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
     const total = cost * numEntryQty;

@@ -18,6 +18,8 @@ import {
   createCounterTransaction,
   getTransactionHistory,
   TransactionHistoryItem,
+  subscribeToPartsUpdates,
+  updatePartStockInDb,
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
@@ -91,16 +93,23 @@ export default function AdminInventoryPage() {
   const [txFilter, setTxFilter] = useState<"ALL" | "SATIS" | "GIRIS">("ALL");
   const [txLoading, setTxLoading] = useState(false);
 
-  // Canlı Supabase Verilerini Yükle
+  // Canlı Supabase Verilerini Yükle + Realtime Cross-PC Sync
   useEffect(() => {
     async function fetchLiveInventory() {
-      const liveParts = await getPartsWithInventory();
+      const liveParts = await getPartsWithInventory(true);
       if (liveParts && liveParts.length > 0) {
         setData(liveParts);
       }
       setLoading(false);
     }
     fetchLiveInventory();
+
+    // Realtime senkronizasyon: başka PC'den stok değişince envanter otomatik güncellenir
+    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
+      setData(freshParts);
+    });
+
+    return unsubscribe;
   }, []);
 
   // Hareket geçmişini yükle (panel açıldığında)
@@ -329,6 +338,9 @@ export default function AdminInventoryPage() {
         return item;
       })
     );
+
+    // ✅ Supabase'e ve diğer tüm PC/hesaplara yeni stoğu yansıt
+    await updatePartStockInDb(partId, newStock);
     showToast(`Stok güncellendi: ${part.name} (Yeni Stok: ${newStock})`);
   };
 
