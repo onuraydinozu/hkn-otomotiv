@@ -46,44 +46,7 @@ export default function AdminAuditVariancePage() {
       window.removeEventListener("storage", handleSync);
     };
   }, []);
-  const [comparisons, setComparisons] = useState<AuditComparison[]>([
-    {
-      id: "comp-1",
-      sku: "HKN-FRN-001",
-      name: "Ön Fren Balata Takımı",
-      oem: "5Q0698151B",
-      shelf: "D1-A-04-02",
-      systemStock: 12,
-      countedStock: 11,
-      variance: -1, // 1 adet eksik!
-      unitPrice: 1150.0,
-      financialImpact: -1150.0,
-    },
-    {
-      id: "comp-2",
-      sku: "HKN-FLT-004",
-      name: "Yağ Filtresi (Metal Gövde)",
-      oem: "03N115562B",
-      shelf: "D1-B-01-05",
-      systemStock: 5,
-      countedStock: 5,
-      variance: 0, // Birebir tuttu
-      unitPrice: 340.0,
-      financialImpact: 0,
-    },
-    {
-      id: "comp-3",
-      sku: "HKN-MTR-018",
-      name: "Triger Kayış Seti + Devirdaim Pompası",
-      oem: "04L198119A",
-      shelf: "D1-C-10-01",
-      systemStock: 7,
-      countedStock: 8,
-      variance: +1, // 1 adet fazla
-      unitPrice: 5400.0,
-      financialImpact: +5400.0,
-    },
-  ]);
+  const [comparisons, setComparisons] = useState<AuditComparison[]>([]);
 
   const [isApproved, setIsApproved] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -360,6 +323,17 @@ export default function AdminAuditVariancePage() {
                   </tr>
                 );
               })}
+              {comparisons.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-16 text-center text-slate-400">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <FileSpreadsheet className="w-8 h-8 text-slate-300" />
+                      <span className="text-sm font-semibold text-slate-600">Henüz kaydedilmiş sayım farkı bulunmuyor</span>
+                      <span className="text-xs text-slate-400">Depo personeli sayım yaptıkça sayım farkları burada listelenir.</span>
+                    </div>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

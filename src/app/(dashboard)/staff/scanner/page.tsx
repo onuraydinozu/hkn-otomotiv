@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
 import { MOCK_PARTS } from "@/lib/mock-data";
-import { getPartsWithInventory, createCounterTransaction, createPartInDb, addBarcodeToPart, matchPart } from "@/lib/supabase/db-service";
+import { getPartsWithInventory, getCachedParts, createCounterTransaction, createPartInDb, addBarcodeToPart, matchPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +37,7 @@ interface LogEntry {
 }
 
 export default function StaffScannerPage() {
-  const [catalog, setCatalog] = useState<PartWithInventory[]>(MOCK_PARTS);
+  const [catalog, setCatalog] = useState<PartWithInventory[]>(() => getCachedParts() || []);
   const [manualCode, setManualCode] = useState<string>("");
   const [activePart, setActivePart] = useState<PartWithInventory | null>(null);
   const [unknownScannedCode, setUnknownScannedCode] = useState<string | null>(null);
@@ -53,24 +53,7 @@ export default function StaffScannerPage() {
   const [selectedExistingId, setSelectedExistingId] = useState<string>("");
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionQty, setActionQty] = useState<number>(1);
-  const [recentLogs, setRecentLogs] = useState<LogEntry[]>([
-    {
-      id: "log-1",
-      time: "11:45",
-      partName: "Ön Fren Balata Takımı",
-      sku: "HKN-FRN-001",
-      action: "ÇIKIŞ",
-      qty: 1,
-    },
-    {
-      id: "log-2",
-      time: "10:30",
-      partName: "Yağ Filtresi (Metal Gövde)",
-      sku: "HKN-FLT-004",
-      action: "GİRİŞ",
-      qty: 5,
-    },
-  ]);
+  const [recentLogs, setRecentLogs] = useState<LogEntry[]>([]);
 
   // Canlı Supabase Verilerini Çek
   const loadLiveParts = async () => {

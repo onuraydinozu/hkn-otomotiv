@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
-import { getPartsWithInventory, createCounterTransaction } from "@/lib/supabase/db-service";
+import { getPartsWithInventory, getCachedParts, createCounterTransaction } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,8 +29,8 @@ interface RedListItem extends PartWithInventory {
 }
 
 export default function RedListPage() {
-  const [loading, setLoading] = useState(true);
-  const [rawParts, setRawParts] = useState<PartWithInventory[]>([]);
+  const [loading, setLoading] = useState(() => !getCachedParts());
+  const [rawParts, setRawParts] = useState<PartWithInventory[]>(() => getCachedParts() || []);
   const [searchQuery, setSearchQuery] = useState("");
   const [maxStockFilter, setMaxStockFilter] = useState<number>(3); // Varsayılan: Stok <= 3 olanlar
   const [toastMessage, setToastMessage] = useState<string | null>(null);

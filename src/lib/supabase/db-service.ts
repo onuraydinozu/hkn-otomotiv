@@ -147,6 +147,17 @@ export function scorePartMatch(part: PartWithInventory, query: string): number {
 }
 
 
+// ─── BELLEK İÇİ CANLI PARÇA ÖNBELLEĞİ (SAYFA GEÇİŞLERİNDE ANINDA YÜKLEME) ───
+let _memoryPartsCache: PartWithInventory[] | null = null;
+
+export function getCachedParts(): PartWithInventory[] | null {
+  return _memoryPartsCache;
+}
+
+export function setCachedParts(parts: PartWithInventory[]) {
+  _memoryPartsCache = parts;
+}
+
 // 1. TÜM PARÇALARI VE GÜNCEL STOKLARI GETİR (Supabase parts + locations)
 export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
   const supabase = createClient();
@@ -166,14 +177,14 @@ export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
 
     if (partsError) {
       console.warn("Supabase parts fetch error:", partsError.message);
-      return MOCK_PARTS;
+      return _memoryPartsCache || MOCK_PARTS;
     }
 
     if (!parts || parts.length === 0) {
-      return MOCK_PARTS;
+      return _memoryPartsCache || MOCK_PARTS;
     }
 
-    return parts.map((p: any) => {
+    const mapped: PartWithInventory[] = parts.map((p: any) => {
       const stock = Number(p.stock_quantity) || 0;
       const locCode = p.locations?.code || "GENEL";
       const locId = p.locations?.id || p.location_id || "loc-genel";
@@ -216,9 +227,12 @@ export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
         compatibility: p.compatibility || [],
       };
     });
+
+    _memoryPartsCache = mapped;
+    return mapped;
   } catch (err) {
     console.error("Supabase connection error:", err);
-    return MOCK_PARTS;
+    return _memoryPartsCache || MOCK_PARTS;
   }
 }
 

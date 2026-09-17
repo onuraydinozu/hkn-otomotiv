@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { MOCK_PARTS } from "@/lib/mock-data";
 import {
   getPartsWithInventory,
+  getCachedParts,
   getAccounts,
   AccountRecord,
   createCounterTransaction,
@@ -63,19 +64,25 @@ export default function CounterAndStockEntryPage() {
   // Aktif Sekme: "SALES" (Stok Sorgu & Satış) veya "ENTRY" (Stok Girişi & Mal Kabul)
   const [activeTab, setActiveTab] = useState<"SALES" | "ENTRY">("SALES");
 
-  // Parçalar Kataloğu (Supabase Entegreli)
-  const [partsCatalog, setPartsCatalog] = useState<PartWithInventory[]>(MOCK_PARTS);
+  // Parçalar Kataloğu (Supabase Entegreli - Canlı bellek önbelleğinden anında yüklenir)
+  const [partsCatalog, setPartsCatalog] = useState<PartWithInventory[]>(() => getCachedParts() || []);
   const [liveAccounts, setLiveAccounts] = useState<AccountRecord[]>([]);
 
   // Arama ve Parça State'i
   const [searchQuery, setSearchQuery] = useState("");
-  const [activePart, setActivePart] = useState<PartWithInventory | null>(MOCK_PARTS[0]);
+  const [activePart, setActivePart] = useState<PartWithInventory | null>(() => {
+    const cached = getCachedParts();
+    return cached && cached.length > 0 ? cached[0] : null;
+  });
   const [matchedParts, setMatchedParts] = useState<PartWithInventory[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
-  const [salePriceOverride, setSalePriceOverride] = useState<number | "">("");
+  const [salePriceOverride, setSalePriceOverride] = useState<number | "">(() => {
+    const cached = getCachedParts();
+    return cached && cached.length > 0 ? (cached[0].sale_price || cached[0].sale_price_try || 0) : "";
+  });
 
   // Supabase'den Canlı Verileri Çek
   const loadData = async () => {
@@ -85,8 +92,8 @@ export default function CounterAndStockEntryPage() {
     ]);
     if (fetchedParts && fetchedParts.length > 0) {
       setPartsCatalog(fetchedParts);
-      setActivePart(fetchedParts[0]);
-      setSalePriceOverride(fetchedParts[0].sale_price || 0);
+      setActivePart((prev) => prev ? prev : fetchedParts[0]);
+      setSalePriceOverride((prev) => prev !== "" && prev !== undefined ? prev : (fetchedParts[0].sale_price || fetchedParts[0].sale_price_try || 0));
     }
     if (fetchedAccounts && fetchedAccounts.length > 0) {
       setLiveAccounts(fetchedAccounts);
@@ -1158,6 +1165,20 @@ export default function CounterAndStockEntryPage() {
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {!activePart && (
+            <div className="rounded-3xl liquid-glass-card p-12 text-center border border-slate-200/80 shadow-sm space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto animate-pulse">
+                <Store className="w-6 h-6" />
+              </div>
+              <div className="font-bold text-slate-800 text-base">
+                Tezgâh Satış & Stok Sorgu
+              </div>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                İşlem yapmak için yukarıdaki arama kutusundan araç modeli, parça adı veya OEM arayabilir, barkod okutabilirsiniz.
+              </p>
             </div>
           )}
         </div>

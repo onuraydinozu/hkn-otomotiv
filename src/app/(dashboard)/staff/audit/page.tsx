@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { MOCK_PARTS } from "@/lib/mock-data";
-import { getPartsWithInventory, matchPart } from "@/lib/supabase/db-service";
+import { getPartsWithInventory, getCachedParts, matchPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,17 +52,8 @@ export default function StaffBlindAuditPage() {
   const [barcodeInput, setBarcodeInput] = useState("");
   const [countedQty, setCountedQty] = useState<number | "">("");
   const [scannedPart, setScannedPart] = useState<PartWithInventory | null>(null);
-  const [partsCatalog, setPartsCatalog] = useState<PartWithInventory[]>(MOCK_PARTS);
-  const [auditList, setAuditList] = useState<AuditItem[]>([
-    {
-      partId: "p-01",
-      sku: "HKN-FRN-001",
-      name: "Ön Fren Balata Takımı",
-      oem: "5Q0698151B",
-      countedQty: 11,
-      shelf: "D1-A-04-02",
-    },
-  ]);
+  const [partsCatalog, setPartsCatalog] = useState<PartWithInventory[]>(() => getCachedParts() || []);
+  const [auditList, setAuditList] = useState<AuditItem[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
 

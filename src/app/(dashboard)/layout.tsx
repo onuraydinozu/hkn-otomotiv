@@ -115,16 +115,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lastScannedGlobal, setLastScannedGlobal] = useState<string | null>(null);
-  const [permissions, setPermissions] = useState<UserPermissions | null>(null);
-  const [userRole, setUserRole] = useState("staff");
-  const [userInitials, setUserInitials] = useState("HK");
+  const [permissions, setPermissions] = useState<UserPermissions | null>(() => readPermissionsCookie());
+  const [userRole, setUserRole] = useState<string>(() => readRoleCookie());
+  const [userInitials, setUserInitials] = useState<string>(() => readUserCookie());
+  const [isAuthSynced, setIsAuthSynced] = useState<boolean>(false);
 
   useEffect(() => {
-    
     const syncUser = async () => {
-      setPermissions(readPermissionsCookie());
-      setUserRole(readRoleCookie());
-      setUserInitials(readUserCookie());
+      const perms = readPermissionsCookie();
+      const role = readRoleCookie();
+      const initials = readUserCookie();
+      setPermissions(perms);
+      setUserRole(role);
+      setUserInitials(initials);
       
       // CANLI YETKİ VE DURUM KONTROLÜ
       const rawUser = document.cookie.split("; ").find((c) => c.startsWith("hkn_user="))?.split("=").slice(1).join("=");
@@ -149,9 +152,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           } catch(e) {}
         }
       }
+      setIsAuthSynced(true);
     };
 
-    
     syncUser();
     
     window.addEventListener("hkn_users_updated", syncUser);
@@ -166,22 +169,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return permissions[item.permKey] === true;
   });
 
-  // Sayfa erişim koruması — izin yoksa veya adminOnly sayfaya yetkisiz girildiyse ilk erişilebilir sayfaya yönlendir
+  // Sayfa erişim koruması — Yalnızca kullanıcı yetkileri senkronize edildikten sonra kontrol et (sayfa sıçramalarını önler)
   useEffect(() => {
+    if (!isAuthSynced) return;
     if (userRole === "admin") return;
+
     const currentItem = ALL_NAV_ITEMS.find((item) => pathname.startsWith(item.href));
     if (currentItem) {
       if ((currentItem as any).adminOnly) {
         const first = visibleNavItems[0];
-        if (first) router.replace(first.href);
+        if (first && first.href !== pathname) router.replace(first.href);
         return;
       }
       if (permissions && !permissions[currentItem.permKey]) {
         const first = visibleNavItems[0];
-        if (first) router.replace(first.href);
+        if (first && first.href !== pathname) router.replace(first.href);
       }
     }
-  }, [pathname, permissions, userRole, visibleNavItems, router]);
+  }, [pathname, permissions, userRole, visibleNavItems, router, isAuthSynced]);
 
   const handleGlobalScan = (barcode: string) => {
     setLastScannedGlobal(barcode);

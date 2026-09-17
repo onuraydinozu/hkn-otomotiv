@@ -13,6 +13,7 @@ import {
 import { MOCK_PARTS } from "@/lib/mock-data";
 import {
   getPartsWithInventory,
+  getCachedParts,
   createPartInDb,
   createCounterTransaction,
   getTransactionHistory,
@@ -78,7 +79,8 @@ function formatDate(iso: string) {
 }
 
 export default function AdminInventoryPage() {
-  const [data, setData] = useState<PartWithInventory[]>(MOCK_PARTS);
+  const [data, setData] = useState<PartWithInventory[]>(() => getCachedParts() || []);
+  const [loading, setLoading] = useState<boolean>(() => !getCachedParts());
   const [globalFilter, setGlobalFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [onlyCritical, setOnlyCritical] = useState(false);
@@ -96,6 +98,7 @@ export default function AdminInventoryPage() {
       if (liveParts && liveParts.length > 0) {
         setData(liveParts);
       }
+      setLoading(false);
     }
     fetchLiveInventory();
   }, []);
@@ -627,13 +630,22 @@ export default function AdminInventoryPage() {
                     ))}
                   </tr>
                 ))}
-                {table.getRowModel().rows.length === 0 && (
+                {loading && data.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-12 text-sm text-slate-400">
+                      <div className="flex flex-col items-center justify-center gap-2">
+                        <RefreshCw className="w-5 h-5 animate-spin text-orange-500" />
+                        <span className="text-xs font-semibold">Stok envanteri yükleniyor...</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : table.getRowModel().rows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-12 text-sm text-slate-400">
                       Arama kriterlerine uygun parça bulunamadı.
                     </td>
                   </tr>
-                )}
+                ) : null}
               </tbody>
             </table>
           </div>
