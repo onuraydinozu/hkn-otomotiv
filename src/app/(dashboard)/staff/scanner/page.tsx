@@ -45,7 +45,7 @@ export default function StaffScannerPage() {
   const [newCardForm, setNewCardForm] = useState({
     name: "",
     brand: "",
-    category: "Fren Sistemi",
+    category: "Genel / Diğer",
     shelf: "",
     initialQty: 1,
     salePrice: 500,
@@ -610,13 +610,13 @@ export default function StaffScannerPage() {
                         onChange={(e) => setNewCardForm({ ...newCardForm, category: e.target.value })}
                         className="w-full h-10 rounded-xl liquid-glass-input px-3 text-xs font-semibold text-slate-900 outline-none"
                       >
+                        <option value="Genel / Diğer">Genel / Diğer</option>
                         <option value="Fren Sistemi">Fren Sistemi</option>
                         <option value="Filtre Grubu">Filtre Grubu</option>
                         <option value="Motor Mekanik">Motor Mekanik</option>
                         <option value="Süspansiyon & Yürüyen">Süspansiyon & Yürüyen</option>
                         <option value="Ateşleme & Elektrik">Ateşleme & Elektrik</option>
                         <option value="Sıvı & Bakım">Sıvı & Bakım</option>
-                        <option value="Genel / Diğer">Genel / Diğer</option>
                       </select>
                     </div>
                   </div>

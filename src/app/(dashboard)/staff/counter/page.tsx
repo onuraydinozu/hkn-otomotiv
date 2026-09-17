@@ -130,7 +130,7 @@ export default function CounterAndStockEntryPage() {
     name: "",
     brand: "",
     oem_number: "",
-    category: "Fren Sistemi",
+    category: "Genel / Diğer",
     shelf: "",
     quantity: 10,
     critical_threshold: 3,
@@ -1250,6 +1250,7 @@ export default function CounterAndStockEntryPage() {
                     onChange={(e) => setQuickPartForm({ ...quickPartForm, category: e.target.value })}
                     className="w-full h-10 rounded-xl liquid-glass-input px-3 text-xs font-medium text-slate-900 outline-none"
                   >
+                    <option value="Genel / Diğer">Genel / Diğer</option>
                     <option value="Fren Sistemi">Fren Sistemi</option>
                     <option value="Filtre Grubu">Filtre Grubu</option>
                     <option value="Motor Mekanik">Motor Mekanik</option>

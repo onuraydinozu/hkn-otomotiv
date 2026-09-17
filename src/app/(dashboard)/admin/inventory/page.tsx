@@ -127,7 +127,7 @@ export default function AdminInventoryPage() {
     brand: "",
     oem_number: "",
     hkn_sku: "",
-    category: "Fren Sistemi",
+    category: "Genel / Diğer",
     shelf: "",
     quantity: "" as number | "",
     critical_threshold: 3 as number | "",
@@ -824,6 +824,7 @@ export default function AdminInventoryPage() {
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Kategori</label>
                   <select value={newPart.category} onChange={(e) => setNewPart({ ...newPart, category: e.target.value })} className="w-full h-10 rounded-xl liquid-glass-input px-3 text-xs text-slate-800 outline-none">
+                    <option value="Genel / Diğer">Genel / Diğer</option>
                     <option value="Fren Sistemi">Fren Sistemi</option>
                     <option value="Filtre Grubu">Filtre Grubu</option>
                     <option value="Motor Parçaları">Motor Parçaları</option>
