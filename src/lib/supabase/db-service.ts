@@ -25,6 +25,7 @@ export interface CounterTransactionPayload {
   total_price: number;
   shelf_code?: string;
   notes?: string;
+  target_stock?: number;
 }
 
 // ─── TÜRKÇE VE GENEL KARAKTER NORMALİZASYONU ───────────────────────────────────
@@ -523,15 +524,37 @@ export async function createCounterTransaction(payload: CounterTransactionPayloa
       }
     }
 
-    // 5. Parçanın güncel stoğunu çek
-    let newStock: number | undefined;
-    if (isValidUuid(resolvedPartId)) {
+    // 5. Parçanın güncel stoğunu çek ve hedef stok verildiyse kilitle
+    let newStock: number | undefined = payload.target_stock;
+    if (typeof payload.target_stock === "number" && isValidUuid(resolvedPartId)) {
+      const lockedStock = Math.max(0, Math.round(payload.target_stock));
+      await supabase
+        .from("parts")
+        .update({ stock_quantity: lockedStock, updated_at: new Date().toISOString() })
+        .eq("id", resolvedPartId);
+      newStock = lockedStock;
+    } else if (isValidUuid(resolvedPartId)) {
       const { data: currentPart } = await supabase
         .from("parts")
         .select("stock_quantity")
         .eq("id", resolvedPartId)
         .single();
       if (currentPart) newStock = currentPart.stock_quantity;
+    }
+
+    // Bellek önbelleğini de hemen bu kesin stokla eşitle
+    if (typeof newStock === "number" && _memoryPartsCache) {
+      _memoryPartsCache = _memoryPartsCache.map((p) => {
+        if (p.id === resolvedPartId || p.sku === payload.part_id) {
+          return {
+            ...p,
+            stock_quantity: newStock!,
+            total_stock: newStock!,
+            available_stock: newStock!,
+          };
+        }
+        return p;
+      });
     }
 
     return { 

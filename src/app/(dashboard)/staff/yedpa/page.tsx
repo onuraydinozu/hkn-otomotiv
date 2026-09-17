@@ -295,7 +295,9 @@ export default function YedpaBranchPage() {
           total_price: (targetPart.sale_price || 0) * Math.abs(delta),
           shelf_code: "YEDPA",
           notes: `Yedpa Şube Hızlı Stok ${delta > 0 ? `Girişi (+${delta})` : `Çıkışı (${delta})`}`,
+          target_stock: newStock,
         });
+        await updatePartStockInDb(targetPart.id, newStock);
       } catch {}
 
       const updatedPart: PartWithInventory = {

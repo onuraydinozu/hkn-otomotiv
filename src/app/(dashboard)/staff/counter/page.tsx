@@ -351,14 +351,16 @@ export default function CounterAndStockEntryPage() {
 
     await createCounterTransaction({
       part_id: activePart.id,
-      type: diff >= 0 ? "GIRIS" : "ADJUSTMENT",
+      type: diff >= 0 ? "GIRIS" : "OUT",
       payment_method: "TEDARIKCI_FATURA",
       quantity: Math.abs(diff),
       unit_price: cost,
       total_price: cost * Math.abs(diff),
       shelf_code: shelf,
       notes: `Yetkili Stok Düzeltmesi (${stockAdjustReason})`,
+      target_stock: stockAdjustNewQty,
     });
+    await updatePartStockInDb(activePart.id, stockAdjustNewQty);
 
     const updated = {
       ...activePart,
@@ -430,14 +432,18 @@ export default function CounterAndStockEntryPage() {
     // 3. Hareket kaydı oluştur
     await createCounterTransaction({
       part_id: activePart.id,
-      type: diff >= 0 ? "GIRIS" : "ADJUSTMENT",
+      type: diff >= 0 ? "GIRIS" : "OUT",
       payment_method: "TEDARIKCI_FATURA",
       quantity: Math.abs(diff),
       unit_price: cost,
       total_price: cost * Math.abs(diff),
       shelf_code: shelf,
       notes: `Hızlı Stok ${diff >= 0 ? "Arttırma" : "Azaltma"} (${diff > 0 ? `+${diff}` : diff} Adet)`,
+      target_stock: newStock,
     });
+
+    // 4. Hedef stoğu garantile
+    await updatePartStockInDb(activePart.id, newStock);
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
     const newTx: TransactionLog = {
