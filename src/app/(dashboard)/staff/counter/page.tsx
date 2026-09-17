@@ -172,20 +172,30 @@ export default function CounterAndStockEntryPage() {
         return;
       }
 
-      // Enter Tuşu: Tezgâh Nakit / Kart Satışı
-      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey) {
-        const target = e.target as HTMLElement;
-        const isSearchInput = target?.id === "counter-search-input" || target?.getAttribute("placeholder")?.includes("ara");
-        const isSelect = target?.tagName === "SELECT";
-        
-        if (isCariPopoverOpen) {
-          e.preventDefault();
-          handleConfirmSale("USTA");
-          setIsCariPopoverOpen(false);
-          return;
-        }
+      // Enter Tuşu Güvenliği: Arama kutusundayken veya herhangi bir form alanındayken ASLA satış yapma!
+      const target = e.target as HTMLElement;
+      const tagName = target?.tagName?.toUpperCase();
+      const isInteractiveInput =
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
+        target?.isContentEditable ||
+        Boolean(target?.closest("input, textarea, select"));
 
-        if (!isSearchInput && !isSelect && !isStockAdjustModalOpen && activePart && activePart.available_stock >= (Number(saleQty) || 1)) {
+      if (isInteractiveInput) {
+        return; // Arama yaparken veya yazı yazarken Enter sadece arama/seçim içindir
+      }
+
+      if (isCariPopoverOpen && e.key === "Enter") {
+        e.preventDefault();
+        handleConfirmSale("USTA");
+        setIsCariPopoverOpen(false);
+        return;
+      }
+
+      // Kısayol satışı yalnızca bilinçli Ctrl+Enter / Cmd+Enter ile çalışır (Yanlışlıkla Enter basınca stok düşmez)
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        if (!isStockAdjustModalOpen && activePart && activePart.available_stock >= (Number(saleQty) || 1)) {
           e.preventDefault();
           handleConfirmSale("CASH");
         }
@@ -305,6 +315,16 @@ export default function CounterAndStockEntryPage() {
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (matchedParts.length > 0) {
+        const chosen = matchedParts[selectedIndex] || matchedParts[0];
+        selectPart(chosen);
+      }
+      return;
+    }
+
     if (matchedParts.length === 0) return;
 
     if (e.key === "ArrowDown") {
@@ -878,6 +898,7 @@ export default function CounterAndStockEntryPage() {
           <div className="relative">
             <form onSubmit={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               if (matchedParts.length > 0) {
                 const chosen = matchedParts[selectedIndex] || matchedParts[0];
                 selectPart(chosen);
@@ -1422,14 +1443,14 @@ export default function CounterAndStockEntryPage() {
                     onClick={() => handleConfirmSale("CASH")}
                     disabled={activePart.available_stock < (Number(saleQty) || 1)}
                     className="flex-1 flex items-center justify-center gap-2 px-3 sm:px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
-                    title="Nakit veya Kart Satışı Tamamla (Enter)"
+                    title="Nakit veya Kart Satışı Tamamla (Ctrl+Enter)"
                   >
                     <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5]" />
                     <span className="leading-tight">
                       {activePart.available_stock < (Number(saleQty) || 1) ? "Stok Yetersiz" : "Nakit / Kart Sat"}
                     </span>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
-                      Enter
+                      Ctrl+Enter
                     </span>
                     <span className="font-mono text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-emerald-900/40 text-white font-black ml-1.5 border border-emerald-400/30">
                       {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
