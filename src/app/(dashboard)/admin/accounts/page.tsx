@@ -1,7 +1,25 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { getAccounts, createAccountInDb, processAccountPayment, updateAccountInDb } from "@/lib/supabase/db-service";
+import React, { useState, useEffect, useMemo } from "react";
+import { 
+  getAccounts, 
+  createAccountInDb, 
+  processAccountPayment, 
+  updateAccountInDb,
+  resetAccountBalance,
+  deductAccountBalance
+} from "@/lib/supabase/db-service";
+import { 
+  recordBalanceDeduction, 
+  recordAccountReset 
+} from "@/lib/cash-service";
+import { 
+  generate5YearLedger, 
+  appendCustomLedgerTransaction, 
+  LedgerTransaction, 
+  YearSummary, 
+  MonthSummary 
+} from "@/lib/account-ledger-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,7 +38,19 @@ import {
   Sparkles,
   Wallet,
   Edit2,
-  Banknote
+  Banknote,
+  Calendar,
+  RotateCcw,
+  Scissors,
+  Printer,
+  ChevronRight,
+  ArrowRight,
+  AlertTriangle,
+  History,
+  TrendingUp,
+  TrendingDown,
+  Layers,
+  CalendarDays
 } from "lucide-react";
 
 interface AccountItem {
@@ -43,7 +73,7 @@ export default function AdminAccountsPage() {
       type: "YETKILI_SERVIS",
       taxNo: "6540129381",
       phone: "0532 111 22 33",
-      balance: 42500.0, // Alacağımız var
+      balance: 42500.0,
       lastMovement: "2026-03-15",
     },
     {
@@ -53,7 +83,7 @@ export default function AdminAccountsPage() {
       type: "TEDARIKCI",
       taxNo: "1890348271",
       phone: "0216 444 00 00",
-      balance: -118000.0, // Bizim borcumuz var
+      balance: -118000.0,
       lastMovement: "2026-03-12",
     },
     {
@@ -81,7 +111,7 @@ export default function AdminAccountsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("ALL");
 
-  // Supabase'den Canlı Carileri Çek
+  // Supabase canlı carileri çek
   useEffect(() => {
     async function loadLiveAccounts() {
       const live = await getAccounts();
@@ -106,6 +136,9 @@ export default function AdminAccountsPage() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [paymentModalAccount, setPaymentModalAccount] = useState<AccountItem | null>(null);
   const [editModalAccount, setEditModalAccount] = useState<AccountItem | null>(null);
+  const [deductModalAccount, setDeductModalAccount] = useState<AccountItem | null>(null);
+  const [resetModalAccount, setResetModalAccount] = useState<AccountItem | null>(null);
+  const [calendarModalAccount, setCalendarModalAccount] = useState<AccountItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form stateleri
@@ -128,6 +161,21 @@ export default function AdminAccountsPage() {
   const [paymentAmount, setPaymentAmount] = useState<number | "">(5000);
   const [paymentType, setPaymentType] = useState<"TAHSILAT" | "ODEME">("TAHSILAT");
   const [paymentDesc, setPaymentDesc] = useState("");
+
+  // Bakiye Düşme Form Stateleri
+  const [deductAmount, setDeductAmount] = useState<number | "">(1000);
+  const [deductReason, setDeductReason] = useState("İskonto / Fiyat İndirimi");
+  const [deductDesc, setDeductDesc] = useState("");
+
+  // Cari Sıfırlama Form Stateleri
+  const [resetReason, setResetReason] = useState("Yıl Sonu Mutabakat & Hesap Kapatma");
+  const [resetNote, setResetNote] = useState("");
+
+  // 5 Yıllık Takvim Ekranı Stateleri
+  const [calendarSelectedYear, setCalendarSelectedYear] = useState<number>(2026);
+  const [calendarSelectedMonth, setCalendarSelectedMonth] = useState<number | null>(null);
+  const [calendarTxFilter, setCalendarTxFilter] = useState<string>("ALL");
+  const [calendarSearchText, setCalendarSearchText] = useState<string>("");
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -158,11 +206,10 @@ export default function AdminAccountsPage() {
       type: newAcc.type,
       taxNo: newAcc.taxNo || "1111111111",
       phone: newAcc.phone || "0500 000 00 00",
-      balance: Number(newAcc.initialBalance),
+      balance: Number(newAcc.initialBalance) || 0,
       lastMovement: new Date().toISOString().slice(0, 10),
     };
 
-    // Supabase'e kaydet
     createAccountInDb({
       code: created.code,
       name: created.name,
@@ -181,7 +228,7 @@ export default function AdminAccountsPage() {
       phone: "",
       initialBalance: 0,
     });
-    showToast(`"${created.name}" cari kartı başarıyla açıldı (Supabase Senkronize Edildi).`);
+    showToast(`"${created.name}" cari kartı başarıyla açıldı.`);
   };
 
   // 1.1 Cari Kart Düzenleme Kaydet
@@ -214,28 +261,44 @@ export default function AdminAccountsPage() {
         )
       );
 
-      showToast(`"${editAcc.name}" cari bilgileri ve bakiyesi güncellendi.`);
+      showToast(`"${editAcc.name}" cari bilgileri güncellendi.`);
       setEditModalAccount(null);
     } catch (err: any) {
       showToast("Cari güncellenirken hata oluştu.");
     }
   };
 
-  // 2. Ödeme Ekleme (Tahsilat / Ödeme) İşleme
+  // 2. Ödeme Ekleme (Tahsilat / Ödeme)
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!paymentModalAccount || paymentAmount === "" || paymentAmount <= 0) return;
 
-    // Supabase üzerinde bakiyeyi güncelle
     processAccountPayment(paymentModalAccount.id, paymentAmount, paymentType);
+
+    const change = paymentType === "TAHSILAT" ? -paymentAmount : paymentAmount;
+    const newBal = paymentModalAccount.balance + change;
+
+    appendCustomLedgerTransaction({
+      id: `tx-pay-${Date.now()}`,
+      accountId: paymentModalAccount.id,
+      date: new Date().toISOString().slice(0, 10),
+      time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
+      type: paymentType === "TAHSILAT" ? "TAHSILAT" : "ODEME",
+      title: paymentType === "TAHSILAT" ? "Cari Tahsilat Makbuzu" : "Cari Ödeme Makbuzu",
+      description: paymentDesc || (paymentType === "TAHSILAT" ? "Nakit/Banka Tahsilatı" : "Tedarikçi Ödemesi"),
+      documentNo: `MAK-${Date.now().toString().slice(-6)}`,
+      debit: paymentType === "ODEME" ? paymentAmount : 0,
+      credit: paymentType === "TAHSILAT" ? paymentAmount : 0,
+      balanceAfter: newBal,
+      paymentMethod: "HAVALE",
+    });
 
     setAccounts((prev) =>
       prev.map((item) => {
         if (item.id === paymentModalAccount.id) {
-          const change = paymentType === "TAHSILAT" ? -paymentAmount : paymentAmount;
           return {
             ...item,
-            balance: item.balance + change,
+            balance: newBal,
             lastMovement: new Date().toISOString().slice(0, 10),
           };
         }
@@ -249,7 +312,101 @@ export default function AdminAccountsPage() {
     setPaymentDesc("");
   };
 
-  // 3. Cari Ekstre İndir (Excel / CSV)
+  // 3. Bakiye Düşme İşlemi
+  const handleDeductBalanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deductModalAccount || deductAmount === "" || deductAmount <= 0) return;
+
+    await deductAccountBalance(deductModalAccount.id, deductAmount);
+    await recordBalanceDeduction({
+      accountId: deductModalAccount.id,
+      accountName: deductModalAccount.name,
+      amount: deductAmount,
+      reason: `${deductReason}: ${deductDesc || "Bakiye düşümü yapıldı"}`,
+    });
+
+    const newBal = deductModalAccount.balance - deductAmount;
+
+    appendCustomLedgerTransaction({
+      id: `tx-deduct-${Date.now()}`,
+      accountId: deductModalAccount.id,
+      date: new Date().toISOString().slice(0, 10),
+      time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
+      type: "BAKIYE_DUSUMU",
+      title: `Bakiye Düşümü (${deductReason})`,
+      description: deductDesc || `${deductReason} kapsamında düşülen bakiye`,
+      documentNo: `BD-${Date.now().toString().slice(-6)}`,
+      debit: 0,
+      credit: deductAmount,
+      balanceAfter: newBal,
+      paymentMethod: "HAVALE",
+    });
+
+    setAccounts((prev) =>
+      prev.map((item) =>
+        item.id === deductModalAccount.id
+          ? {
+              ...item,
+              balance: newBal,
+              lastMovement: new Date().toISOString().slice(0, 10),
+            }
+          : item
+      )
+    );
+
+    showToast(`${deductModalAccount.name} carisinden ${deductAmount.toLocaleString("tr-TR")} ₺ bakiye düşüldü.`);
+    setDeductModalAccount(null);
+    setDeductAmount(1000);
+    setDeductDesc("");
+  };
+
+  // 4. Cari Sıfırlama İşlemi
+  const handleResetAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetModalAccount) return;
+
+    const oldBal = resetModalAccount.balance;
+    await resetAccountBalance(resetModalAccount.id);
+    await recordAccountReset({
+      accountId: resetModalAccount.id,
+      accountName: resetModalAccount.name,
+      previousBalance: oldBal,
+      reason: `${resetReason}: ${resetNote || "Hesap kapatma ve sıfırlama"}`,
+    });
+
+    appendCustomLedgerTransaction({
+      id: `tx-reset-${Date.now()}`,
+      accountId: resetModalAccount.id,
+      date: new Date().toISOString().slice(0, 10),
+      time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
+      type: "CARI_SIFIRLAMA",
+      title: "Cari Hesap Sıfırlama (Hesap Kapatıldı)",
+      description: `${resetReason} - Eski bakiye: ${oldBal.toLocaleString("tr-TR")} ₺`,
+      documentNo: `SF-${Date.now().toString().slice(-6)}`,
+      debit: oldBal < 0 ? Math.abs(oldBal) : 0,
+      credit: oldBal > 0 ? oldBal : 0,
+      balanceAfter: 0,
+      paymentMethod: "HAVALE",
+    });
+
+    setAccounts((prev) =>
+      prev.map((item) =>
+        item.id === resetModalAccount.id
+          ? {
+              ...item,
+              balance: 0,
+              lastMovement: new Date().toISOString().slice(0, 10),
+            }
+          : item
+      )
+    );
+
+    showToast(`${resetModalAccount.name} carisi başarıyla sıfırlandı (Yeni Bakiye: 0 ₺).`);
+    setResetModalAccount(null);
+    setResetNote("");
+  };
+
+  // 5. Cari Ekstre İndir (Excel / CSV)
   const handleExportAccounts = () => {
     const headers = ["Cari Kodu", "Firma Unvani", "Cari Tipi", "Vergi No", "Telefon", "Bakiye (TL)", "Durum", "Son Islem"];
     const rows = filteredAccounts.map((a) => [
@@ -294,11 +451,91 @@ export default function AdminAccountsPage() {
   const totalReceivables = accounts.filter((a) => a.balance > 0).reduce((acc, a) => acc + a.balance, 0);
   const totalPayables = accounts.filter((a) => a.balance < 0).reduce((acc, a) => acc + Math.abs(a.balance), 0);
 
+  // 5 Yıllık Ekstre Verisi
+  const ledgerData = useMemo(() => {
+    if (!calendarModalAccount) return null;
+    return generate5YearLedger(
+      calendarModalAccount.id,
+      calendarModalAccount.name,
+      calendarModalAccount.balance
+    );
+  }, [calendarModalAccount, accounts]);
+
+  const activeYearSummary: YearSummary | null = useMemo(() => {
+    if (!ledgerData || !calendarSelectedYear) return null;
+    return ledgerData[calendarSelectedYear] || null;
+  }, [ledgerData, calendarSelectedYear]);
+
+  // Seçili ay veya tüm yılın hareket listesi
+  const filteredCalendarTxs = useMemo(() => {
+    if (!activeYearSummary) return [];
+    let list: LedgerTransaction[] = [];
+
+    if (calendarSelectedMonth !== null) {
+      list = activeYearSummary.months[calendarSelectedMonth]?.transactions || [];
+    } else {
+      activeYearSummary.months.forEach((m) => {
+        list.push(...m.transactions);
+      });
+    }
+
+    if (calendarTxFilter !== "ALL") {
+      list = list.filter((tx) => tx.type === calendarTxFilter);
+    }
+
+    if (calendarSearchText) {
+      const q = calendarSearchText.toLowerCase();
+      list = list.filter(
+        (tx) =>
+          tx.title.toLowerCase().includes(q) ||
+          tx.description.toLowerCase().includes(q) ||
+          tx.documentNo.toLowerCase().includes(q)
+      );
+    }
+
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  }, [activeYearSummary, calendarSelectedMonth, calendarTxFilter, calendarSearchText]);
+
+  // Ekstre Yazdır
+  const handlePrintLedger = () => {
+    if (!calendarModalAccount || !activeYearSummary) return;
+    window.print();
+  };
+
+  // Seçili Yıl Ekstresini CSV İndir
+  const handleExportYearLedger = () => {
+    if (!calendarModalAccount || !activeYearSummary) return;
+
+    const headers = ["Tarih", "Saat", "Evrak No", "İşlem Türü", "Açıklama", "Borç / Satış (TL)", "Alacak / Tahsilat (TL)", "Kalan Bakiye (TL)"];
+    const rows = filteredCalendarTxs.map((t) => [
+      t.date,
+      t.time,
+      t.documentNo,
+      t.type,
+      `"${t.description.replace(/"/g, '""')}"`,
+      t.debit,
+      t.credit,
+      t.balanceAfter,
+    ]);
+
+    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `HKN_Ekstre_${calendarModalAccount.code}_${calendarSelectedYear}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showToast(`${calendarSelectedYear} yılı hesap ekstresi CSV olarak indirildi.`);
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-12">
       {/* Toast Bildirim */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl animate-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl animate-in slide-in-from-bottom-5 border border-slate-700">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
           <span className="text-xs font-semibold">{toastMessage}</span>
         </div>
@@ -316,11 +553,11 @@ export default function AdminAccountsPage() {
             Cari Hesap Takibi
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Yetkili oto servisleri, toptancı müşteriler ve yedek parça tedarikçileri bakiye ve hesap yönetimi.
+            Yetkili oto servisleri, toptancı müşteriler ve yedek parça tedarikçileri bakiye, ödeme ve 5 yıllık geriye dönük takvim ekstresi.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <Button
             type="button"
             variant="outline"
@@ -328,7 +565,7 @@ export default function AdminAccountsPage() {
             className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>Cari Ekstre İndir</span>
+            <span>Cari Listesi İndir</span>
           </Button>
 
           <Button
@@ -433,7 +670,7 @@ export default function AdminAccountsPage() {
                 <th className="px-5 py-3.5">Vergi No</th>
                 <th className="px-5 py-3.5">Telefon</th>
                 <th className="px-5 py-3.5">Bakiye Durumu</th>
-                <th className="px-5 py-3.5 text-right">İşlemler</th>
+                <th className="px-5 py-3.5 text-right">Hızlı İşlemler</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -473,27 +710,75 @@ export default function AdminAccountsPage() {
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <div className="inline-flex items-center gap-2">
+                      <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                        {/* 5 YILLIK TAKVİM & EKSTRE */}
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setCalendarModalAccount(acc);
+                            setCalendarSelectedYear(2026);
+                            setCalendarSelectedMonth(null);
+                          }}
+                          className="h-8 px-2.5 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg shadow-sm gap-1"
+                          title="5 Yıllık Geriye Dönük Takvim & Ekstre"
+                        >
+                          <CalendarDays className="w-3.5 h-3.5 text-indigo-600" />
+                          <span className="hidden sm:inline">5 Yıllık Takvim</span>
+                        </Button>
+
+                        {/* ÖDEME EKLE */}
                         <Button
                           size="sm"
                           onClick={() => {
                             setPaymentType("TAHSILAT");
                             setPaymentModalAccount(acc);
                           }}
-                          className="h-8 px-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm gap-1.5"
+                          className="h-8 px-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm gap-1"
+                          title="Ödeme veya Tahsilat Ekle"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Ödeme Ekle</span>
+                          <span>Ödeme</span>
                         </Button>
 
+                        {/* BAKİYE DÜŞ */}
                         <Button
                           size="sm"
-                          variant="outline"
-                          onClick={() => handleOpenEdit(acc)}
-                          className="h-8 px-3 text-xs font-bold bg-white/80 hover:bg-slate-100 text-slate-700 border-slate-200 rounded-lg shadow-sm gap-1.5"
+                          onClick={() => {
+                            setDeductModalAccount(acc);
+                            setDeductAmount(1000);
+                            setDeductDesc("");
+                          }}
+                          className="h-8 px-2.5 text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg shadow-sm gap-1"
+                          title="İskonto veya Tahsilat ile Bakiye Düş"
                         >
-                          <Edit2 className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Düzenle</span>
+                          <Scissors className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Bakiye Düş</span>
+                        </Button>
+
+                        {/* CARİ SIFIRLA */}
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setResetModalAccount(acc);
+                            setResetReason("Yıl Sonu Mutabakat & Hesap Kapatma");
+                            setResetNote("");
+                          }}
+                          className="h-8 px-2 text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg shadow-sm gap-1"
+                          title="Bakiyeyi 0 ₺ Yap (Hesap Kapatma)"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                          <span className="hidden sm:inline">Sıfırla</span>
+                        </Button>
+
+                        {/* DÜZENLE */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleOpenEdit(acc)}
+                          className="h-8 px-2 text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg"
+                          title="Cari Bilgilerini Düzenle"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     </td>
@@ -505,7 +790,588 @@ export default function AdminAccountsPage() {
         </div>
       </div>
 
+      {/* ------------------------------------------------------------- */}
+      {/* 5 YILLIK GERİYE DÖNÜK TAKVİM & EKSTRE MODALI */}
+      {/* ------------------------------------------------------------- */}
+      {calendarModalAccount && activeYearSummary && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in-50 overflow-y-auto">
+          <div className="relative w-full max-w-5xl rounded-3xl bg-white shadow-2xl border border-slate-200 p-4 sm:p-6 space-y-5 my-auto max-h-[92vh] flex flex-col">
+            
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700">
+                  <Calendar className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-bold text-slate-500">{calendarModalAccount.code}</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {calendarModalAccount.type === "TEDARIKCI" ? "Tedarikçi" : "Müşteri / Servis"}
+                    </span>
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900">{calendarModalAccount.name}</h2>
+                  <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                    <span>Vergi No: {calendarModalAccount.taxNo}</span>
+                    <span>•</span>
+                    <span>Tel: {calendarModalAccount.phone}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-auto">
+                <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-right">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Güncel Bakiye</span>
+                  <span className={`text-base font-black font-mono ${
+                    calendarModalAccount.balance > 0 ? "text-emerald-700" : calendarModalAccount.balance < 0 ? "text-rose-600" : "text-slate-800"
+                  }`}>
+                    {calendarModalAccount.balance.toLocaleString("tr-TR")} ₺
+                  </span>
+                </div>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleExportYearLedger}
+                  className="h-10 px-3 rounded-xl gap-1.5 text-xs font-bold text-slate-700 border-slate-200 hover:bg-slate-50"
+                  title="CSV Formatında İndir"
+                >
+                  <Download className="w-4 h-4 text-slate-500" />
+                  <span className="hidden sm:inline">Excel / CSV</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handlePrintLedger}
+                  className="h-10 px-3 rounded-xl gap-1.5 text-xs font-bold text-slate-700 border-slate-200 hover:bg-slate-50"
+                  title="Ekstreyi Yazdır"
+                >
+                  <Printer className="w-4 h-4 text-slate-500" />
+                  <span className="hidden sm:inline">Yazdır</span>
+                </Button>
+
+                <button
+                  type="button"
+                  onClick={() => setCalendarModalAccount(null)}
+                  className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Yıl Seçim Sekmeleri (Son 5 Yıl: 2026 - 2022) */}
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+                <span className="text-xs font-bold text-slate-500 mr-2 flex items-center gap-1">
+                  <History className="w-3.5 h-3.5" />
+                  <span>Dönem Seçimi:</span>
+                </span>
+                {[2026, 2025, 2024, 2023, 2022].map((yr) => {
+                  const isSelected = calendarSelectedYear === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => {
+                        setCalendarSelectedYear(yr);
+                        setCalendarSelectedMonth(null);
+                      }}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                        isSelected
+                          ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20 scale-105"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200"
+                      }`}
+                    >
+                      <span>{yr}</span>
+                      {yr === 2026 && (
+                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-white/20 uppercase font-bold">Cari Yıl</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {calendarSelectedMonth !== null && (
+                <button
+                  type="button"
+                  onClick={() => setCalendarSelectedMonth(null)}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline px-2 py-1 flex items-center gap-1"
+                >
+                  <span>← Tüm 12 Ayı Göster</span>
+                </button>
+              )}
+            </div>
+
+            {/* Yıllık Özet İstatistik Kartları */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <span className="text-[10px] font-bold text-slate-500 uppercase block">Yıl Başı Devir</span>
+                <span className="text-base font-black font-mono text-slate-800">
+                  {activeYearSummary.openingBalance.toLocaleString("tr-TR")} ₺
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200">
+                <span className="text-[10px] font-bold text-blue-600 uppercase block flex items-center gap-1">
+                  <TrendingUp className="w-3 h-3" /> Toplam Satış (Borç)
+                </span>
+                <span className="text-base font-black font-mono text-blue-800">
+                  +{activeYearSummary.totalDebit.toLocaleString("tr-TR")} ₺
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                <span className="text-[10px] font-bold text-emerald-600 uppercase block flex items-center gap-1">
+                  <TrendingDown className="w-3 h-3" /> Toplam Tahsilat / Düşüm
+                </span>
+                <span className="text-base font-black font-mono text-emerald-800">
+                  -{activeYearSummary.totalCredit.toLocaleString("tr-TR")} ₺
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-900 text-white">
+                <span className="text-[10px] font-bold text-slate-300 uppercase block">
+                  {calendarSelectedYear === 2026 ? "Dönem Sonu Bakiye" : "Yıl Kapanış Bakiyesi"}
+                </span>
+                <span className="text-base font-black font-mono text-white">
+                  {activeYearSummary.closingBalance.toLocaleString("tr-TR")} ₺
+                </span>
+              </div>
+            </div>
+
+            {/* 12 Aylık Takvim Görünümü (Grid) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <CalendarDays className="w-4 h-4 text-indigo-600" />
+                  <span>{calendarSelectedYear} Yılı 12 Aylık Hareket Takvimi (Aya Tıklayarak Detayını Açın)</span>
+                </span>
+                {calendarSelectedMonth !== null && (
+                  <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
+                    Filtre: {activeYearSummary.months[calendarSelectedMonth].monthName} {calendarSelectedYear}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+                {activeYearSummary.months.map((m, idx) => {
+                  const isCurrentSelected = calendarSelectedMonth === idx;
+                  const hasTx = m.transactionCount > 0;
+
+                  return (
+                    <button
+                      key={m.monthIndex}
+                      type="button"
+                      onClick={() => setCalendarSelectedMonth(isCurrentSelected ? null : idx)}
+                      className={`p-2.5 rounded-2xl border text-left transition-all relative overflow-hidden ${
+                        isCurrentSelected
+                          ? "bg-indigo-50/90 border-indigo-500 shadow-md ring-2 ring-indigo-500/20"
+                          : hasTx
+                          ? "bg-white hover:bg-slate-50 border-slate-200 hover:border-indigo-300 shadow-sm"
+                          : "bg-slate-50/60 border-slate-100 opacity-60 hover:opacity-100"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-black text-slate-900">{m.monthName}</span>
+                        {hasTx ? (
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700">
+                            {m.transactionCount} İşlem
+                          </span>
+                        ) : (
+                          <span className="text-[9px] text-slate-400">İşlem Yok</span>
+                        )}
+                      </div>
+
+                      {hasTx ? (
+                        <div className="space-y-0.5 text-[11px] font-mono">
+                          <div className="flex justify-between text-blue-700">
+                            <span className="font-sans text-[9px] text-slate-400">Satış:</span>
+                            <span>+{m.totalDebit.toLocaleString("tr-TR")} ₺</span>
+                          </div>
+                          <div className="flex justify-between text-emerald-700">
+                            <span className="font-sans text-[9px] text-slate-400">Tahsil:</span>
+                            <span>-{m.totalCredit.toLocaleString("tr-TR")} ₺</span>
+                          </div>
+                          <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-0.5">
+                            <span className="font-sans text-[9px] text-slate-400">Bakiye:</span>
+                            <span>{m.closingBalance.toLocaleString("tr-TR")} ₺</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="py-2 text-center text-[10px] text-slate-400">
+                          Hareket bulunmuyor
+                        </div>
+                      )}
+
+                      {isCurrentSelected && (
+                        <div className="absolute top-1 right-1 w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Detaylı Hareketler Tablosu (Scrollable) */}
+            <div className="flex-1 overflow-hidden flex flex-col space-y-2 border-t border-slate-100 pt-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black text-slate-900">
+                    {calendarSelectedMonth !== null
+                      ? `${activeYearSummary.months[calendarSelectedMonth].monthName} ${calendarSelectedYear} Hareketleri (${filteredCalendarTxs.length})`
+                      : `${calendarSelectedYear} Tüm Yıl Hareketleri (${filteredCalendarTxs.length})`}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative w-48 sm:w-60">
+                    <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-slate-400" />
+                    <Input
+                      placeholder="Evrak, parça veya açıklama..."
+                      value={calendarSearchText}
+                      onChange={(e) => setCalendarSearchText(e.target.value)}
+                      className="pl-8 h-8 text-xs rounded-xl"
+                    />
+                  </div>
+
+                  <select
+                    value={calendarTxFilter}
+                    onChange={(e) => setCalendarTxFilter(e.target.value)}
+                    className="h-8 rounded-xl border border-slate-200 px-2.5 text-xs text-slate-700 outline-none bg-white font-semibold"
+                  >
+                    <option value="ALL">Tüm Hareketler</option>
+                    <option value="SATIS">Yalnız Satışlar</option>
+                    <option value="TAHSILAT">Yalnız Tahsilatlar</option>
+                    <option value="BAKIYE_DUSUMU">Bakiye Düşümleri</option>
+                    <option value="CARI_SIFIRLAMA">Sıfırlamalar</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto max-h-64 border border-slate-200 rounded-2xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 font-bold text-slate-600">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Tarih & Saat</th>
+                      <th className="px-3.5 py-2.5">Evrak / Belge No</th>
+                      <th className="px-3.5 py-2.5">İşlem Türü</th>
+                      <th className="px-3.5 py-2.5">Açıklama</th>
+                      <th className="px-3.5 py-2.5 text-right">Borç (+Satış)</th>
+                      <th className="px-3.5 py-2.5 text-right">Alacak (-Tahsil)</th>
+                      <th className="px-3.5 py-2.5 text-right">Kalan Bakiye</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono">
+                    {filteredCalendarTxs.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans">
+                          Bu dönem veya filtrede herhangi bir işlem hareketi bulunamadı.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCalendarTxs.map((tx) => {
+                        const isSale = tx.type === "SATIS";
+                        const isDeduction = tx.type === "BAKIYE_DUSUMU";
+                        const isReset = tx.type === "CARI_SIFIRLAMA";
+                        const isCollection = tx.type === "TAHSILAT";
+
+                        return (
+                          <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="px-3.5 py-2 text-slate-700 whitespace-nowrap">
+                              <span>{tx.date}</span>
+                              <span className="text-[10px] text-slate-400 ml-1.5">{tx.time}</span>
+                            </td>
+                            <td className="px-3.5 py-2 font-bold text-slate-800 whitespace-nowrap">
+                              {tx.documentNo}
+                            </td>
+                            <td className="px-3.5 py-2 font-sans whitespace-nowrap">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                isSale ? "bg-blue-50 text-blue-800 border border-blue-200" :
+                                isCollection ? "bg-emerald-50 text-emerald-800 border border-emerald-200" :
+                                isDeduction ? "bg-amber-50 text-amber-800 border border-amber-200" :
+                                isReset ? "bg-rose-50 text-rose-800 border border-rose-200" :
+                                "bg-slate-100 text-slate-700"
+                              }`}>
+                                {isSale ? "Satış Faturası" :
+                                 isCollection ? "Tahsilat" :
+                                 isDeduction ? "Bakiye Düşümü" :
+                                 isReset ? "Cari Sıfırlama" : "Ödeme"}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2 font-sans text-slate-700 max-w-xs truncate" title={tx.description}>
+                              <span className="font-semibold">{tx.title}</span>
+                              <span className="text-[10px] text-slate-400 block truncate">{tx.description}</span>
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-bold text-blue-700 whitespace-nowrap">
+                              {tx.debit > 0 ? `+${tx.debit.toLocaleString("tr-TR")} ₺` : "-"}
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-bold text-emerald-700 whitespace-nowrap">
+                              {tx.credit > 0 ? `-${tx.credit.toLocaleString("tr-TR")} ₺` : "-"}
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-black text-slate-900 whitespace-nowrap">
+                              {tx.balanceAfter.toLocaleString("tr-TR")} ₺
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Alt Kısım Hızlı Butonlar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setPaymentType("TAHSILAT");
+                    setPaymentModalAccount(calendarModalAccount);
+                  }}
+                  className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Ödeme / Tahsilat Ekle</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setDeductModalAccount(calendarModalAccount);
+                    setDeductAmount(1000);
+                    setDeductDesc("");
+                  }}
+                  className="h-9 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold gap-1.5"
+                >
+                  <Scissors className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Bakiye Düş</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setResetModalAccount(calendarModalAccount);
+                    setResetReason("Yıl Sonu Mutabakat & Hesap Kapatma");
+                    setResetNote("");
+                  }}
+                  className="h-9 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Cariyi Sıfırla</span>
+                </Button>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCalendarModalAccount(null)}
+                className="h-9 px-4 rounded-xl text-xs font-bold text-slate-700"
+              >
+                Pencereyi Kapat
+              </Button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* BAKİYE DÜŞ MODALI */}
+      {/* ------------------------------------------------------------- */}
+      {deductModalAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700">
+                  <Scissors className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-xs font-mono font-bold text-slate-500">{deductModalAccount.code}</span>
+                  <h3 className="text-lg font-black text-slate-900">{deductModalAccount.name}</h3>
+                  <p className="text-xs text-slate-500">Cari Bakiyesinden İskonto / Düşüm Yap</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeductModalAccount(null)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Bakiye Durum Kartı */}
+            <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-1">
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-amber-800 font-bold">Mevcut Cari Bakiyesi:</span>
+                <span className="font-mono font-black text-amber-900 text-sm">
+                  {deductModalAccount.balance.toLocaleString("tr-TR")} ₺
+                </span>
+              </div>
+              {deductAmount && Number(deductAmount) > 0 && (
+                <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/60">
+                  <span className="text-slate-600 font-semibold">İşlem Sonrası Kalan:</span>
+                  <span className="font-mono font-black text-slate-900 text-sm">
+                    {(deductModalAccount.balance - Number(deductAmount)).toLocaleString("tr-TR")} ₺
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleDeductBalanceSubmit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Düşülecek Tutar (TL) *</label>
+                <Input
+                  type="number"
+                  min="1"
+                  step="any"
+                  value={deductAmount}
+                  onChange={(e) => setDeductAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                  placeholder="Örn: 2500"
+                  className="h-11 text-lg font-black font-mono text-amber-900 rounded-xl"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Düşüm Nedeni *</label>
+                <select
+                  value={deductReason}
+                  onChange={(e) => setDeductReason(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs text-slate-800 outline-none bg-white font-semibold"
+                >
+                  <option value="İskonto / Fiyat İndirimi">İskonto / Fiyat İndirimi</option>
+                  <option value="Elden / Harici Tahsilat">Elden / Harici Tahsilat Yapıldı</option>
+                  <option value="Karşılıklı Mahsuplaşma">Karşılıklı Mahsuplaşma (Takas)</option>
+                  <option value="Hatalı Bakiye Düzeltmesi">Hatalı Bakiye Düzeltmesi</option>
+                  <option value="Müşteri Memnuniyeti / İkram">Müşteri Memnuniyeti / Özel İkram</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Açıklama / Fatura & Evrak No</label>
+                <Input
+                  placeholder="Örn: 2026/03 İskonto Protokolü gereğince düşüldü"
+                  value={deductDesc}
+                  onChange={(e) => setDeductDesc(e.target.value)}
+                  className="h-10 text-xs rounded-xl"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-200">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeductModalAccount(null)}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  className="w-1/2 h-11 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                >
+                  Bakiyeden Düş
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* CARİ SIFIRLAMA MODALI */}
+      {/* ------------------------------------------------------------- */}
+      {resetModalAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in-50">
+          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-xs font-mono font-bold text-slate-500">{resetModalAccount.code}</span>
+                  <h3 className="text-lg font-black text-slate-900">Cari Hesabı Sıfırla</h3>
+                  <p className="text-xs text-rose-600 font-semibold">Hesap Kapatma & Mutabakat</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalAccount(null)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
+              <div className="flex items-center gap-2 text-rose-800 font-bold text-xs">
+                <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                <span>Dikkat: Bu işlem cari bakiyesini 0 ₺ yapacaktır.</span>
+              </div>
+              <p className="text-xs text-slate-600">
+                <strong>{resetModalAccount.name}</strong> firmasına ait güncel{" "}
+                <strong className="text-rose-700 font-mono text-sm">{resetModalAccount.balance.toLocaleString("tr-TR")} ₺</strong>{" "}
+                tutarındaki bakiye tamamen kapatılıp sıfırlanacaktır.
+              </p>
+            </div>
+
+            <form onSubmit={handleResetAccountSubmit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Sıfırlama / Kapatma Gerekçesi *</label>
+                <select
+                  value={resetReason}
+                  onChange={(e) => setResetReason(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs text-slate-800 outline-none bg-white font-semibold"
+                >
+                  <option value="Yıl Sonu Mutabakat & Hesap Kapatma">Yıl Sonu Mutabakat & Hesap Kapatma</option>
+                  <option value="Nakit Tahsil Edildi ve Kapatıldı">Nakit Tahsil Edildi ve Kapatıldı</option>
+                  <option value="Banka Havalesi İle Tam Kapatıldı">Banka Havalesi İle Tam Kapatıldı</option>
+                  <option value="Barter / Karşılıklı Mal Takası">Barter / Karşılıklı Mal Takası</option>
+                  <option value="Şüpheli Alacak / Zarar Kapatma">Şüpheli Alacak / Zarar Kapatma</option>
+                  <option value="Diğer Anlaşmalı Kapatma">Diğer Anlaşmalı Kapatma</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Açıklama / Mutabakat Notu</label>
+                <Input
+                  placeholder="Örn: Islak imzalı mutabakat mektubu ile hesap kapatıldı"
+                  value={resetNote}
+                  onChange={(e) => setResetNote(e.target.value)}
+                  className="h-10 text-xs rounded-xl"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-200">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setResetModalAccount(null)}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                >
+                  Evet, Cariyi Sıfırla (0 ₺)
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
       {/* ÖDEME EKLE MODALI */}
+      {/* ------------------------------------------------------------- */}
       {paymentModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
           <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
@@ -591,7 +1457,9 @@ export default function AdminAccountsPage() {
         </div>
       )}
 
+      {/* ------------------------------------------------------------- */}
       {/* CARİ DÜZENLE MODALI */}
+      {/* ------------------------------------------------------------- */}
       {editModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
           <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
@@ -687,7 +1555,9 @@ export default function AdminAccountsPage() {
         </div>
       )}
 
+      {/* ------------------------------------------------------------- */}
       {/* YENİ CARİ KART EKLEME MODALI */}
+      {/* ------------------------------------------------------------- */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
           <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">

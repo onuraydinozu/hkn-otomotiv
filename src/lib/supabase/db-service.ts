@@ -583,6 +583,28 @@ export async function adjustAccountBalance(accountId: string, delta: number) {
   }
 }
 
+// 7.3 CARİ BAKİYE SIFIRLA (HESAP KAPATMA / MUTABAKAT)
+export async function resetAccountBalance(accountId: string) {
+  const supabase = createClient();
+  try {
+    const { error } = await supabase
+      .from("customers")
+      .update({ balance: 0, last_movement_at: new Date().toISOString() })
+      .eq("id", accountId);
+
+    if (error) return { success: false, error: error.message };
+    return { success: true, newBalance: 0 };
+  } catch (err: any) {
+    return { success: false, error: err?.message };
+  }
+}
+
+// 7.4 CARİ BAKİYE DÜŞÜMÜ (İSKONTO / İNDİRİM / MAHSUP)
+export async function deductAccountBalance(accountId: string, amount: number) {
+  return adjustAccountBalance(accountId, -amount);
+}
+
+
 // 8. PARÇAYA YENİ BARKOD EKLE / GÜNCELLE
 export async function addBarcodeToPart(partId: string, newBarcode: string) {
   const supabase = createClient();

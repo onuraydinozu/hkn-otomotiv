@@ -1,6 +1,6 @@
 "use client";
 
-import { processAccountPayment, adjustAccountBalance } from "./supabase/db-service";
+import { processAccountPayment, adjustAccountBalance, updateAccountInDb } from "./supabase/db-service";
 
 export type CashActionType = "ODEME_EKLE" | "GUN_SONU" | "BAKIYE_DUS" | "DUKKAN_MASRAFI";
 
@@ -149,6 +149,37 @@ export async function recordBalanceDeduction(params: {
     accountId: params.accountId,
     accountName: params.accountName,
     description: params.reason || "Mutabakat / İskonto ile bakiye düşümü",
+    createdAt: now.toISOString(),
+    time: timeStr,
+  };
+
+  saveAndBroadcast(movement);
+  return movement;
+}
+
+export async function recordAccountReset(params: {
+  accountId: string;
+  accountName: string;
+  previousBalance: number;
+  reason?: string;
+}): Promise<CashMovement> {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+  try {
+    await updateAccountInDb(params.accountId, { balance: 0 });
+  } catch (e) {
+    console.warn("Supabase account reset error:", e);
+  }
+
+  const movement: CashMovement = {
+    id: `cm-${Date.now()}`,
+    type: "BAKIYE_DUS",
+    title: `Cari Sıfırlandı (Hesap Kapatıldı) - ${params.accountName}`,
+    amount: Math.abs(params.previousBalance),
+    accountId: params.accountId,
+    accountName: params.accountName,
+    description: params.reason || `Eski bakiye: ${params.previousBalance.toLocaleString("tr-TR")} ₺ sıfırlandı`,
     createdAt: now.toISOString(),
     time: timeStr,
   };
