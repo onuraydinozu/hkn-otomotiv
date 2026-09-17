@@ -9,12 +9,15 @@ import {
   AccountRecord,
   createCounterTransaction,
   createPartInDb,
+  createAccountInDb,
+  adjustAccountBalance,
   matchPart,
   scorePartMatch,
   formatShelfLocation,
   updatePartStockInDb,
   subscribeToPartsUpdates,
 } from "@/lib/supabase/db-service";
+import { appendCustomLedgerTransaction } from "@/lib/account-ledger-service";
 import { PartWithInventory } from "@/types/inventory";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
@@ -145,8 +148,12 @@ export default function CounterAndStockEntryPage() {
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
   const [saleQty, setSaleQty] = useState<number | "">(1);
   const [paymentChoice, setPaymentChoice] = useState<"CASH" | "USTA" | null>(null);
-  const [selectedUsta, setSelectedUsta] = useState("Öztürk Kardeşler Oto Servis");
+  const [selectedUsta, setSelectedUsta] = useState("");
   const [isCariPopoverOpen, setIsCariPopoverOpen] = useState(false);
+  const [cariSearchTerm, setCariSearchTerm] = useState("");
+  const [isAddingNewCari, setIsAddingNewCari] = useState(false);
+  const [newCariName, setNewCariName] = useState("");
+  const [newCariPhone, setNewCariPhone] = useState("");
 
   // Kısayol Tuşları Dinleyicisi (Enter: Nakit Satış, F2: Cari Satış, Esc: Kapat)
   useEffect(() => {
@@ -369,6 +376,69 @@ export default function CounterAndStockEntryPage() {
     setIsStockAdjustModalOpen(false);
   };
 
+  // Doğrudan Hızlı Stok Arttırma / Azaltma (+1 / -1 / +5 / -5 vb.)
+  const handleQuickStockChange = async (delta: number) => {
+    if (!activePart) return;
+
+    const currentStock = Number(activePart.available_stock || 0);
+    const newStock = Math.max(0, currentStock + delta);
+    if (newStock === currentStock) return;
+
+    const diff = newStock - currentStock;
+    const cost = activePart.cost_price || Math.round((activePart.sale_price || 0) * 0.65) || 0;
+    const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
+
+    // 1. İyimser anında state güncellemesi
+    const updated: PartWithInventory = {
+      ...activePart,
+      available_stock: newStock,
+      total_stock: newStock,
+      stock_quantity: newStock,
+    };
+
+    setActivePart(updated);
+    if (rootOemPart?.id === activePart.id) {
+      setRootOemPart(updated);
+    }
+    setPartsCatalog((prev) =>
+      prev.map((p) => (p.id === activePart.id ? updated : p))
+    );
+
+    // 2. Supabase ve diğer bilgisayarlara anında yayınla
+    await updatePartStockInDb(activePart.id, newStock);
+
+    // 3. Hareket kaydı oluştur
+    await createCounterTransaction({
+      part_id: activePart.id,
+      type: diff >= 0 ? "GIRIS" : "DUZELTME",
+      payment_method: "TEDARIKCI_FATURA",
+      quantity: Math.abs(diff),
+      unit_price: cost,
+      total_price: cost * Math.abs(diff),
+      shelf_code: shelf,
+      notes: `Hızlı Stok ${diff >= 0 ? "Arttırma" : "Azaltma"} (${diff > 0 ? `+${diff}` : diff} Adet)`,
+    });
+
+    const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const newTx: TransactionLog = {
+      id: `tx-${Date.now()}`,
+      time: now,
+      partName: activePart.name,
+      sku: activePart.sku || activePart.hkn_sku || "",
+      oem: activePart.oem_number,
+      shelf: shelf,
+      qty: Math.abs(diff),
+      totalPrice: 0,
+      type: diff >= 0 ? "GIRIS" : "SATIS",
+      paymentMethod: "NAKIT_KART",
+      accountName: diff >= 0 ? "Hızlı Stok Ekleme" : "Hızlı Stok Düşme",
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+
+    playBeep();
+    showToast(`Stok ${diff > 0 ? `+${diff}` : diff} güncellendi: ${activePart.name} (Yeni Stok: ${newStock})`);
+  };
+
   const selectPart = (part: PartWithInventory, isAlternative: boolean = false) => {
     setActivePart(part);
     if (!isAlternative) {
@@ -419,13 +489,56 @@ export default function CounterAndStockEntryPage() {
       return;
     }
 
-    // Seçili carinin Supabase ID'sini bul
-    const matchedAccount = liveAccounts.find((a) => a.name === selectedUsta);
-
     const finalPrice = Number(salePriceOverride) || Number(activePart.sale_price) || Number(activePart.sale_price_try) || 0;
+    const total = finalPrice * numSaleQty;
+    const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
+
+    let matchedAccount: AccountRecord | undefined;
+    let customerName = (selectedUsta || "").trim();
+
+    if (method === "USTA") {
+      if (!customerName) {
+        showToast("Lütfen borç yazılacak cariyi seçin veya adını yazın.");
+        return;
+      }
+
+      // 1. Mevcut carilerde isim veya ID ile ara
+      matchedAccount = liveAccounts.find(
+        (a) =>
+          a.name.toLowerCase().trim() === customerName.toLowerCase() ||
+          a.id === customerName
+      );
+
+      // 2. Eğer kayıtlı cari yoksa, hemen Supabase'de ve bellekte yeni cari hesabı aç!
+      if (!matchedAccount) {
+        const newAccCode = `CAR-${Math.floor(1000 + Math.random() * 9000)}`;
+        const res = await createAccountInDb({
+          code: newAccCode,
+          name: customerName,
+          type: "CUSTOMER",
+          phone: newCariPhone.trim() || undefined,
+          balance: 0,
+        });
+
+        matchedAccount = {
+          id: res.account?.id || `acc-${Date.now()}`,
+          code: newAccCode,
+          name: customerName,
+          type: "CUSTOMER",
+          phone: newCariPhone.trim() || null,
+          city: null,
+          tax_number: null,
+          balance: 0,
+          last_movement_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+        };
+
+        setLiveAccounts((prev) => [matchedAccount!, ...prev.filter((a) => a.id !== matchedAccount!.id)]);
+      }
+    }
 
     // Supabase trigger'ını tetikle
-    const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
     const res = await createCounterTransaction({
       part_id: activePart.id,
       account_id: method === "USTA" ? matchedAccount?.id : null,
@@ -433,9 +546,9 @@ export default function CounterAndStockEntryPage() {
       payment_method: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
       quantity: numSaleQty,
       unit_price: finalPrice,
-      total_price: finalPrice * numSaleQty,
+      total_price: total,
       shelf_code: shelf,
-      notes: method === "USTA" ? `${selectedUsta} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
+      notes: method === "USTA" ? `${customerName} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
     });
 
     if (!res.success) {
@@ -457,8 +570,31 @@ export default function CounterAndStockEntryPage() {
     // ✅ Supabase'e ve diğer tüm PC/hesaplara yeni stoğu yansıt
     await updatePartStockInDb(activePart.id, newStock);
 
-    const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    const total = finalPrice * numSaleQty;
+    // ✅ Eğer Usta Carisine Satış ise bakiyeyi doğrudan artır ve ekstreye ekle
+    if (method === "USTA" && matchedAccount) {
+      await adjustAccountBalance(matchedAccount.id, total);
+      const newBal = Number(matchedAccount.balance || 0) + total;
+
+      appendCustomLedgerTransaction({
+        id: `tx-sale-${Date.now()}`,
+        accountId: matchedAccount.id,
+        date: new Date().toISOString().slice(0, 10),
+        time: now,
+        type: "SATIS",
+        title: `${activePart.name} (${numSaleQty} Adet)`,
+        description: `Tezgâhtan veresiye satış - SKU: ${activePart.sku || activePart.hkn_sku} (Birim: ${finalPrice.toLocaleString("tr-TR")} ₺)`,
+        documentNo: `ST-${Date.now().toString().slice(-6)}`,
+        debit: total,
+        credit: 0,
+        balanceAfter: newBal,
+        paymentMethod: "CARI",
+      });
+
+      // Yerel liveAccounts state'ini de güncelle
+      setLiveAccounts((prev) =>
+        prev.map((acc) => (acc.id === matchedAccount!.id ? { ...acc, balance: newBal } : acc))
+      );
+    }
 
     const newTx: TransactionLog = {
       id: `tx-${Date.now()}`,
@@ -471,14 +607,56 @@ export default function CounterAndStockEntryPage() {
       totalPrice: total,
       type: "SATIS",
       paymentMethod: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
-      accountName: method === "USTA" ? selectedUsta : undefined,
+      accountName: method === "USTA" ? customerName : undefined,
     };
 
     setTransactions((prev) => [newTx, ...prev]);
     playBeep();
-    showToast(`SATIŞ BAŞARILI: ${numSaleQty} Adet ${activePart.name} satıldı. Kalan: ${newStock}`);
+    showToast(
+      `SATIŞ BAŞARILI: ${numSaleQty} Adet satıldı. Kalan Stok: ${newStock}${
+        method === "USTA"
+          ? ` (${customerName} carisine +${total.toLocaleString("tr-TR")} ₺ borç kaydedildi)`
+          : ""
+      }`
+    );
     setIsSaleModalOpen(false);
+    setIsCariPopoverOpen(false);
     resetSearchAndFocus();
+  };
+
+  // Yeni Cari Hızlı Ekleme (Tezgâhtan İsim Yazarak)
+  const handleAddNewCari = async () => {
+    const cleanName = newCariName.trim();
+    if (!cleanName) return;
+
+    const newAcc = {
+      code: `CAR-${Math.floor(1000 + Math.random() * 9000)}`,
+      name: cleanName,
+      type: "CUSTOMER" as const,
+      phone: newCariPhone.trim() || undefined,
+      balance: 0,
+    };
+
+    const res = await createAccountInDb(newAcc);
+    const createdAccount: AccountRecord = {
+      id: res.data?.id || `acc-${Date.now()}`,
+      code: newAcc.code,
+      name: newAcc.name,
+      type: "CUSTOMER",
+      phone: newAcc.phone || null,
+      city: null,
+      tax_number: null,
+      balance: 0,
+      last_movement_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+    };
+
+    setLiveAccounts((prev) => [createdAccount, ...prev.filter((a) => a.id !== createdAccount.id)]);
+    setSelectedUsta(cleanName);
+    setIsAddingNewCari(false);
+    setNewCariName("");
+    setNewCariPhone("");
+    showToast(`"${cleanName}" yeni cari hesabı açıldı ve seçildi.`);
   };
 
   // 2. Stok Girişi Onayı (Mal Kabul)
@@ -1031,9 +1209,9 @@ export default function CounterAndStockEntryPage() {
               </div>
 
               {/* Stok ve Fiyat Dengesi */}
-              <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
                 <div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Kullanılabilir Stok</span>
                     <button
                       type="button"
@@ -1042,16 +1220,64 @@ export default function CounterAndStockEntryPage() {
                         setIsStockAdjustModalOpen(true);
                       }}
                       className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                      title="Yetkili Stok Düzeltmesi (Acil Durum)"
+                      title="Detaylı Yetkili Stok Düzeltmesi (Neden & Fatura)"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <span className={`text-2xl sm:text-3xl font-black font-mono mt-0.5 block ${
-                    activePart.available_stock <= activePart.critical_stock_threshold ? "text-amber-600" : "text-emerald-700"
-                  }`}>
-                    {activePart.available_stock} <span className="text-xs font-normal text-slate-500">{activePart.unit}</span>
-                  </span>
+
+                  {/* Doğrudan Hızlı Stok Arttırma / Azaltma Butonları */}
+                  <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/80">
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStockChange(-1)}
+                        disabled={activePart.available_stock <= 0}
+                        className="w-8 h-8 rounded-lg bg-white hover:bg-rose-50 hover:text-rose-600 text-slate-700 border border-slate-200 shadow-xs font-bold flex items-center justify-center transition-colors active:scale-95 disabled:opacity-30"
+                        title="Stoğu 1 Azalt (-1)"
+                      >
+                        <Minus className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+
+                      <span className={`text-2xl sm:text-3xl font-black font-mono px-2.5 min-w-[3rem] text-center ${
+                        activePart.available_stock <= activePart.critical_stock_threshold ? "text-amber-600" : "text-emerald-700"
+                      }`}>
+                        {activePart.available_stock}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStockChange(1)}
+                        className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-xs font-bold flex items-center justify-center transition-colors active:scale-95"
+                        title="Stoğu 1 Arttır (+1)"
+                      >
+                        <Plus className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+                    </div>
+
+                    <span className="text-xs font-bold text-slate-500 uppercase">{activePart.unit || "ADET"}</span>
+
+                    {/* Hızlı +5 / -5 Kısayol Tuşları */}
+                    <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStockChange(-5)}
+                        disabled={activePart.available_stock < 5}
+                        className="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-rose-100 hover:text-rose-700 transition-colors disabled:opacity-30"
+                        title="Stoğu 5 Azalt (-5)"
+                      >
+                        -5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStockChange(5)}
+                        className="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-100 hover:text-emerald-700 transition-colors"
+                        title="Stoğa 5 Ekle (+5)"
+                      >
+                        +5
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="text-right flex flex-col items-end">
@@ -1159,29 +1385,29 @@ export default function CounterAndStockEntryPage() {
               <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
                 {/* 1. Adet (Miktar) Seçicisi: Inline [-] input [+] */}
                 <div className="flex items-center justify-between sm:justify-start h-14 px-3 rounded-2xl bg-white border border-slate-200 shadow-sm gap-2 flex-shrink-0">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">Adet:</span>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">Satış Adedi:</span>
                   <button
                     type="button"
                     onClick={() => setSaleQty(Math.max(1, (Number(saleQty) || 1) - 1))}
                     className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors active:scale-95"
+                    title="Adedi 1 Azalt"
                   >
                     <Minus className="w-4 h-4 stroke-[2.5]" />
                   </button>
                   <Input
                     type="number"
                     min="1"
-                    max={activePart.available_stock || 1}
-                    value={saleQty === 0 ? "" : saleQty}
+                    value={saleQty === "" ? "" : saleQty}
                     placeholder="1"
                     onFocus={(e) => e.target.select()}
-                    onChange={(e) => setSaleQty(e.target.value === "" ? 0 : Math.max(1, Number(e.target.value)))}
+                    onChange={(e) => setSaleQty(e.target.value === "" ? "" : Math.max(1, Number(e.target.value)))}
                     className="w-16 h-10 text-center font-black font-mono text-lg rounded-xl border-0 bg-transparent text-slate-900 focus-visible:ring-0 p-0"
                   />
                   <button
                     type="button"
-                    onClick={() => setSaleQty(Math.min(activePart.available_stock, (Number(saleQty) || 1) + 1))}
-                    disabled={(Number(saleQty) || 1) >= activePart.available_stock}
-                    className="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center transition-colors active:scale-95 disabled:opacity-40"
+                    onClick={() => setSaleQty((Number(saleQty) || 1) + 1)}
+                    className="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center transition-colors active:scale-95"
+                    title="Adedi 1 Arttır"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                   </button>
@@ -1198,7 +1424,9 @@ export default function CounterAndStockEntryPage() {
                     title="Nakit veya Kart Satışı Tamamla (Enter)"
                   >
                     <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5]" />
-                    <span className="leading-tight">Nakit / Kart Sat</span>
+                    <span className="leading-tight">
+                      {activePart.available_stock < (Number(saleQty) || 1) ? "Stok Yetersiz" : "Nakit / Kart Sat"}
+                    </span>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
                       Enter
                     </span>
@@ -1226,56 +1454,153 @@ export default function CounterAndStockEntryPage() {
                   </button>
                 </div>
 
-                {/* 1 Saniyelik Mini Popover (Usta Seçimi ve Anında Borç Yazma) */}
+                {/* Gelişmiş Cari / Usta Arama & Serbest İsim Yazarak Anında Borç Yazma Popover'ı */}
                 {isCariPopoverOpen && (
-                  <div className="absolute right-0 bottom-full mb-3 w-80 rounded-2xl bg-white p-4 shadow-2xl border border-slate-200 z-40 space-y-3 animate-in fade-in-50 zoom-in-95">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <div className="absolute right-0 bottom-full mb-3 w-88 sm:w-96 rounded-2xl bg-white p-4 shadow-2xl border border-slate-200 z-40 space-y-3 animate-in fade-in-50 zoom-in-95">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex items-center gap-2 text-xs font-black text-slate-800">
                         <Building2 className="w-4 h-4 text-purple-600" />
-                        <span>Usta / Müşteri Carisi Seç</span>
+                        <span>Cari / Usta Borçlandırma (F2)</span>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400">ESC ile Kapat</span>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-slate-600">Borç Yazılacak Usta:</label>
-                      <select
-                        value={selectedUsta}
-                        onChange={(e) => setSelectedUsta(e.target.value)}
-                        className="w-full h-10 rounded-xl bg-slate-50 border border-slate-200 px-3 text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-slate-900"
-                        autoFocus
+                      <button
+                        type="button"
+                        onClick={() => setIsCariPopoverOpen(false)}
+                        className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors"
                       >
-                        {liveAccounts && liveAccounts.length > 0 ? (
-                          liveAccounts
-                            .filter((a) => a.type === "CUSTOMER")
-                            .map((u) => (
-                              <option key={u.id} value={u.name}>
-                                {u.name} ({u.balance.toLocaleString("tr-TR")} ₺ Bakiye)
-                              </option>
-                            ))
-                        ) : (
-                          ustalar.map((u) => (
-                            <option key={u} value={u}>{u}</option>
-                          ))
-                        )}
-                      </select>
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
 
+                    {/* Müşteri Arama veya Serbest İsim Yazma */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          Müşteri / Cari Adı:
+                        </label>
+                        <span className="text-[10px] text-purple-600 font-semibold">
+                          Yazıp seçebilir veya yeni yazabilirsiniz
+                        </span>
+                      </div>
+                      
+                      <div className="relative">
+                        <Input
+                          type="text"
+                          placeholder="Müşteri adı yazın veya arayın..."
+                          value={selectedUsta}
+                          onChange={(e) => {
+                            setSelectedUsta(e.target.value);
+                            setCariSearchTerm(e.target.value);
+                          }}
+                          className="h-10 text-xs font-bold text-slate-900 pr-8 bg-slate-50 focus:bg-white border-slate-300"
+                          autoFocus
+                        />
+                        {selectedUsta && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedUsta("");
+                              setCariSearchTerm("");
+                            }}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Hızlı Eşleşen Cariler Listesi */}
+                    {(() => {
+                      const customers = liveAccounts.filter((a) => a.type === "CUSTOMER");
+                      const filterText = (selectedUsta || cariSearchTerm).toLowerCase().trim();
+                      const filtered = customers.filter(
+                        (c) =>
+                          c.name.toLowerCase().includes(filterText) ||
+                          (c.phone && c.phone.includes(filterText))
+                      );
+                      const exactMatch = customers.some(
+                        (c) => c.name.toLowerCase() === filterText
+                      );
+
+                      return (
+                        <div className="space-y-2">
+                          <div className="max-h-36 overflow-y-auto space-y-1 border border-slate-200/80 rounded-xl p-1 bg-slate-50/60">
+                            {filtered.length > 0 ? (
+                              filtered.slice(0, 6).map((u) => {
+                                const isSelected = selectedUsta === u.name;
+                                return (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedUsta(u.name);
+                                      setCariSearchTerm(u.name);
+                                    }}
+                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                                      isSelected
+                                        ? "bg-purple-600 text-white font-bold"
+                                        : "hover:bg-slate-200/70 text-slate-800"
+                                    }`}
+                                  >
+                                    <span className="truncate mr-2">
+                                      {u.name} {u.phone ? `(${u.phone})` : ""}
+                                    </span>
+                                    <span
+                                      className={`font-mono font-bold text-[11px] whitespace-nowrap px-1.5 py-0.5 rounded ${
+                                        isSelected
+                                          ? "bg-purple-800 text-purple-100"
+                                          : u.balance > 0
+                                          ? "bg-rose-100 text-rose-700"
+                                          : "bg-emerald-100 text-emerald-700"
+                                      }`}
+                                    >
+                                      {u.balance.toLocaleString("tr-TR")} ₺ {u.balance > 0 ? "Borç" : ""}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              <div className="p-2 text-center text-xs text-slate-500 font-medium">
+                                Kayıtlı cari bulunamadı. &quot;{selectedUsta}&quot; adına yeni cari açılacak.
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Eğer serbest bir isim yazıldıysa ve listede yoksa bilgi kartı */}
+                          {filterText && !exactMatch && (
+                            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-xs text-purple-900">
+                              <Sparkles className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+                              <span className="truncate">
+                                <strong>&quot;{selectedUsta}&quot;</strong> yeni cari hesabı olarak açılacak ve bakiye işlenecek.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Satış Tutarı Özeti */}
                     <div className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200/80 text-xs text-purple-950 flex items-center justify-between font-mono">
-                      <span>Satılacak Tutar:</span>
-                      <strong>{((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺</strong>
+                      <span>Satılacak Tutar ({saleQty} Adet):</span>
+                      <strong className="text-sm">
+                        {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
+                      </strong>
                     </div>
 
                     <Button
                       type="button"
                       onClick={() => {
                         handleConfirmSale("USTA");
-                        setIsCariPopoverOpen(false);
                       }}
-                      className="w-full h-10 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs gap-2 shadow-sm"
+                      disabled={!selectedUsta.trim() || activePart.available_stock < (Number(saleQty) || 1)}
+                      className="w-full h-11 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs gap-2 shadow-sm disabled:opacity-50"
                     >
-                      <Check className="w-4 h-4" />
-                      <span>{selectedUsta?.slice(0, 18)}... Borç Yaz (Enter)</span>
+                      <Check className="w-4 h-4 stroke-[2.5]" />
+                      <span className="truncate">
+                        {selectedUsta.trim()
+                          ? `"${selectedUsta.trim().slice(0, 18)}" Carisine Borç Yaz`
+                          : "Cari Seçiniz veya Yazınız"}
+                      </span>
                     </Button>
                   </div>
                 )}
@@ -1480,22 +1805,92 @@ export default function CounterAndStockEntryPage() {
 
                 {paymentChoice === "USTA" && (
                   <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in-50">
-                    <select
-                      value={selectedUsta}
-                      onChange={(e) => setSelectedUsta(e.target.value)}
-                      className="w-full h-11 rounded-xl liquid-glass-input px-3 text-xs font-bold text-slate-900 outline-none"
-                    >
-                      {ustalar.map((u) => (
-                        <option key={u} value={u}>{u}</option>
-                      ))}
-                    </select>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-slate-700">Müşteri / Cari Adı:</label>
+                        <span className="text-[10px] text-purple-600 font-semibold">İsim yazabilir veya listeden seçebilirsiniz</span>
+                      </div>
+                      <Input
+                        type="text"
+                        placeholder="Müşteri adı arayın veya yeni isim yazın..."
+                        value={selectedUsta}
+                        onChange={(e) => setSelectedUsta(e.target.value)}
+                        className="h-10 text-xs font-bold text-slate-900 bg-slate-50 focus:bg-white border-slate-300"
+                        autoFocus
+                      />
+                    </div>
+
+                    {/* Müşteri Listesi */}
+                    {(() => {
+                      const customers = liveAccounts.filter((a) => a.type === "CUSTOMER");
+                      const filterText = (selectedUsta || "").toLowerCase().trim();
+                      const filtered = customers.filter((c) =>
+                        c.name.toLowerCase().includes(filterText) || (c.phone && c.phone.includes(filterText))
+                      );
+                      const exactMatch = customers.some((c) => c.name.toLowerCase() === filterText);
+
+                      return (
+                        <div className="space-y-2">
+                          <div className="max-h-36 overflow-y-auto space-y-1 border border-slate-200/80 rounded-xl p-1 bg-slate-50/60">
+                            {filtered.length > 0 ? (
+                              filtered.slice(0, 6).map((u) => {
+                                const isSelected = selectedUsta === u.name;
+                                return (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    onClick={() => setSelectedUsta(u.name)}
+                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                                      isSelected
+                                        ? "bg-purple-600 text-white font-bold"
+                                        : "hover:bg-slate-200/70 text-slate-800"
+                                    }`}
+                                  >
+                                    <span className="truncate mr-2">
+                                      {u.name} {u.phone ? `(${u.phone})` : ""}
+                                    </span>
+                                    <span
+                                      className={`font-mono font-bold text-[11px] whitespace-nowrap px-1.5 py-0.5 rounded ${
+                                        isSelected
+                                          ? "bg-purple-800 text-purple-100"
+                                          : u.balance > 0
+                                          ? "bg-rose-100 text-rose-700"
+                                          : "bg-emerald-100 text-emerald-700"
+                                      }`}
+                                    >
+                                      {u.balance.toLocaleString("tr-TR")} ₺ {u.balance > 0 ? "Borç" : ""}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              <div className="p-2 text-center text-xs text-slate-500 font-medium">
+                                Kayıtlı cari bulunamadı. &quot;{selectedUsta}&quot; adına yeni cari açılacak.
+                              </div>
+                            )}
+                          </div>
+
+                          {filterText && !exactMatch && (
+                            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-xs text-purple-900">
+                              <Sparkles className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+                              <span className="truncate">
+                                <strong>&quot;{selectedUsta}&quot;</strong> yeni cari hesabı olarak açılacak ve bakiye işlenecek.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <Button
                       type="button"
                       onClick={() => handleConfirmSale("USTA")}
-                      className="w-full h-11 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-sm"
+                      disabled={!selectedUsta.trim()}
+                      className="w-full h-11 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-sm disabled:opacity-50"
                     >
-                      {selectedUsta}&apos;ya { (activePart.sale_price || 0).toLocaleString("tr-TR")} ₺ Borç Yaz ve Tamamla
+                      {selectedUsta.trim()
+                        ? `"${selectedUsta.trim().slice(0, 18)}" Carisine ${((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺ Borç Yaz ve Tamamla`
+                        : "Cari Seçiniz veya Yazınız"}
                     </Button>
                   </div>
                 )}
