@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { getTodayAttendance, getAttendanceHistory } from "@/app/actions/attendance";
+import { resetAttendanceToday } from "@/app/actions/deviceLocks";
 import {
   Users,
   Clock,
@@ -18,6 +19,7 @@ import {
   UserCheck,
   Building2,
   Flame,
+  RotateCcw,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -602,9 +604,31 @@ export default function AdminAttendancePage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-1">
-                            Bugün: <strong className="text-slate-800 font-mono">{formatMinutesToHours(s.todayMinutes)}</strong> • Toplam {s.totalDays} iş günü
-                          </p>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <p className="text-[11px] text-slate-500">
+                              Bugün: <strong className="text-slate-800 font-mono">{formatMinutesToHours(s.todayMinutes)}</strong> • Toplam {s.totalDays} iş günü
+                            </p>
+                            {(s.todayMinutes > 0 || s.isCurrentlyInStore) && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (confirm(`"${s.staffName}" adlı personelin bugünkü tüm yoklama kayıtlarını silmek istiyor musunuz?\n\nBu işlem personelin bugün sıfırdan yeniden giriş yapabilmesini sağlar.`)) {
+                                    const res = await resetAttendanceToday(s.staffName);
+                                    if (res.success) {
+                                      fetchRecords();
+                                    } else {
+                                      alert("Hata: " + res.error);
+                                    }
+                                  }
+                                }}
+                                className="text-[10px] text-rose-600 hover:text-rose-800 font-bold hover:underline inline-flex items-center gap-0.5 ml-1"
+                                title="Bugünkü kaydı sıfırla"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Bugünü Sıfırla</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
 

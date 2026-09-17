@@ -171,6 +171,10 @@ export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
 
 export async function deleteSystemUser(userId: string): Promise<void> {
   const supabase = createClient();
+  const { data: user } = await supabase.from("hkn_mock_users").select("full_name").eq("id", userId).maybeSingle();
+  if (user?.full_name) {
+    await supabase.from("device_locks").delete().ilike("staff_name", user.full_name.trim());
+  }
   const { error } = await supabase.from("hkn_mock_users").delete().eq("id", userId);
   if (error && typeof window !== "undefined") alert("Silme Hatası: " + error.message);
 }

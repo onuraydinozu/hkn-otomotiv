@@ -2,27 +2,62 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import type { Html5Qrcode } from "html5-qrcode";
-import { processQRScan } from "@/app/actions/attendance";
-import { Camera, CheckCircle2, ShieldAlert, Fingerprint, User, Loader2 } from "lucide-react";
+import { processQRScan, getCurrentStaffStatus } from "@/app/actions/attendance";
+import { forceRebindDevice } from "@/app/actions/deviceLocks";
+import { 
+  Camera, 
+  CheckCircle2, 
+  ShieldAlert, 
+  Fingerprint, 
+  User, 
+  Loader2, 
+  LogOut, 
+  Smartphone, 
+  RotateCcw,
+  Clock,
+  Check
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function StaffAttendancePage() {
   const [status, setStatus] = useState<"IDLE" | "SCANNING_QR" | "SCANNING_FACE" | "PROCESSING" | "SUCCESS" | "ERROR">("IDLE");
   const [message, setMessage] = useState("");
+  const [isDeviceMismatch, setIsDeviceMismatch] = useState(false);
   const [scannedQR, setScannedQR] = useState("");
   const [deviceId, setDeviceId] = useState("");
   const [countdown, setCountdown] = useState(2);
+
+  const [currentUser, setCurrentUser] = useState<string>("");
+  const [currentRole, setCurrentRole] = useState<string>("");
+  const [staffStatus, setStaffStatus] = useState<{
+    hasRecordToday: boolean;
+    isCurrentlyInStore: boolean;
+    lastCheckIn: string | null;
+    lastCheckOut: string | null;
+  } | null>(null);
   
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Aktif kullanıcıyı çerezden oku
+  useEffect(() => {
+    const rawUser = document.cookie.split("; ").find((c) => c.startsWith("hkn_user="))?.split("=").slice(1).join("=");
+    const rawRole = document.cookie.split("; ").find((c) => c.startsWith("hkn_role="))?.split("=").slice(1).join("=");
+    if (rawUser) {
+      const decodedUser = decodeURIComponent(rawUser);
+      setCurrentUser(decodedUser);
+      setCurrentRole(rawRole ? decodeURIComponent(rawRole) : "");
+      
+      // Canlı yoklama durumunu çek
+      getCurrentStaffStatus(decodedUser).then((st) => setStaffStatus(st));
+    }
+  }, []);
 
   // CANLI GÜVENLİK VE DONDURMA KONTROLÜ
   useEffect(() => {
     const checkSuspension = () => {
-      const rawUser = document.cookie.split("; ").find((c) => c.startsWith("hkn_user="))?.split("=").slice(1).join("=");
-      if (rawUser) {
-        const decodedUser = decodeURIComponent(rawUser);
+      if (currentUser) {
         const systemUsers = JSON.parse(localStorage.getItem("hkn_system_users") || "[]");
-        const activeUser = systemUsers.find((u: any) => u.fullName === decodedUser);
+        const activeUser = systemUsers.find((u: any) => u.fullName === currentUser);
         
         if (activeUser && activeUser.is_suspended) {
           setStatus("ERROR");
@@ -33,7 +68,7 @@ export default function StaffAttendancePage() {
     if (status === "SCANNING_QR") {
        checkSuspension();
     }
-  }, [status]);
+  }, [status, currentUser]);
 
   const qrRef = useRef<Html5Qrcode | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -49,7 +84,32 @@ export default function StaffAttendancePage() {
     }
   }, []);
 
-  // 1. QR Kodu Okuma (Arka Kamera) - Dinamik Yükleme
+  const handleSwitchAccount = () => {
+    document.cookie = "hkn_role=; path=/; max-age=0; SameSite=Lax";
+    document.cookie = "hkn_permissions=; path=/; max-age=0; SameSite=Lax";
+    document.cookie = "hkn_user=; path=/; max-age=0; SameSite=Lax";
+    document.cookie = "hkn_user_id=; path=/; max-age=0; SameSite=Lax";
+    window.location.href = "/login";
+  };
+
+  const handleForceRebind = async () => {
+    if (!currentUser || !deviceId) return;
+    try {
+      const res = await forceRebindDevice(currentUser, deviceId);
+      if (res.success) {
+        setIsDeviceMismatch(false);
+        setStatus("IDLE");
+        setMessage("");
+        alert("Cihaz kilidi bu telefona başarıyla tanımlandı! Artık QR okutabilirsiniz.");
+      } else {
+        alert("Hata: " + res.error);
+      }
+    } catch {
+      alert("İşlem gerçekleştirilemedi.");
+    }
+  };
+
+  // 1. QR Kodu Okuma (Arka Kamera)
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
 
@@ -103,7 +163,6 @@ export default function StaffAttendancePage() {
     if (status === "SCANNING_FACE") {
       setCountdown(2);
       
-      // Desteklenmeyen tarayıcılarda çökmemesi için kontrol
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
          setStatus("ERROR");
          setMessage("Tarayıcınız kamera kullanımını desteklemiyor.");
@@ -128,7 +187,7 @@ export default function StaffAttendancePage() {
             }
           }, 1000);
         })
-        .catch((err) => {
+        .catch(() => {
           setStatus("ERROR");
           setMessage("Ön kamera (selfie) izni alınamadı!");
         });
@@ -155,13 +214,30 @@ export default function StaffAttendancePage() {
       }
       const photoBase64 = canvas.toDataURL("image/jpeg", 0.7);
 
-      let lat = null; let lng = null; try { const pos = await new Promise<GeolocationPosition>((resolve, reject) => { navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }); }); lat = pos.coords.latitude; lng = pos.coords.longitude; } catch(e) { console.warn("Konum alinamadi"); } const res = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng);
+      let lat = null; 
+      let lng = null; 
+      try { 
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => { 
+          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }); 
+        }); 
+        lat = pos.coords.latitude; 
+        lng = pos.coords.longitude; 
+      } catch(e) { 
+        console.warn("Konum alinamadi"); 
+      } 
+      
+      const res = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng, currentUser);
       
       if (res.success) {
         setStatus("SUCCESS");
+        setIsDeviceMismatch(false);
         setMessage(res.message || "İşlem başarılı.");
+        if (currentUser) {
+          getCurrentStaffStatus(currentUser).then((st) => setStaffStatus(st));
+        }
       } else {
         setStatus("ERROR");
+        setIsDeviceMismatch(!!res.isDeviceMismatch);
         setMessage(res.error || "Bir hata oluştu.");
       }
     } catch(err) {
@@ -170,23 +246,99 @@ export default function StaffAttendancePage() {
     }
   };
 
+  const formatClock = (isoStr?: string | null) => {
+    if (!isoStr) return "";
+    return new Date(isoStr).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  };
+
   return (
-    <div className="max-w-md mx-auto py-12 px-4 space-y-6 text-center">
-      <div className="flex justify-center mb-6">
+    <div className="max-w-md mx-auto py-8 px-4 space-y-6 text-center">
+      {/* Aktif Kullanıcı Kartı & Hesap Değiştirme */}
+      {currentUser && (
+        <div className="bg-white/80 backdrop-blur-md border border-slate-200/80 rounded-2xl p-4 shadow-sm flex items-center justify-between text-left">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-orange-500 to-rose-500 text-white font-black flex items-center justify-center text-sm shadow-md shadow-orange-500/20 flex-shrink-0">
+              {currentUser.slice(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Aktif Hesap</div>
+              <div className="text-sm font-black text-slate-900 truncate">{currentUser}</div>
+              <div className="text-[10px] text-slate-500 font-medium">
+                {currentRole === "admin" ? "Sistem Yöneticisi" : "Personel"}
+              </div>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleSwitchAccount}
+            className="h-8 px-2.5 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-bold gap-1 flex-shrink-0 rounded-xl"
+            title="Farklı bir hesapla giriş yap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Çıkış</span>
+          </Button>
+        </div>
+      )}
+
+      {/* Ana Başlık ve İkon */}
+      <div className="flex justify-center pt-2">
         <div className="w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-slate-900/20">
           <Fingerprint className="w-8 h-8" />
         </div>
       </div>
       
-      <h1 className="text-2xl font-black text-slate-900">Personel Giriş / Çıkış</h1>
+      <div>
+        <h1 className="text-2xl font-black text-slate-900">Personel Giriş / Çıkış</h1>
+        <p className="text-xs text-slate-500 font-medium mt-1">
+          HKN Otomotiv Kamera & QR Doğrulama Sistemi
+        </p>
+      </div>
+
+      {/* Canlı Durum Kartı */}
+      {status === "IDLE" && staffStatus && (
+        <div className={`p-4 rounded-2xl border text-sm font-medium transition-all ${
+          staffStatus.isCurrentlyInStore 
+            ? "bg-emerald-50/80 border-emerald-200 text-emerald-900" 
+            : "bg-slate-50/80 border-slate-200 text-slate-700"
+        }`}>
+          <div className="flex items-center justify-center gap-2 font-bold text-base">
+            <span className={`w-3 h-3 rounded-full animate-pulse ${staffStatus.isCurrentlyInStore ? "bg-emerald-500" : "bg-slate-400"}`} />
+            <span>{staffStatus.isCurrentlyInStore ? "Şu An Dükkandasınız" : "Şu An Dükkanda Değilsiniz"}</span>
+          </div>
+
+          <div className="text-xs mt-2 space-y-0.5 text-slate-600">
+            {staffStatus.lastCheckIn && (
+              <div>Giriş Saatiniz: <span className="font-bold text-slate-900">{formatClock(staffStatus.lastCheckIn)}</span></div>
+            )}
+            {staffStatus.lastCheckOut && (
+              <div>Son Çıkış Saatiniz: <span className="font-bold text-slate-900">{formatClock(staffStatus.lastCheckOut)}</span></div>
+            )}
+            {!staffStatus.lastCheckIn && (
+              <div className="text-slate-500">Bugün henüz giriş kaydı oluşturulmadı.</div>
+            )}
+          </div>
+        </div>
+      )}
       
       {status === "IDLE" && (
-        <div className="space-y-6 mt-4">
-          <p className="text-sm text-slate-500 font-medium">
-            Duvarınızdaki QR kodu okutarak giriş veya çıkış işleminizi yapın. Yüz doğrulama otomatik sağlanacaktır.
+        <div className="space-y-4 mt-2">
+          <p className="text-xs text-slate-500 font-medium leading-relaxed">
+            {staffStatus?.isCurrentlyInStore 
+              ? "Dükkandan ayrılırken duvarınızdaki QR kodu okutarak çıkış yapabilirsiniz." 
+              : "Mesaiye başlarken veya geri dönerken duvarınızdaki QR kodu okutarak giriş yapabilirsiniz."}
           </p>
-          <Button onClick={() => setStatus("SCANNING_QR")} className="w-full h-16 text-lg font-bold bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-lg shadow-emerald-600/30">
-            <Camera className="mr-2" /> QR Okutmaya Başla
+
+          <Button 
+            onClick={() => setStatus("SCANNING_QR")} 
+            className={`w-full h-16 text-lg font-bold rounded-2xl shadow-lg transition-all ${
+              staffStatus?.isCurrentlyInStore
+                ? "bg-rose-600 hover:bg-rose-700 shadow-rose-600/30"
+                : "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30"
+            }`}
+          >
+            <Camera className="mr-2 w-5 h-5" /> 
+            {staffStatus?.isCurrentlyInStore ? "Çıkış Yapmak İçin QR Okut" : "Giriş Yapmak İçin QR Okut"}
           </Button>
         </div>
       )}
@@ -229,17 +381,58 @@ export default function StaffAttendancePage() {
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-8 rounded-3xl space-y-4 shadow-lg animate-in zoom-in">
           <CheckCircle2 className="w-20 h-20 mx-auto text-emerald-500" />
           <p className="font-black text-xl">{message}</p>
-          <Button onClick={() => setStatus("IDLE")} className="bg-emerald-600 hover:bg-emerald-700 w-full mt-4 rounded-xl font-bold h-12">Tamam</Button>
+          <Button 
+            onClick={() => setStatus("IDLE")} 
+            className="bg-emerald-600 hover:bg-emerald-700 w-full mt-4 rounded-xl font-bold h-12"
+          >
+            Tamam
+          </Button>
         </div>
       )}
 
       {status === "ERROR" && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 p-8 rounded-3xl space-y-4 shadow-lg animate-in shake">
-          <ShieldAlert className="w-20 h-20 mx-auto text-rose-500" />
-          <p className="font-bold text-lg">{message}</p>
-          <Button onClick={() => setStatus("IDLE")} className="bg-rose-600 hover:bg-rose-700 w-full mt-4 rounded-xl font-bold h-12">Tekrar Dene</Button>
+          <ShieldAlert className="w-16 h-16 mx-auto text-rose-500" />
+          <p className="font-bold text-base">{message}</p>
+          
+          {/* Cihaz uyuşmazlığı durumunda yöneticiye tek tıkla yeni cihaz tanımlama seçeneği */}
+          {isDeviceMismatch && currentRole === "admin" && (
+            <div className="p-3 bg-white/80 border border-rose-200 rounded-2xl space-y-2 text-xs text-left">
+              <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-orange-600" />
+                Yönetici Cihaz Değişimi
+              </div>
+              <p className="text-slate-600 text-[11px]">
+                Bu cihazı hesabınıza bağlamak istiyorsanız aşağıdaki butona tıklayarak eski cihaz kilidini geçersiz kılabilirsiniz:
+              </p>
+              <Button
+                onClick={handleForceRebind}
+                size="sm"
+                className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold h-10 rounded-xl"
+              >
+                Bu Telefonu Hesabıma Kilitle
+              </Button>
+            </div>
+          )}
+
+          <div className="flex gap-2 pt-2">
+            <Button 
+              onClick={() => { setStatus("IDLE"); setIsDeviceMismatch(false); }} 
+              className="bg-rose-600 hover:bg-rose-700 flex-1 rounded-xl font-bold h-12"
+            >
+              Tekrar Dene
+            </Button>
+            <Button
+              onClick={handleSwitchAccount}
+              variant="outline"
+              className="border-rose-300 text-rose-700 hover:bg-rose-100 flex-1 rounded-xl font-bold h-12"
+            >
+              Hesap Değiştir
+            </Button>
+          </div>
         </div>
       )}
     </div>
   );
 }
+

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { removeDeviceLock } from "@/app/actions/deviceLocks";
+import { removeDeviceLock, getAllDeviceLocks, resetAttendanceToday } from "@/app/actions/deviceLocks";
 import {
   getSystemUsers,
   saveSystemUser,
@@ -24,6 +24,9 @@ import {
   X,
   Sparkles,
   Lock,
+  Unlock,
+  RotateCcw,
+  Smartphone,
   ChevronDown,
   ChevronUp,
   ToggleLeft,
@@ -102,7 +105,19 @@ export default function AdminUsersPage() {
     Satış: true, Depo: true, Yönetim: false, Finans: false, Admin: false,
   });
 
-  const loadUsers = async () => setUsers(await getSystemUsers());
+  const [deviceLocks, setDeviceLocks] = useState<Record<string, string>>({});
+
+  const loadUsers = async () => {
+    setUsers(await getSystemUsers());
+    const locksRes = await getAllDeviceLocks();
+    if (locksRes.success && locksRes.data) {
+      const map: Record<string, string> = {};
+      locksRes.data.forEach((l: any) => {
+        if (l.staff_name) map[l.staff_name.trim().toLowerCase()] = l.device_id;
+      });
+      setDeviceLocks(map);
+    }
+  };
 
   useEffect(() => {
     loadUsers();
@@ -304,25 +319,56 @@ export default function AdminUsersPage() {
                           >
                             {u.is_suspended ? 'Aktifleştir' : 'Dondur'}
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={async () => {
-                              if(confirm(u.fullName + " adlı personelin cihaz kilidini kaldırmak istiyor musunuz?")) {
-                                try {
-                                  const { removeDeviceLock } = require("@/app/actions/deviceLocks");
-                                  await removeDeviceLock(u.fullName);
-                                  alert("Cihaz kilidi başarıyla kaldırıldı!");
-                                } catch(e) {
-                                  alert("Supabase cihaz kilidi modülü hazır değil veya bulunamadı.");
-                                }
-                              }
-                            }}
-                            className="h-8 px-2.5 text-xs text-slate-600 hover:bg-slate-50 border-slate-200"
-                            title="Cihaz Kilidini Aç"
-                          >
-                            <Lock className="w-3.5 h-3.5" />
-                          </Button>
+                          {(() => {
+                            const isLocked = !!deviceLocks[u.fullName.trim().toLowerCase()];
+                            return (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={async () => {
+                                    if (confirm(`"${u.fullName}" adlı personelin cihaz kilidini kaldırmak istiyor musunuz?\n\nKilit kaldırıldığında personel yeni bir telefondan QR okutarak sorunsuz giriş yapabilecektir.`)) {
+                                      const res = await removeDeviceLock(u.fullName);
+                                      if (res.success) {
+                                        showToast(`"${u.fullName}" için cihaz kilidi başarıyla kaldırıldı.`);
+                                        loadUsers();
+                                      } else {
+                                        alert("Cihaz kilidi kaldırılamadı: " + (res.error || "Bilinmeyen hata"));
+                                      }
+                                    }
+                                  }}
+                                  className={`h-8 px-2.5 text-xs font-semibold gap-1 ${
+                                    isLocked
+                                      ? 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-300'
+                                      : 'text-slate-500 hover:bg-slate-50 border-slate-200'
+                                  }`}
+                                  title={isLocked ? "Cihaz Kilidi Aktif (Kaldırmak için tıklayın)" : "Cihaz Kilidi Yok (Serbest)"}
+                                >
+                                  {isLocked ? <Lock className="w-3.5 h-3.5 text-amber-600" /> : <Unlock className="w-3.5 h-3.5 text-slate-400" />}
+                                  <span className="hidden sm:inline">{isLocked ? "Kilitli" : "Serbest"}</span>
+                                </Button>
+
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={async () => {
+                                    if (confirm(`"${u.fullName}" adlı personelin BUGÜNKÜ giriş/çıkış yoklama kaydını sıfırlamak istiyor musunuz?\n\n(Bu işlem personelin bugün sıfırdan yeniden giriş yapabilmesini sağlar.)`)) {
+                                      const res = await resetAttendanceToday(u.fullName);
+                                      if (res.success) {
+                                        showToast(`"${u.fullName}" için bugünkü yoklama sıfırlandı.`);
+                                      } else {
+                                        alert("Yoklama sıfırlanamadı: " + (res.error || "Hata"));
+                                      }
+                                    }
+                                  }}
+                                  className="h-8 px-2 text-xs text-indigo-600 hover:bg-indigo-50 border-indigo-200"
+                                  title="Bugünkü Yoklama Kaydını Sıfırla"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </Button>
+                              </>
+                            );
+                          })()}
                           <Button
                             size="sm"
                             variant="outline"
