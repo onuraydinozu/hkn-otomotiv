@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { MOCK_PARTS } from "@/lib/mock-data";
-import { getPartsWithInventory } from "@/lib/supabase/db-service";
+import { getPartsWithInventory, matchPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,13 +77,8 @@ export default function StaffBlindAuditPage() {
   const shelves = ["D1-A-04-02", "D1-B-01-05", "D1-C-10-01", "D1-E-02-04"];
 
   const handleLookup = (code: string) => {
-    const clean = code.trim().toLowerCase();
-    const match = partsCatalog.find(
-      (p) =>
-        p.oem_number.toLowerCase() === clean ||
-        ((p.sku || "") || p.hkn_sku || "").toLowerCase() === clean ||
-        p.barcodes.some((b) => b.toLowerCase() === clean)
-    );
+    const clean = code.trim();
+    const match = partsCatalog.find((p) => matchPart(p, clean));
 
     if (match) {
       setScannedPart(match);

@@ -132,14 +132,14 @@ export default function AdminAuditVariancePage() {
     // Varyansı olan her parça için düzeltme hareketi gönder
     for (const c of comparisons) {
       if (c.variance !== 0) {
-        createCounterTransaction({
+        await createCounterTransaction({
           part_id: c.id,
           type: c.variance > 0 ? "GIRIS" : "SATIS",
           payment_method: "NAKIT_KART",
           quantity: Math.abs(c.variance),
-          unit_price: c.unitPrice,
-          total_price: Math.abs(c.financialImpact),
-          shelf_code: c.shelf,
+          unit_price: c.unitPrice || 0,
+          total_price: Math.abs(c.financialImpact) || 0,
+          shelf_code: c.shelf || "GENEL",
           notes: `Kör Sayım Düzeltmesi (Fark: ${c.variance > 0 ? "+" : ""}${c.variance} Adet)`,
         });
       }

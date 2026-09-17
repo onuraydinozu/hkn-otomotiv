@@ -18,8 +18,8 @@ export interface AccountRecord {
 export interface CounterTransactionPayload {
   part_id: string;
   account_id?: string | null;
-  type: "SATIS" | "GIRIS";
-  payment_method: "NAKIT_KART" | "USTA_CARI" | "TEDARIKCI_FATURA";
+  type: "SATIS" | "GIRIS" | "RETURN_IN" | "ADJUSTMENT" | "OUT" | "IN";
+  payment_method: "NAKIT_KART" | "USTA_CARI" | "TEDARIKCI_FATURA" | "CASH" | "CREDIT_CARD" | "CARI";
   quantity: number;
   unit_price: number;
   total_price: number;
@@ -27,7 +27,67 @@ export interface CounterTransactionPayload {
   notes?: string;
 }
 
-// 1. TÜM PARÇALARI VE GÜNCEL STOKLARI GETİR
+// ─── ARAMA VE BARKOD EŞLEŞTİRME YARDIMCISI ─────────────────────────────────────
+export function matchPart(part: PartWithInventory, query: string): boolean {
+  if (!part || !query) return false;
+  const rawClean = query.trim().toLowerCase();
+  if (!rawClean) return false;
+
+  const noPunct = (str: string) => (str || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const searchClean = noPunct(rawClean);
+
+  const oemClean = noPunct(part.oem_number);
+  const skuClean = noPunct(part.sku || part.hkn_sku || "");
+  const barcodeClean = noPunct(part.barcode || "");
+  const nameClean = (part.name || "").toLowerCase();
+  const brandClean = (part.brand || "").toLowerCase();
+  const locClean = noPunct(part.locations?.[0]?.location_code || "");
+
+  // 1. Doğrudan veya arındırılmış tam eşleşmeler (Barkod / OEM / SKU)
+  if (oemClean === searchClean || skuClean === searchClean || barcodeClean === searchClean) {
+    return true;
+  }
+
+  // 2. Barcodes dizisi varsa içindeki kodlar
+  if (Array.isArray(part.barcodes)) {
+    for (const b of part.barcodes) {
+      const bClean = noPunct(b);
+      if (bClean === searchClean || (searchClean.length >= 3 && bClean.includes(searchClean))) {
+        return true;
+      }
+    }
+  }
+
+  // 3. Alt dize (substring) kontrolü
+  if (searchClean.length >= 3) {
+    if (oemClean.includes(searchClean) || searchClean.includes(oemClean)) return true;
+    if (skuClean.includes(searchClean) || searchClean.includes(skuClean)) return true;
+    if (barcodeClean.includes(searchClean) || searchClean.includes(barcodeClean)) return true;
+    if (locClean && locClean === searchClean) return true;
+  }
+
+  // 4. Çok kelimeli isim / marka araması (Örn: "golf 7 ön balata")
+  const tokens = rawClean.split(/\s+/).filter(Boolean);
+  if (tokens.length > 0) {
+    const fullText = [
+      part.name,
+      part.brand,
+      part.category,
+      part.oem_number,
+      part.sku,
+      part.hkn_sku,
+      part.barcode,
+      part.locations?.[0]?.location_code
+    ].filter(Boolean).join(" ").toLowerCase();
+
+    const allTokensMatch = tokens.every(token => fullText.includes(token));
+    if (allTokensMatch) return true;
+  }
+
+  return false;
+}
+
+// 1. TÜM PARÇALARI VE GÜNCEL STOKLARI GETİR (Supabase parts + locations)
 export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
   const supabase = createClient();
 
@@ -36,67 +96,61 @@ export async function getPartsWithInventory(): Promise<PartWithInventory[]> {
       .from("parts")
       .select(`
         *,
-        inventory_stocks (
+        locations (
           id,
-          quantity,
-          status,
-          warehouse_locations (
-            id,
-            location_code,
-            zone
-          )
+          code,
+          description
         )
       `)
       .order("created_at", { ascending: false });
 
-    if (partsError || !parts || parts.length === 0) {
-      console.warn("Supabase parts fetch fallback to mock data:", partsError?.message);
+    if (partsError) {
+      console.warn("Supabase parts fetch error:", partsError.message);
+      return MOCK_PARTS;
+    }
+
+    if (!parts || parts.length === 0) {
       return MOCK_PARTS;
     }
 
     return parts.map((p: any) => {
-      const stocks = p.inventory_stocks || [];
-      const totalStock = stocks.reduce((acc: number, s: any) => acc + (s.quantity || 0), 0);
-      const availableStock = stocks
-        .filter((s: any) => s.status === "AVAILABLE")
-        .reduce((acc: number, s: any) => acc + (s.quantity || 0), 0);
-      const quarantineStock = stocks
-        .filter((s: any) => s.status === "QUARANTINE")
-        .reduce((acc: number, s: any) => acc + (s.quantity || 0), 0);
-
-      const locations = stocks.map((s: any) => ({
-        location_id: s.warehouse_locations?.id || "loc-genel",
-        location_code: s.warehouse_locations?.location_code || "B-02",
-        quantity: s.quantity || 0,
-        status: s.status || "AVAILABLE",
-      }));
+      const stock = Number(p.stock_quantity) || 0;
+      const locCode = p.locations?.code || "GENEL";
+      const locId = p.locations?.id || p.location_id || "loc-genel";
+      
+      const barcodeList = [p.barcode, p.oem_number, p.sku].filter(Boolean);
 
       return {
         id: p.id,
-        hkn_sku: p.hkn_sku,
+        sku: p.sku || p.hkn_sku || "",
+        hkn_sku: p.sku || p.hkn_sku || "",
         name: p.name,
         description: p.description || "",
-        brand: p.brand,
-        oem_number: p.oem_number,
+        brand: p.brand || "Orijinal / Muadil",
+        oem_number: p.oem_number || "",
+        barcode: p.barcode || "",
+        barcodes: Array.from(new Set(barcodeList)),
         superseded_by_id: p.superseded_by_id || null,
-        category: p.category,
+        category: p.category || "Genel Parça",
         condition: p.condition || "NEW_AFTERMARKET",
         unit: p.unit || "ADET",
-        cost_price: Number(p.cost_price) || 0,
-        sale_price: Number(p.sale_price) || 0,
-        critical_stock_threshold: p.critical_stock_threshold || 3,
+        cost_price: Number(p.purchase_price_eur ? Math.round(p.purchase_price_eur * 38) : p.cost_price) || 0,
+        purchase_price_eur: Number(p.purchase_price_eur) || 0,
+        sale_price: Number(p.sale_price_try || p.sale_price) || 0,
+        sale_price_try: Number(p.sale_price_try || p.sale_price) || 0,
+        critical_stock_threshold: Number(p.critical_stock_threshold) || 3,
         created_at: p.created_at,
         updated_at: p.updated_at,
-        total_stock: totalStock,
-        available_stock: availableStock,
-        quarantine_stock: quarantineStock,
-        barcodes: p.barcodes || [],
-        locations: locations.length > 0 ? locations : [
+        stock_quantity: stock,
+        total_stock: stock,
+        available_stock: stock,
+        quarantine_stock: 0,
+        locations: [
           {
-            location_id: "loc-genel",
-            location_code: "B-02",
-            quantity: availableStock,
-            status: "AVAILABLE",
+            location_id: locId,
+            location_code: locCode,
+            quantity: stock,
+            status: "AVAILABLE" as const,
           }
         ],
         compatibility: p.compatibility || [],
@@ -180,55 +234,62 @@ export async function getAccounts(): Promise<AccountRecord[]> {
   }
 }
 
-// 3. SATIŞ VEYA MAL KABUL HAREKETİ KAYDET (Otomatik Trigger Çalışır)
+// 3. SATIŞ VEYA MAL KABUL HAREKETİ KAYDET (Otomatik Trigger + Güvenilir Stok Senkronizasyonu)
 export async function createCounterTransaction(payload: CounterTransactionPayload) {
   const supabase = createClient();
-  let mappedType = "IN";
-  if (payload.type === "SATIS") mappedType = "OUT";
+  
+  let mappedType: "IN" | "OUT" | "RETURN_IN" | "ADJUSTMENT" = "IN";
+  if (payload.type === "SATIS" || payload.type === "OUT") mappedType = "OUT";
+  else if (payload.type === "RETURN_IN") mappedType = "RETURN_IN";
+  else if (payload.type === "ADJUSTMENT") mappedType = "ADJUSTMENT";
+  else mappedType = "IN";
 
-  let mappedPayment = "CASH";
-  if (payload.payment_method === "USTA_CARI" || payload.payment_method === "TEDARIKCI_FATURA") mappedPayment = "CARI";
+  let mappedPayment: "CASH" | "CREDIT_CARD" | "CARI" = "CASH";
+  if (payload.payment_method === "USTA_CARI" || payload.payment_method === "TEDARIKCI_FATURA" || payload.payment_method === "CARI") {
+    mappedPayment = "CARI";
+  } else if (payload.payment_method === "CREDIT_CARD") {
+    mappedPayment = "CREDIT_CARD";
+  } else {
+    mappedPayment = "CASH";
+  }
+
+  const qty = Number(payload.quantity) || 1;
+  const unitPrice = Number(payload.unit_price) || 0;
+  const totalPrice = Number(payload.total_price) || (unitPrice * qty);
 
   try {
-    const { data, error } = await supabase
+    // 1. Transaction tablosuna ekle
+    const { data: txData, error: txError } = await supabase
       .from("transactions")
       .insert([{
          part_id: payload.part_id,
          customer_id: payload.account_id || null,
          type: mappedType,
          payment_method: mappedPayment,
-         quantity: payload.quantity,
-         unit_price: payload.unit_price,
-         total_price: payload.total_price
+         quantity: qty,
+         unit_price: unitPrice,
+         total_price: totalPrice
       }])
       .select()
       .single();
 
-    if (error) return { success: false, error: error.message };
-    
-    // ENTEGRE STOK DÜŞÜŞÜ (MANUEL TETİK)
-    const { data: stocks } = await supabase.from("inventory_stocks").select("*").eq("part_id", payload.part_id).eq("status", "AVAILABLE");
-    if (stocks && stocks.length > 0) {
-      const stockRow = stocks[0];
-      if (mappedType === "OUT") {
-        await supabase.from("inventory_stocks").update({ quantity: Math.max(0, stockRow.quantity - payload.quantity) }).eq("id", stockRow.id);
-      } else {
-        await supabase.from("inventory_stocks").update({ quantity: stockRow.quantity + payload.quantity }).eq("id", stockRow.id);
-      }
-    } else if (mappedType === "IN") {
-      // Create new stock row if none exists
-      const { data: loc } = await supabase.from("warehouse_locations").select("id").limit(1);
-      if (loc && loc.length > 0) {
-         await supabase.from("inventory_stocks").insert({
-           part_id: payload.part_id,
-           warehouse_location_id: loc[0].id,
-           quantity: payload.quantity,
-           status: "AVAILABLE"
-         });
-      }
+    if (txError) {
+      console.error("Transaction insert error:", txError);
+      return { success: false, error: txError.message };
     }
 
-    return { success: true, data };
+    // 2. Parçanın güncel stoğunu çek
+    const { data: currentPart } = await supabase
+      .from("parts")
+      .select("stock_quantity")
+      .eq("id", payload.part_id)
+      .single();
+
+    return { 
+      success: true, 
+      data: txData, 
+      newStock: currentPart ? currentPart.stock_quantity : undefined 
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Bilinmeyen hata" };
   }
@@ -261,7 +322,7 @@ export async function submitAuditRecords(
   }
 }
 
-// 5. YENİ PARÇA OLUŞTUR (Supabase'e Ekle)
+// 5. YENİ PARÇA OLUŞTUR (Supabase parts + locations + initial transaction)
 export async function createPartInDb(part: {
   hkn_sku: string;
   oem_number: string;
@@ -272,48 +333,67 @@ export async function createPartInDb(part: {
   initial_quantity: number;
   critical_threshold: number;
   sale_price: number;
+  barcode?: string;
 }) {
   const supabase = createClient();
   try {
-    let locationId = null;
-    if (part.shelf_code) {
-       const { data: locData } = await supabase.from("locations").select("id").eq("code", part.shelf_code).single();
-       if (locData) locationId = locData.id;
-       else {
-         const { data: newLoc } = await supabase.from("locations").insert({ code: part.shelf_code, description: "Otomatik eklendi" }).select().single();
-         if (newLoc) locationId = newLoc.id;
-       }
+    let locationId: string | null = null;
+    const cleanShelf = (part.shelf_code || "GENEL").trim().toUpperCase();
+
+    if (cleanShelf) {
+      const { data: locData } = await supabase.from("locations").select("id").eq("code", cleanShelf).maybeSingle();
+      if (locData) {
+        locationId = locData.id;
+      } else {
+        const { data: newLoc } = await supabase.from("locations").insert({ code: cleanShelf, description: "Otomatik eklendi" }).select().single();
+        if (newLoc) locationId = newLoc.id;
+      }
     }
 
+    const cleanOem = (part.oem_number || "").trim().toUpperCase();
+    const cleanSku = (part.hkn_sku || ("HKN-" + Math.floor(1000 + Math.random() * 9000))).trim().toUpperCase();
+    const cleanBarcode = (part.barcode || cleanOem).trim().toUpperCase();
+    const salePrice = Number(part.sale_price) || 0;
+    const initQty = Number(part.initial_quantity) || 0;
+
+    // Önce parts tablosuna 0 stokla ekle (Transaction trigger'ı başlangıç stoğunu ekleyecek)
     const { data: newPart, error: partError } = await supabase
       .from("parts")
       .insert([{
-          sku: part.hkn_sku || ("HKN-" + Date.now()),
-          oem_number: part.oem_number,
-          name: part.name,
-          brand: part.brand,
-          purchase_price_eur: Math.round((part.sale_price || 0) * 0.65) / 35,
-          sale_price_try: part.sale_price || 0,
-          stock_quantity: part.initial_quantity || 0,
+          sku: cleanSku,
+          oem_number: cleanOem,
+          name: part.name.trim(),
+          brand: part.brand?.trim() || "Orijinal / Muadil",
+          barcode: cleanBarcode,
+          purchase_price_eur: Math.round((salePrice * 0.65) / 38 * 100) / 100,
+          sale_price_try: salePrice,
+          stock_quantity: 0,
           location_id: locationId
       }])
       .select()
       .single();
 
-    if (partError) return { success: false, error: partError.message };
+    if (partError) {
+      console.error("createPartInDb error:", partError);
+      return { success: false, error: partError.message };
+    }
     
-    if (part.initial_quantity > 0) {
-       await supabase.from("transactions").insert([{
-         part_id: newPart.id,
-         type: "IN",
-         payment_method: "CASH",
-         quantity: part.initial_quantity,
-         unit_price: newPart.sale_price_try,
-         total_price: newPart.sale_price_try * part.initial_quantity
-       }]);
+    // Eğer başlangıç stoğu varsa, hareket tablosu üzerinden stoğu tetikle
+    if (initQty > 0) {
+      await supabase.from("transactions").insert([{
+        part_id: newPart.id,
+        type: "IN",
+        payment_method: "CASH",
+        quantity: initQty,
+        unit_price: salePrice,
+        total_price: salePrice * initQty
+      }]);
+
+      // Garanti güncelleme (trigger gecikmelerine karşı)
+      await supabase.from("parts").update({ stock_quantity: initQty }).eq("id", newPart.id);
     }
 
-    return { success: true, data: newPart };
+    return { success: true, data: { ...newPart, stock_quantity: initQty } };
   } catch (err: any) {
     return { success: false, error: err?.message || "Bilinmeyen hata" };
   }
@@ -346,7 +426,7 @@ export async function createAccountInDb(account: {
 // 7. CARİ TAHSİLAT / ÖDEME İŞLEMİ
 export async function processAccountPayment(
   accountId: string,
-  amount: number, // Pozitif tahsilat, Negatif ödeme
+  amount: number,
   type: "TAHSILAT" | "ODEME"
 ) {
   const supabase = createClient();
@@ -376,28 +456,24 @@ export async function processAccountPayment(
   }
 }
 
-// 7. PARÇAYA YENİ BARKOD EKLE (Barkod Eşleştirme)
+// 8. PARÇAYA YENİ BARKOD EKLE / GÜNCELLE
 export async function addBarcodeToPart(partId: string, newBarcode: string) {
   const supabase = createClient();
   try {
-    const { data: part } = await supabase
+    const clean = newBarcode.trim().toUpperCase();
+    const { error } = await supabase
       .from("parts")
-      .select("barcodes")
-      .eq("id", partId)
-      .maybeSingle();
+      .update({ barcode: clean, updated_at: new Date().toISOString() })
+      .eq("id", partId);
 
-    const currentBarcodes = part?.barcodes || [];
-    if (!currentBarcodes.includes(newBarcode)) {
-      const updated = [...currentBarcodes, newBarcode];
-      await supabase.from("parts").update({ barcodes: updated }).eq("id", partId);
-    }
+    if (error) return { success: false, error: error.message };
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message };
   }
 }
 
-// 8. HAREKET GEÇMİŞİ (counter_transactions + parts join)
+// 9. HAREKET GEÇMİŞİ (transactions + parts + customers join)
 export interface TransactionHistoryItem {
   id: string;
   created_at: string;
@@ -412,13 +488,14 @@ export interface TransactionHistoryItem {
   part_name: string;
   part_sku: string;
   part_oem: string;
+  customer_name?: string;
 }
 
 export async function getTransactionHistory(limit = 100): Promise<TransactionHistoryItem[]> {
   const supabase = createClient();
   try {
     const { data, error } = await supabase
-      .from("counter_transactions")
+      .from("transactions")
       .select(`
         id,
         created_at,
@@ -427,13 +504,16 @@ export async function getTransactionHistory(limit = 100): Promise<TransactionHis
         unit_price,
         total_price,
         payment_method,
-        notes,
-        shelf_code,
         part_id,
+        customer_id,
         parts (
           name,
-          hkn_sku,
-          oem_number
+          sku,
+          oem_number,
+          barcode
+        ),
+        customers (
+          name
         )
       `)
       .order("created_at", { ascending: false })
@@ -447,17 +527,18 @@ export async function getTransactionHistory(limit = 100): Promise<TransactionHis
     return data.map((row: any) => ({
       id: row.id,
       created_at: row.created_at,
-      type: row.type,
+      type: row.type === "OUT" ? "SATIS" : (row.type === "IN" ? "GIRIS" : row.type),
       quantity: row.quantity || 0,
       unit_price: Number(row.unit_price) || 0,
       total_price: Number(row.total_price) || 0,
       payment_method: row.payment_method || "",
-      notes: row.notes || null,
-      shelf_code: row.shelf_code || null,
+      notes: null,
+      shelf_code: null,
       part_id: row.part_id,
       part_name: row.parts?.name || "Bilinmeyen Parça",
-      part_sku: row.parts?.hkn_sku || "-",
+      part_sku: row.parts?.sku || "-",
       part_oem: row.parts?.oem_number || "-",
+      customer_name: row.customers?.name || undefined,
     }));
   } catch (err: any) {
     console.error("Transaction history error:", err);

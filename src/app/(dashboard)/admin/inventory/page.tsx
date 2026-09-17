@@ -224,7 +224,7 @@ export default function AdminInventoryPage() {
   };
 
   // ── Yeni Parça Ekleme ────────────────────────────────────────────────────
-  const handleAddPartSubmit = (e: React.FormEvent) => {
+  const handleAddPartSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPart.name || !newPart.oem_number) return;
 
@@ -268,51 +268,65 @@ export default function AdminInventoryPage() {
 
     const targetShelf = (newPart.shelf.trim() || "GENEL").toUpperCase();
 
-    createPartInDb({
+    const res = await createPartInDb({
       hkn_sku: sku,
       oem_number: newPart.oem_number.toUpperCase().trim(),
-      name: newPart.name,
-      brand: newPart.brand || "Orijinal / Muadil",
+      name: newPart.name.trim(),
+      brand: newPart.brand?.trim() || "Orijinal / Muadil",
       category: newPart.category,
       shelf_code: targetShelf,
       initial_quantity: Number(newPart.quantity),
       critical_threshold: Number(newPart.critical_threshold),
       sale_price: Number(newPart.sale_price),
+      barcode: newPart.oem_number.toUpperCase().trim(),
     });
+
+    if (res.success && res.data) {
+      created.id = res.data.id;
+      created.stock_quantity = res.data.stock_quantity ?? Number(newPart.quantity);
+      created.available_stock = res.data.stock_quantity ?? Number(newPart.quantity);
+      created.total_stock = res.data.stock_quantity ?? Number(newPart.quantity);
+    }
 
     setData((prev) => [created, ...prev]);
     setIsAddModalOpen(false);
     setNewPart({ name: "", brand: "", oem_number: "", hkn_sku: "", category: "Fren Sistemi", shelf: "", quantity: 10, critical_threshold: 3, sale_price: 750 });
-    showToast(`"${created.name}" envantere başarıyla eklendi (Raf: ${targetShelf}).`);
+    showToast(`"${created.name}" envantere başarıyla eklendi (Raf: ${targetShelf}, Stok: ${created.available_stock}).`);
   };
 
   // ── Hızlı Stok Güncelleme ────────────────────────────────────────────────
-  const handleStockUpdate = (partId: string, delta: number) => {
+  const handleStockUpdate = async (partId: string, delta: number) => {
     const part = data.find((p) => p.id === partId);
     if (!part) return;
 
-    createCounterTransaction({
+    const res = await createCounterTransaction({
       part_id: part.id,
       type: delta > 0 ? "GIRIS" : "SATIS",
       payment_method: "NAKIT_KART",
       quantity: Math.abs(delta),
-      unit_price: part.sale_price_try,
+      unit_price: part.sale_price_try || part.sale_price || 0,
       total_price: 0,
       shelf_code: part.locations[0]?.location_code ?? "GENEL",
       notes: "Hızlı Stok Düzeltme (Admin)",
     });
 
+    const newStock = res.newStock !== undefined ? res.newStock : Math.max(0, part.available_stock + delta);
     setData((prev) =>
       prev.map((item) => {
         if (item.id === partId) {
-          const newStock = Math.max(0, item.available_stock + delta);
-          const updated = { ...item, available_stock: newStock, total_stock: Math.max(0, item.total_stock + delta) };
+          const updated = { 
+            ...item, 
+            available_stock: newStock, 
+            total_stock: newStock, 
+            stock_quantity: newStock 
+          };
           if (selectedPart?.id === partId) setSelectedPart(updated);
           return updated;
         }
         return item;
       })
     );
+    showToast(`Stok güncellendi: ${part.name} (Yeni Stok: ${newStock})`);
   };
 
   // ── Filtreleme ────────────────────────────────────────────────────────────
@@ -335,17 +349,26 @@ export default function AdminInventoryPage() {
   const columns = useMemo<ColumnDef<PartWithInventory>[]>(
     () => [
       {
-        accessorKey: "hkn_sku",
-        header: "HKN SKU",
-        cell: (info) => (
-          <span className="font-mono font-bold text-xs text-slate-900 px-2 py-1 rounded-md bg-white/80 border border-slate-200 shadow-sm">
-            {info.getValue() as string}
-          </span>
+        id: "sku_and_barcode",
+        header: "SKU / Barkod",
+        accessorFn: (row) => `${row.sku || row.hkn_sku || ""} ${row.barcode || ""} ${row.barcodes?.join(" ") || ""}`,
+        cell: ({ row }) => (
+          <div className="flex flex-col gap-0.5">
+            <span className="font-mono font-bold text-xs text-slate-900 px-2 py-0.5 rounded-md bg-white/80 border border-slate-200 shadow-sm w-fit">
+              {row.original.sku || row.original.hkn_sku || "-"}
+            </span>
+            {row.original.barcode ? (
+              <span className="font-mono text-[10px] text-slate-500 font-medium">
+                {row.original.barcode}
+              </span>
+            ) : null}
+          </div>
         ),
       },
       {
-        accessorKey: "name",
+        id: "name_col",
         header: "Parça Adı & Kategori",
+        accessorFn: (row) => `${row.name} ${row.brand} ${row.category} ${row.oem_number}`,
         cell: ({ row }) => (
           <div>
             <button

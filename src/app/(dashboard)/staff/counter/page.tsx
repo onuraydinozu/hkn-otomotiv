@@ -7,7 +7,8 @@ import {
   getAccounts,
   AccountRecord,
   createCounterTransaction,
-  createPartInDb
+  createPartInDb,
+  matchPart
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
@@ -195,66 +196,56 @@ export default function CounterAndStockEntryPage() {
     }, 1200);
   };
 
-  // Anlık Arama ve Akıllı Araç/Model Öneri Listesi ("Golf 7 balata" uyumlu - Option 2)
+  // Anlık Arama ve Akıllı Araç/Model/Barkod Arama
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
-    const clean = val.trim().toLowerCase();
+    const clean = val.trim();
     if (!clean) {
       setMatchedParts([]);
       return;
     }
 
-    const tokens = clean.split(/\s+/).filter(Boolean);
-
-    const matches = partsCatalog.filter((p) => {
-      const searchableText = [
-        p.oem_number,
-        (p.sku || p.hkn_sku || ""),
-        p.name,
-        p.brand,
-        p.category,
-        ...(p.barcodes || []),
-        ...(p.compatibility || []).map((c) => `${c.make} ${c.model} ${c.engine_code || ""} ${c.years || ""}`),
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      return tokens.every((token) => searchableText.includes(token));
-    });
+    const matches = partsCatalog.filter((p) => matchPart(p, clean));
 
     setMatchedParts(matches);
     if (matches.length > 0) {
       setActivePart(matches[0]);
-      setSalePriceOverride(matches[0].sale_price);
+      setSalePriceOverride(matches[0].sale_price || matches[0].sale_price_try || 0);
     }
   };
 
   // Hızlı Stok Girişi (+1, +5) (Option 1)
   const handleQuickAddStock = async (qty: number) => {
     if (!activePart) return;
-    createCounterTransaction({
+    const cost = activePart.cost_price || Math.round((activePart.sale_price || 0) * 0.65) || 0;
+    
+    const res = await createCounterTransaction({
       part_id: activePart.id,
       type: "GIRIS",
       payment_method: "TEDARIKCI_FATURA",
       quantity: qty,
-      unit_price: activePart.cost_price || 0 || Math.round(activePart.sale_price || 0 * 0.65),
-      total_price: (activePart.cost_price || 0 || Math.round(activePart.sale_price || 0 * 0.65)) * qty,
-      shelf_code: activePart.locations[0]?.location_code ?? "B-02",
+      unit_price: cost,
+      total_price: cost * qty,
+      shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
       notes: "Hızlı Stok Girişi",
     });
 
-    const newQty = activePart.available_stock + qty;
-    setActivePart({
+    if (!res.success) {
+      showToast(`Stok girişi hatası: ${res.error}`);
+      return;
+    }
+
+    const newQty = res.newStock !== undefined ? res.newStock : (activePart.available_stock + qty);
+    const updated = {
       ...activePart,
       available_stock: newQty,
-      total_stock: activePart.total_stock + qty,
-    });
+      total_stock: newQty,
+      stock_quantity: newQty,
+    };
+
+    setActivePart(updated);
     setPartsCatalog((prev) =>
-      prev.map((p) =>
-        p.id === activePart.id
-          ? { ...p, available_stock: newQty, total_stock: p.total_stock + qty }
-          : p
-      )
+      prev.map((p) => (p.id === activePart.id ? updated : p))
     );
     playBeep();
     showToast(`+${qty} stok eklendi! Yeni Stok: ${newQty}`);
@@ -267,44 +258,28 @@ export default function CounterAndStockEntryPage() {
     setMatchedParts([]);
     setSaleQty(1);
     setEntryQty(5);
-    setSalePriceOverride(part.sale_price);
+    setSalePriceOverride(part.sale_price || part.sale_price_try || 0);
   };
 
   // Barkod veya QR Okutulduğunda (Kamera veya El Terminali)
   const handleBarcodeScanned = (code: string) => {
     if (!code) return;
-    const rawClean = code.trim().toLowerCase();
-    // Parçanın barkod veya OEM içinde geçip geçmediğini derinlemesine tara
-    const match = partsCatalog.find((p) => {
-      const oemClean = p.oem_number.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const skuClean = (p.sku || p.hkn_sku || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const searchClean = rawClean.replace(/[^a-z0-9]/g, "");
-
-      return (
-        p.oem_number.toLowerCase() === rawClean ||
-        (p.sku || p.hkn_sku || "").toLowerCase() === rawClean ||
-        (searchClean && (oemClean.includes(searchClean) || searchClean.includes(oemClean))) ||
-        (searchClean && (skuClean.includes(searchClean) || searchClean.includes(skuClean))) ||
-        p.barcodes.some((b) => {
-          const bClean = b.toLowerCase().replace(/[^a-z0-9]/g, "");
-          return b.toLowerCase() === rawClean || (searchClean && (bClean.includes(searchClean) || searchClean.includes(bClean)));
-        })
-      );
-    });
+    const clean = code.trim();
+    const match = partsCatalog.find((p) => matchPart(p, clean));
 
     if (match) {
       setActivePart(match);
-      setSalePriceOverride(match.sale_price);
+      setSalePriceOverride(match.sale_price || match.sale_price_try || 0);
       playBeep();
-      showToast(`Barkod Okundu: ${match.name} (Raf: ${match.locations[0]?.location_code ?? "B-02"})`);
+      showToast(`Barkod Okundu: ${match.name} (Raf: ${match.locations[0]?.location_code ?? "GENEL"}, Stok: ${match.available_stock})`);
     } else {
       setQuickPartForm((prev) => ({
         ...prev,
-        oem_number: code.trim().toUpperCase(),
+        oem_number: clean.toUpperCase(),
       }));
       setIsQuickAddOpen(true);
       playBeep();
-      showToast(`"${code}" kodlu yeni parça kartı açılıyor...`);
+      showToast(`"${clean}" kodlu yeni parça kartı açılıyor...`);
     }
   };
 
@@ -312,7 +287,8 @@ export default function CounterAndStockEntryPage() {
   const handleConfirmSale = async (method: "CASH" | "USTA") => {
     if (!activePart) return;
 
-    if (activePart.available_stock < saleQty) {
+    const numSaleQty = Number(saleQty) || 1;
+    if (activePart.available_stock < numSaleQty) {
       showToast("Yetersiz stok! Satış yapılamaz.");
       return;
     }
@@ -320,67 +296,66 @@ export default function CounterAndStockEntryPage() {
     // Seçili carinin Supabase ID'sini bul
     const matchedAccount = liveAccounts.find((a) => a.name === selectedUsta);
 
-    const finalPrice = salePriceOverride || activePart.sale_price || 0;
+    const finalPrice = Number(salePriceOverride) || Number(activePart.sale_price) || Number(activePart.sale_price_try) || 0;
 
     // Supabase trigger'ını tetikle
-    createCounterTransaction({
+    const res = await createCounterTransaction({
       part_id: activePart.id,
       account_id: method === "USTA" ? matchedAccount?.id : null,
       type: "SATIS",
       payment_method: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
-      quantity: saleQty,
+      quantity: numSaleQty,
       unit_price: finalPrice,
-      total_price: finalPrice * saleQty,
-      shelf_code: activePart.locations[0]?.location_code ?? "B-02",
+      total_price: finalPrice * numSaleQty,
+      shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
       notes: method === "USTA" ? `${selectedUsta} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
     });
 
-    // Anlık UI güncelle
-    setActivePart((prev) =>
-      prev
-        ? {
-            ...prev,
-            available_stock: prev.available_stock - saleQty,
-            total_stock: prev.total_stock - saleQty,
-          }
-        : null
-    );
+    if (!res.success) {
+      showToast(`Satış hatası: ${res.error}`);
+      return;
+    }
+
+    const newStock = res.newStock !== undefined ? res.newStock : Math.max(0, activePart.available_stock - numSaleQty);
+    const updated = {
+      ...activePart,
+      available_stock: newStock,
+      total_stock: newStock,
+      stock_quantity: newStock,
+    };
+
+    setActivePart(updated);
+    setPartsCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    const total = activePart.sale_price || 0 * saleQty;
+    const total = finalPrice * numSaleQty;
 
     const newTx: TransactionLog = {
       id: `tx-${Date.now()}`,
       time: now,
       partName: activePart.name,
-      sku: (activePart.sku || activePart.hkn_sku || ""),
+      sku: activePart.sku || activePart.hkn_sku || "",
       oem: activePart.oem_number,
       shelf: activePart.locations[0]?.location_code ?? "GENEL",
-      qty: saleQty,
+      qty: numSaleQty,
       totalPrice: total,
       type: "SATIS",
       paymentMethod: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
       accountName: method === "USTA" ? selectedUsta : undefined,
     };
 
-    setTransactions([newTx, ...transactions]);
-    setIsSaleModalOpen(false);
-    setPaymentChoice(null);
+    setTransactions((prev) => [newTx, ...prev]);
     playBeep();
-
-    if (method === "CASH") {
-      showToast(`Satış Yapıldı: ${total.toLocaleString("tr-TR")} ₺ tahsil edildi (Supabase Kaydedildi).`);
-    } else {
-      showToast(`${total.toLocaleString("tr-TR")} ₺ "${selectedUsta}" carisine yazıldı (Supabase Tetiklendi).`);
-    }
+    showToast(`SATIŞ BAŞARILI: ${numSaleQty} Adet ${activePart.name} satıldı. Kalan: ${newStock}`);
+    setIsSaleModalOpen(false);
     resetSearchAndFocus();
   };
-
 
   // 2. Stok Girişi Onayı (Mal Kabul)
   const handleConfirmStockEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activePart || entryQty <= 0) return;
+    const numEntryQty = Number(entryQty) || 1;
+    if (!activePart || numEntryQty <= 0) return;
 
     const supplierDisplay = entrySupplier.trim() || "Genel Tedarikçi";
     const targetShelf = entryShelf.trim()
@@ -390,41 +365,48 @@ export default function CounterAndStockEntryPage() {
       (a) => a.name.toLowerCase() === entrySupplier.trim().toLowerCase()
     );
 
+    const cost = activePart.cost_price || Math.round((activePart.sale_price || activePart.sale_price_try || 0) * 0.65) || 0;
+
     // Supabase trigger'ını tetikle
-    createCounterTransaction({
+    const res = await createCounterTransaction({
       part_id: activePart.id,
       account_id: matchedSupplier?.id ?? null,
       type: "GIRIS",
       payment_method: "TEDARIKCI_FATURA",
-      quantity: entryQty,
-      unit_price: activePart.cost_price || 0,
-      total_price: activePart.cost_price || 0 * entryQty,
+      quantity: numEntryQty,
+      unit_price: cost,
+      total_price: cost * numEntryQty,
       shelf_code: targetShelf,
       notes: `Mal Kabul - ${supplierDisplay} (Belge: ${entryDocNo || "-"})`,
     });
 
-    // Stok artır
-    setActivePart((prev) =>
-      prev
-        ? {
-            ...prev,
-            available_stock: prev.available_stock + entryQty,
-            total_stock: prev.total_stock + entryQty,
-          }
-        : null
-    );
+    if (!res.success) {
+      showToast(`Mal kabul hatası: ${res.error}`);
+      return;
+    }
+
+    const newStock = res.newStock !== undefined ? res.newStock : (activePart.available_stock + numEntryQty);
+    const updated = {
+      ...activePart,
+      available_stock: newStock,
+      total_stock: newStock,
+      stock_quantity: newStock,
+    };
+
+    setActivePart(updated);
+    setPartsCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    const total = activePart.cost_price || 0 * entryQty;
+    const total = cost * numEntryQty;
 
     const newTx: TransactionLog = {
       id: `tx-${Date.now()}`,
       time: now,
       partName: activePart.name,
-      sku: (activePart.sku || activePart.hkn_sku || ""),
+      sku: activePart.sku || activePart.hkn_sku || "",
       oem: activePart.oem_number,
       shelf: targetShelf,
-      qty: entryQty,
+      qty: numEntryQty,
       totalPrice: total,
       type: "GIRIS",
       accountName: supplierDisplay,
@@ -432,7 +414,7 @@ export default function CounterAndStockEntryPage() {
 
     setTransactions([newTx, ...transactions]);
     playBeep();
-    showToast(`+${entryQty} adet ${activePart.name} stoğa alındı (Raf: ${targetShelf}, Tedarikçi: ${supplierDisplay})`);
+    showToast(`+${numEntryQty} adet ${activePart.name} stoğa alındı (Raf: ${targetShelf}, Tedarikçi: ${supplierDisplay})`);
     setEntryQty(1);
     setEntryDocNo("");
   };
@@ -444,32 +426,39 @@ export default function CounterAndStockEntryPage() {
 
     const sku = `HKN-${Math.floor(1000 + Math.random() * 9000)}`;
     const targetShelf = quickPartForm.shelf.trim() ? quickPartForm.shelf.trim().toUpperCase() : "GENEL";
+    const initQty = Number(quickPartForm.quantity) || 0;
+    const sPrice = Number(quickPartForm.sale_price) || 0;
+    const cleanOem = quickPartForm.oem_number.toUpperCase().trim();
 
     const newPartRecord: PartWithInventory = {
       id: `p-${Date.now()}`,
+      sku: sku,
       hkn_sku: sku,
-      name: quickPartForm.name,
+      name: quickPartForm.name.trim(),
       description: "Hızlı tezgâh kaydı",
-      brand: quickPartForm.brand || "Orijinal / Muadil",
-      oem_number: quickPartForm.oem_number.toUpperCase().trim(),
+      brand: quickPartForm.brand?.trim() || "Orijinal / Muadil",
+      oem_number: cleanOem,
+      barcode: cleanOem,
       superseded_by_id: null,
       category: quickPartForm.category,
       condition: "NEW_AFTERMARKET",
       unit: "ADET",
-      cost_price: Math.round(quickPartForm.sale_price * 0.65),
-      sale_price: Number(quickPartForm.sale_price),
-      critical_stock_threshold: Number(quickPartForm.critical_threshold),
+      cost_price: Math.round(sPrice * 0.65),
+      sale_price: sPrice,
+      sale_price_try: sPrice,
+      critical_stock_threshold: Number(quickPartForm.critical_threshold) || 3,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      total_stock: Number(quickPartForm.quantity),
-      available_stock: Number(quickPartForm.quantity),
+      stock_quantity: initQty,
+      total_stock: initQty,
+      available_stock: initQty,
       quarantine_stock: 0,
-      barcodes: [quickPartForm.oem_number.toUpperCase().trim()],
+      barcodes: [cleanOem],
       locations: [
         {
           location_id: `loc-${Date.now()}`,
           location_code: targetShelf,
-          quantity: Number(quickPartForm.quantity),
+          quantity: initQty,
           status: "AVAILABLE",
         },
       ],
@@ -477,22 +466,30 @@ export default function CounterAndStockEntryPage() {
     };
 
     // Supabase kaydet
-    createPartInDb({
+    const res = await createPartInDb({
       hkn_sku: sku,
-      oem_number: quickPartForm.oem_number.toUpperCase().trim(),
-      name: quickPartForm.name,
-      brand: quickPartForm.brand || "Orijinal / Muadil",
+      oem_number: cleanOem,
+      name: quickPartForm.name.trim(),
+      brand: quickPartForm.brand?.trim() || "Orijinal / Muadil",
       category: quickPartForm.category,
       shelf_code: targetShelf,
-      initial_quantity: Number(quickPartForm.quantity),
-      critical_threshold: Number(quickPartForm.critical_threshold),
-      sale_price: Number(quickPartForm.sale_price),
+      initial_quantity: initQty,
+      critical_threshold: Number(quickPartForm.critical_threshold) || 3,
+      sale_price: sPrice,
+      barcode: cleanOem,
     });
+
+    if (res.success && res.data) {
+      newPartRecord.id = res.data.id;
+      newPartRecord.stock_quantity = res.data.stock_quantity ?? initQty;
+      newPartRecord.available_stock = res.data.stock_quantity ?? initQty;
+      newPartRecord.total_stock = res.data.stock_quantity ?? initQty;
+    }
 
     setPartsCatalog((prev) => [newPartRecord, ...prev]);
     setActivePart(newPartRecord);
     setIsQuickAddOpen(false);
-    showToast(`"${newPartRecord.name}" eklendi ve seçildi (Raf: ${targetShelf})`);
+    showToast(`"${newPartRecord.name}" eklendi ve seçildi (Raf: ${targetShelf}, Stok: ${newPartRecord.available_stock})`);
   };
 
   return (

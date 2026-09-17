@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
 import { MOCK_PARTS } from "@/lib/mock-data";
-import { getPartsWithInventory, createCounterTransaction, createPartInDb, addBarcodeToPart } from "@/lib/supabase/db-service";
+import { getPartsWithInventory, createCounterTransaction, createPartInDb, addBarcodeToPart, matchPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,37 +73,23 @@ export default function StaffScannerPage() {
   ]);
 
   // Canlı Supabase Verilerini Çek
-  useEffect(() => {
-    async function loadLiveParts() {
-      const parts = await getPartsWithInventory();
-      if (parts && parts.length > 0) {
-        setCatalog(parts);
-      }
+  const loadLiveParts = async () => {
+    const parts = await getPartsWithInventory();
+    if (parts && parts.length > 0) {
+      setCatalog(parts);
     }
+  };
+
+  useEffect(() => {
     loadLiveParts();
   }, []);
 
   const lookupBarcode = (code: string) => {
     if (!code) return;
-    const rawClean = code.trim().toLowerCase();
+    const cleanCode = code.trim();
     setActionMessage(null);
 
-    const match = catalog.find((p) => {
-      const oemClean = p.oem_number.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const skuClean = p.hkn_sku.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const searchClean = rawClean.replace(/[^a-z0-9]/g, "");
-
-      return (
-        p.oem_number.toLowerCase() === rawClean ||
-        p.hkn_sku.toLowerCase() === rawClean ||
-        (searchClean && (oemClean.includes(searchClean) || searchClean.includes(oemClean))) ||
-        (searchClean && (skuClean.includes(searchClean) || searchClean.includes(skuClean))) ||
-        p.barcodes.some((b) => {
-          const bClean = b.toLowerCase().replace(/[^a-z0-9]/g, "");
-          return b.toLowerCase() === rawClean || (searchClean && (bClean.includes(searchClean) || searchClean.includes(bClean)));
-        })
-      );
-    });
+    const match = catalog.find((p) => matchPart(p, cleanCode));
 
     if (match) {
       setActivePart({ ...match });
@@ -111,7 +97,7 @@ export default function StaffScannerPage() {
       setActionQty(1);
     } else {
       setActivePart(null);
-      setUnknownScannedCode(code.trim().toUpperCase());
+      setUnknownScannedCode(cleanCode.toUpperCase());
       setNewCardForm((prev) => ({
         ...prev,
         name: "",
@@ -127,32 +113,38 @@ export default function StaffScannerPage() {
 
     const sku = `HKN-${Math.floor(1000 + Math.random() * 9000)}`;
     const shelfCode = (newCardForm.shelf.trim() || "GENEL").toUpperCase();
+    const initQty = Number(newCardForm.initialQty) || 1;
+    const salePrice = Number(newCardForm.salePrice) || 500;
 
     const created: PartWithInventory = {
       id: `p-${Date.now()}`,
+      sku: sku,
       hkn_sku: sku,
       name: newCardForm.name.trim(),
       description: "Hızlı barkod kaydı",
       brand: newCardForm.brand.trim() || "Orijinal / Muadil",
       oem_number: unknownScannedCode,
+      barcode: unknownScannedCode,
       superseded_by_id: null,
       category: newCardForm.category,
       condition: "NEW_AFTERMARKET",
       unit: "ADET",
-      cost_price: Math.round(Number(newCardForm.salePrice) * 0.65),
-      sale_price: Number(newCardForm.salePrice),
+      cost_price: Math.round(salePrice * 0.65),
+      sale_price: salePrice,
+      sale_price_try: salePrice,
       critical_stock_threshold: 3,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      total_stock: Number(newCardForm.initialQty),
-      available_stock: Number(newCardForm.initialQty),
+      stock_quantity: initQty,
+      total_stock: initQty,
+      available_stock: initQty,
       quarantine_stock: 0,
       barcodes: [unknownScannedCode],
       locations: [
         {
           location_id: `loc-${Date.now()}`,
           location_code: shelfCode,
-          quantity: Number(newCardForm.initialQty),
+          quantity: initQty,
           status: "AVAILABLE",
         },
       ],
@@ -160,17 +152,25 @@ export default function StaffScannerPage() {
     };
 
     // Supabase'e kaydet
-    createPartInDb({
+    const res = await createPartInDb({
       hkn_sku: sku,
       oem_number: unknownScannedCode,
       name: newCardForm.name.trim(),
       brand: newCardForm.brand.trim() || "Orijinal / Muadil",
       category: newCardForm.category,
       shelf_code: shelfCode,
-      initial_quantity: Number(newCardForm.initialQty),
+      initial_quantity: initQty,
       critical_threshold: 3,
-      sale_price: Number(newCardForm.salePrice),
+      sale_price: salePrice,
+      barcode: unknownScannedCode,
     });
+
+    if (res.success && res.data) {
+      created.id = res.data.id;
+      created.stock_quantity = res.data.stock_quantity ?? initQty;
+      created.available_stock = res.data.stock_quantity ?? initQty;
+      created.total_stock = res.data.stock_quantity ?? initQty;
+    }
 
     setCatalog((prev) => [created, ...prev]);
     setActivePart(created);
@@ -185,11 +185,16 @@ export default function StaffScannerPage() {
     const targetPart = catalog.find((p) => p.id === selectedExistingId);
     if (!targetPart) return;
 
-    addBarcodeToPart(targetPart.id, unknownScannedCode);
+    const res = await addBarcodeToPart(targetPart.id, unknownScannedCode);
+    if (!res.success) {
+      setActionMessage(`Barkod bağlama hatası: ${res.error}`);
+      return;
+    }
 
     const updatedPart = {
       ...targetPart,
-      barcodes: [...(targetPart.barcodes || []), unknownScannedCode],
+      barcode: unknownScannedCode,
+      barcodes: Array.from(new Set([...(targetPart.barcodes || []), unknownScannedCode])),
     };
 
     setCatalog((prev) => prev.map((p) => (p.id === selectedExistingId ? updatedPart : p)));
@@ -206,7 +211,7 @@ export default function StaffScannerPage() {
     }
   };
 
-  const handleStockAction = (type: "IN" | "OUT" | "QUARANTINE") => {
+  const handleStockAction = async (type: "IN" | "OUT" | "QUARANTINE") => {
     if (!activePart || actionQty <= 0) return;
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
@@ -218,72 +223,86 @@ export default function StaffScannerPage() {
       }
 
       // Supabase kaydet
-      createCounterTransaction({
+      const res = await createCounterTransaction({
         part_id: activePart.id,
         type: "SATIS",
         payment_method: "NAKIT_KART",
         quantity: actionQty,
-        unit_price: activePart.sale_price,
-        total_price: activePart.sale_price * actionQty,
-        shelf_code: activePart.locations[0]?.location_code ?? "B-02",
+        unit_price: activePart.sale_price || activePart.sale_price_try || 0,
+        total_price: (activePart.sale_price || activePart.sale_price_try || 0) * actionQty,
+        shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
         notes: "Barkod Terminali Hızlı Çıkış",
       });
 
-      setActivePart((prev) =>
-        prev
-          ? {
-              ...prev,
-              available_stock: prev.available_stock - actionQty,
-              total_stock: prev.total_stock - actionQty,
-            }
-          : null
-      );
+      if (!res.success) {
+        setActionMessage(`Çıkış hatası: ${res.error}`);
+        return;
+      }
+
+      const newQty = res.newStock !== undefined ? res.newStock : Math.max(0, activePart.available_stock - actionQty);
+      const updated = {
+        ...activePart,
+        available_stock: newQty,
+        total_stock: newQty,
+        stock_quantity: newQty,
+      };
+
+      setActivePart(updated);
+      setCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
+
       setRecentLogs((prev) => [
         {
           id: `log-${Date.now()}`,
           time: now,
           partName: activePart.name,
-          sku: activePart.hkn_sku,
+          sku: activePart.sku || activePart.hkn_sku || "",
           action: "ÇIKIŞ",
           qty: actionQty,
         },
         ...prev,
       ]);
-      setActionMessage(`Başarılı: ${actionQty} ${activePart.unit} ${activePart.name} çıkışı yapıldı.`);
+      setActionMessage(`Başarılı: ${actionQty} ${activePart.unit} ${activePart.name} çıkışı yapıldı. Kalan stok: ${newQty}`);
     } else if (type === "IN") {
       // Supabase kaydet
-      createCounterTransaction({
+      const res = await createCounterTransaction({
         part_id: activePart.id,
         type: "GIRIS",
         payment_method: "TEDARIKCI_FATURA",
         quantity: actionQty,
-        unit_price: activePart.cost_price,
-        total_price: activePart.cost_price * actionQty,
-        shelf_code: activePart.locations[0]?.location_code ?? "B-02",
+        unit_price: activePart.cost_price || 0,
+        total_price: (activePart.cost_price || 0) * actionQty,
+        shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
         notes: "Barkod Terminali Hızlı Stok Girişi",
       });
 
-      setActivePart((prev) =>
-        prev
-          ? {
-              ...prev,
-              available_stock: prev.available_stock + actionQty,
-              total_stock: prev.total_stock + actionQty,
-            }
-          : null
-      );
+      if (!res.success) {
+        setActionMessage(`Giriş hatası: ${res.error}`);
+        return;
+      }
+
+      const newQty = res.newStock !== undefined ? res.newStock : (activePart.available_stock + actionQty);
+      const updated = {
+        ...activePart,
+        available_stock: newQty,
+        total_stock: newQty,
+        stock_quantity: newQty,
+      };
+
+      setActivePart(updated);
+      setCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
+
       setRecentLogs((prev) => [
         {
           id: `log-${Date.now()}`,
           time: now,
           partName: activePart.name,
-          sku: activePart.hkn_sku,
+          sku: activePart.sku || activePart.hkn_sku || "",
           action: "GİRİŞ",
           qty: actionQty,
         },
         ...prev,
       ]);
-      setActionMessage(`Başarılı: +${actionQty} ${activePart.unit} ${activePart.name} stoğa alındı.`);
+      setActionMessage(`Başarılı: +${actionQty} ${activePart.unit} ${activePart.name} stoğa alındı. Yeni stok: ${newQty}`);
     } else if (type === "QUARANTINE") {
       if (activePart.available_stock < actionQty) {
         setActionMessage("Karantinaya alınacak serbest stok yetersiz!");
@@ -398,7 +417,10 @@ export default function StaffScannerPage() {
                   </div>
                   <h2 className="text-xl font-extrabold text-slate-900 mt-1">{activePart.name}</h2>
                   <p className="text-xs text-slate-500 font-mono">
-                    SKU: <strong className="text-slate-900">{activePart.hkn_sku}</strong> | OEM: <strong className="text-slate-900">{activePart.oem_number}</strong>
+                    SKU: <strong className="text-slate-900">{activePart.sku || activePart.hkn_sku}</strong> | OEM: <strong className="text-slate-900">{activePart.oem_number}</strong>
+                    {activePart.barcode ? (
+                      <> | Barkod: <strong className="text-slate-900">{activePart.barcode}</strong></>
+                    ) : null}
                   </p>
                 </div>
 

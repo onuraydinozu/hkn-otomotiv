@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
-import { getPartsWithInventory, createCounterTransaction } from "@/lib/supabase/db-service";
+import { getPartsWithInventory, createCounterTransaction, matchPart } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,25 +47,10 @@ export default function YedpaBranchPage() {
 
   const lookupBarcode = (code: string) => {
     if (!code) return;
-    const rawClean = code.trim().toLowerCase();
+    const cleanCode = code.trim();
     setActionMessage(null);
 
-    const match = catalog.find((p) => {
-      const oemClean = p.oem_number.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const skuClean = p.hkn_sku.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const searchClean = rawClean.replace(/[^a-z0-9]/g, "");
-
-      return (
-        p.oem_number.toLowerCase() === rawClean ||
-        p.hkn_sku.toLowerCase() === rawClean ||
-        (searchClean && (oemClean.includes(searchClean) || searchClean.includes(oemClean))) ||
-        (searchClean && (skuClean.includes(searchClean) || searchClean.includes(skuClean))) ||
-        p.barcodes.some((b) => {
-          const bClean = b.toLowerCase().replace(/[^a-z0-9]/g, "");
-          return b.toLowerCase() === rawClean || (searchClean && (bClean.includes(searchClean) || searchClean.includes(bClean)));
-        })
-      );
-    });
+    const match = catalog.find((p) => matchPart(p, cleanCode));
 
     if (match) {
       setActivePart({ ...match });
@@ -95,12 +80,12 @@ export default function YedpaBranchPage() {
     }
 
     // Supabase trigger'ını tetikle
-    createCounterTransaction({
+    await createCounterTransaction({
       part_id: activePart.id,
       type: delta > 0 ? "GIRIS" : "SATIS",
       payment_method: "NAKIT_KART",
       quantity: Math.abs(delta),
-      unit_price: activePart.sale_price || 0,
+      unit_price: activePart.sale_price || activePart.sale_price_try || 0,
       total_price: 0,
       shelf_code: "YEDPA",
       notes: delta > 0 ? "Yedpa Şubeye Stok Eklendi" : "Yedpa Şubeden Stok Çıkışı",

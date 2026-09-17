@@ -5,6 +5,17 @@ import { revalidatePath } from "next/cache"
 
 export async function searchParts(query: string) {
   const supabase = await createClient();
+  const clean = (query || "").trim();
+  if (!clean) {
+    const { data } = await supabase
+      .from("parts")
+      .select(`
+        id, sku, oem_number, name, brand, barcode, sale_price_try, stock_quantity,
+        locations ( code )
+      `)
+      .limit(20);
+    return { success: true, data: data || [], error: null };
+  }
   
   // Trigram search implementation
   const { data, error } = await supabase
@@ -13,7 +24,7 @@ export async function searchParts(query: string) {
       id, sku, oem_number, name, brand, barcode, sale_price_try, stock_quantity,
       locations ( code )
     `)
-    .or(`oem_number.ilike.%${query}%,name.ilike.%${query}%,barcode.eq.${query},sku.eq.${query}`)
+    .or(`oem_number.ilike.%${clean}%,name.ilike.%${clean}%,barcode.ilike.%${clean}%,sku.ilike.%${clean}%`)
     .limit(20);
 
   if (error) {
