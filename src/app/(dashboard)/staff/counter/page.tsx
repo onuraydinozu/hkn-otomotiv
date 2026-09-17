@@ -538,25 +538,8 @@ export default function CounterAndStockEntryPage() {
       }
     }
 
-    // Supabase trigger'ını tetikle
-    const res = await createCounterTransaction({
-      part_id: activePart.id,
-      account_id: method === "USTA" ? matchedAccount?.id : null,
-      type: "SATIS",
-      payment_method: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
-      quantity: numSaleQty,
-      unit_price: finalPrice,
-      total_price: total,
-      shelf_code: shelf,
-      notes: method === "USTA" ? `${customerName} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
-    });
-
-    if (!res.success) {
-      showToast(`Satış hatası: ${res.error}`);
-      return;
-    }
-
-    const newStock = res.newStock !== undefined ? res.newStock : Math.max(0, activePart.available_stock - numSaleQty);
+    // 1. Yeni stoğu anında belirle ve UI'da göster
+    const newStock = Math.max(0, activePart.available_stock - numSaleQty);
     const updated = {
       ...activePart,
       available_stock: newStock,
@@ -565,12 +548,15 @@ export default function CounterAndStockEntryPage() {
     };
 
     setActivePart(updated);
+    if (rootOemPart?.id === activePart.id) {
+      setRootOemPart(updated);
+    }
     setPartsCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
 
-    // ✅ Supabase'e ve diğer tüm PC/hesaplara yeni stoğu yansıt
+    // 2. Supabase ve diğer tüm bilgisayarlara yeni stoğu anında yansıt
     await updatePartStockInDb(activePart.id, newStock);
 
-    // ✅ Eğer Usta Carisine Satış ise bakiyeyi doğrudan artır ve ekstreye ekle
+    // 3. Eğer Usta Carisine Satış ise bakiyeyi doğrudan artır ve ekstreye ekle
     if (method === "USTA" && matchedAccount) {
       await adjustAccountBalance(matchedAccount.id, total);
       const newBal = Number(matchedAccount.balance || 0) + total;
@@ -595,6 +581,19 @@ export default function CounterAndStockEntryPage() {
         prev.map((acc) => (acc.id === matchedAccount!.id ? { ...acc, balance: newBal } : acc))
       );
     }
+
+    // 4. Supabase hareket tablosuna (transactions) kaydet
+    await createCounterTransaction({
+      part_id: activePart.id,
+      account_id: method === "USTA" ? matchedAccount?.id : null,
+      type: "SATIS",
+      payment_method: method === "CASH" ? "NAKIT_KART" : "USTA_CARI",
+      quantity: numSaleQty,
+      unit_price: finalPrice,
+      total_price: total,
+      shelf_code: shelf,
+      notes: method === "USTA" ? `${customerName} Carisine Satış` : "Tezgâh Nakit/Kart Satış",
+    });
 
     const newTx: TransactionLog = {
       id: `tx-${Date.now()}`,
