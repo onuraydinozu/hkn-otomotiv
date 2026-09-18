@@ -240,13 +240,14 @@ export default function AdminUsersPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600">
-              <tr>
-                <th className="px-5 py-3.5">Ad Soyad</th>
-                <th className="px-5 py-3.5">Kullanıcı Adı</th>
-                <th className="px-5 py-3.5">Güvenlik</th>
-                <th className="px-5 py-3.5">Rol</th>
-                <th className="px-5 py-3.5">Aktif İzinler</th>
-                <th className="px-5 py-3.5 text-right">İşlem</th>
+              <tr className="text-[11px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                <th className="px-5 py-3">Personel</th>
+                <th className="px-5 py-3">Kullanıcı Adı / E-Posta</th>
+                <th className="px-5 py-3">Telefon</th>
+                <th className="px-5 py-3">Giriş Parolası</th>
+                <th className="px-5 py-3">Rol</th>
+                <th className="px-5 py-3">Modül İzinleri</th>
+                <th className="px-5 py-3 text-right">İşlemler</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -259,6 +260,7 @@ export default function AdminUsersPage() {
                       <span className="font-bold text-slate-900 block">{u.fullName}</span>
                     </td>
                     <td className="px-5 py-4 font-mono text-xs text-slate-700">{u.email}</td>
+                    <td className="px-5 py-4 text-xs text-slate-600 font-mono">{u.phone || "—"}</td>
                     <td className="px-5 py-4 text-xs">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-mono text-[11px] font-bold border border-slate-200">
                         <Lock className="w-3 h-3 text-slate-500" />
@@ -454,6 +456,10 @@ export default function AdminUsersPage() {
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Giriş Parolası *</label>
                   <Input type="text" required placeholder="••••••••" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} className="h-10 liquid-glass-input text-xs font-mono" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Telefon Numarası</label>
+                  <Input placeholder="0532 123 45 67" value={formData.phone || ""} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} className="h-10 liquid-glass-input text-xs font-mono" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Temel Rol</label>

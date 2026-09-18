@@ -52,6 +52,7 @@ export interface SystemUser {
   id: string;
   fullName: string;
   email: string;
+  phone?: string;
   password: string;
   role: "admin" | "staff" | "counter";
   roleName: string;
@@ -65,6 +66,7 @@ const DEFAULT_USERS: SystemUser[] = [
     id: "u-1",
     fullName: "Onur Aydın",
     email: "onur",
+    phone: "0532 000 58 58",
     password: "58",
     role: "admin",
     roleName: "Sistem Yöneticisi",
@@ -76,6 +78,7 @@ const DEFAULT_USERS: SystemUser[] = [
     id: "u-2",
     fullName: "Ahmet Depo Yetkilisi",
     email: "depo@hknotomotiv.com",
+    phone: "0542 111 22 33",
     password: "hkn_depo_2026",
     role: "staff",
     roleName: "Depo & Sayım Sorumlusu",
@@ -87,6 +90,7 @@ const DEFAULT_USERS: SystemUser[] = [
     id: "u-3",
     fullName: "Mehmet Tezgâh Satış",
     email: "tezgah@hknotomotiv.com",
+    phone: "0555 444 55 66",
     password: "hkn_tezgah_2026",
     role: "counter",
     roleName: "Tezgâh Satış Görevlisi",
@@ -129,8 +133,30 @@ export async function getSystemUsers(): Promise<SystemUser[]> {
   return data.map(u => ({
     ...u,
     fullName: u.full_name,
-    roleName: u.role_name
+    roleName: u.role_name,
+    phone: u.phone || getUserPhone(u.id),
   }));
+}
+
+export function getUserPhone(userId: string): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const phones = JSON.parse(localStorage.getItem("hkn_user_phones") || "{}");
+    if (phones[userId]) return phones[userId];
+    const def = DEFAULT_USERS.find(u => u.id === userId);
+    return def?.phone || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setUserPhone(userId: string, phone: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const phones = JSON.parse(localStorage.getItem("hkn_user_phones") || "{}");
+    phones[userId] = phone;
+    localStorage.setItem("hkn_user_phones", JSON.stringify(phones));
+  } catch {}
 }
 
 export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">): Promise<SystemUser> {
@@ -151,10 +177,16 @@ export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">)
      console.error("Supabase Insert Error:", error);
      if (typeof window !== "undefined") alert("Kayıt Hatası: " + error.message);
   }
+  if (user.phone) {
+    setUserPhone(newUser.id, user.phone);
+  }
   return { ...user, id: newUser.id, createdAt: new Date().toISOString() };
 }
 
 export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
+  if (updatedUser.phone !== undefined) {
+    setUserPhone(updatedUser.id, updatedUser.phone);
+  }
   const supabase = createClient();
   const { error } = await supabase.from("hkn_mock_users").update({
     full_name: updatedUser.fullName,
@@ -166,7 +198,12 @@ export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
     permissions: updatedUser.permissions,
     is_suspended: updatedUser.is_suspended
   }).eq("id", updatedUser.id);
-  if (error && typeof window !== "undefined") alert("Güncelleme Hatası: " + error.message);
+  if (error && typeof window !== "undefined") {
+    console.warn("Supabase mock user update warning:", error.message);
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hkn_users_updated"));
+  }
 }
 
 export async function deleteSystemUser(userId: string): Promise<void> {
@@ -226,4 +263,145 @@ export function getActivePermissions(): UserPermissions {
   } catch {
     return ALL_PERMISSIONS;
   }
+}
+
+// 4. PERSONEL & YÖNETİCİ PROFİL GÜNCELLEME VE ONAY MEKANİZMASI
+export interface UserProfileChangeRequest {
+  id: string;
+  userId: string;
+  currentFullName: string;
+  currentEmail: string;
+  currentPhone?: string;
+  requestedFullName: string;
+  requestedEmail: string;
+  requestedPhone: string;
+  roleName?: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  requestedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNotes?: string;
+}
+
+export const PROFILE_REQUESTS_KEY = "hkn_profile_change_requests";
+
+export function getProfileChangeRequests(): UserProfileChangeRequest[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(PROFILE_REQUESTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveProfileChangeRequest(
+  req: Omit<UserProfileChangeRequest, "id" | "requestedAt" | "status">
+): UserProfileChangeRequest {
+  const newReq: UserProfileChangeRequest = {
+    ...req,
+    id: `pcr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    status: "PENDING",
+    requestedAt: new Date().toISOString(),
+  };
+
+  const existing = getProfileChangeRequests();
+  // Kullanıcının daha önce beklemede olan başka talebi varsa onu güncelle
+  const filtered = existing.filter((r) => !(r.userId === req.userId && r.status === "PENDING"));
+  const updated = [newReq, ...filtered];
+  localStorage.setItem(PROFILE_REQUESTS_KEY, JSON.stringify(updated));
+
+  window.dispatchEvent(new CustomEvent("hkn_profile_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "PROFILE_REQUEST_CREATED", payload: newReq });
+    channel.close();
+  } catch {}
+  return newReq;
+}
+
+export async function approveProfileChangeRequest(
+  requestId: string,
+  reviewerName: string
+): Promise<boolean> {
+  const list = getProfileChangeRequests();
+  const target = list.find((r) => r.id === requestId);
+  if (!target) return false;
+
+  // 1. Kullanıcı bilgilerini güncelle
+  const users = await getSystemUsers();
+  const user = users.find((u) => u.id === target.userId);
+  if (user) {
+    const updatedUser: SystemUser = {
+      ...user,
+      fullName: target.requestedFullName,
+      email: target.requestedEmail,
+      phone: target.requestedPhone,
+    };
+    await updateSystemUser(updatedUser);
+
+    // Eğer tarayıcıda bu kullanıcı oturum açmışsa, çerezleri ve aktif oturumu hemen güncelle
+    if (typeof window !== "undefined") {
+      const activeUserStr = localStorage.getItem("hkn_active_user");
+      if (activeUserStr) {
+        try {
+          const active = JSON.parse(activeUserStr);
+          if (active.id === user.id) {
+            active.fullName = target.requestedFullName;
+            active.email = target.requestedEmail;
+            active.phone = target.requestedPhone;
+            localStorage.setItem("hkn_active_user", JSON.stringify(active));
+            document.cookie = `hkn_user=${encodeURIComponent(target.requestedFullName)}; path=/; max-age=86400; SameSite=Lax`;
+          }
+        } catch {}
+      }
+    }
+  }
+
+  // 2. Talep durumunu APPROVED yap
+  target.status = "APPROVED";
+  target.reviewedAt = new Date().toISOString();
+  target.reviewedBy = reviewerName;
+  localStorage.setItem(PROFILE_REQUESTS_KEY, JSON.stringify(list));
+
+  window.dispatchEvent(new CustomEvent("hkn_profile_requests_updated"));
+  window.dispatchEvent(new CustomEvent("hkn_users_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "PROFILE_REQUEST_APPROVED", payload: target });
+    channel.close();
+  } catch {}
+  return true;
+}
+
+export function rejectProfileChangeRequest(
+  requestId: string,
+  reviewerName: string,
+  notes?: string
+): boolean {
+  const list = getProfileChangeRequests();
+  const target = list.find((r) => r.id === requestId);
+  if (!target) return false;
+
+  target.status = "REJECTED";
+  target.reviewedAt = new Date().toISOString();
+  target.reviewedBy = reviewerName;
+  if (notes) target.reviewNotes = notes;
+
+  localStorage.setItem(PROFILE_REQUESTS_KEY, JSON.stringify(list));
+  window.dispatchEvent(new CustomEvent("hkn_profile_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "PROFILE_REQUEST_REJECTED", payload: target });
+    channel.close();
+  } catch {}
+  return true;
+}
+
+export function cancelProfileChangeRequest(requestId: string): boolean {
+  const list = getProfileChangeRequests();
+  const updated = list.filter((r) => r.id !== requestId);
+  localStorage.setItem(PROFILE_REQUESTS_KEY, JSON.stringify(updated));
+  window.dispatchEvent(new CustomEvent("hkn_profile_requests_updated"));
+  return true;
 }

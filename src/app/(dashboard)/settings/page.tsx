@@ -1,0 +1,646 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  User,
+  Mail,
+  Phone,
+  Shield,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Save,
+  Send,
+  RotateCcw,
+  Sparkles,
+  Info,
+  Check,
+  X,
+  Building2,
+  Calendar,
+} from "lucide-react";
+import {
+  SystemUser,
+  UserProfileChangeRequest,
+  getSystemUsers,
+  updateSystemUser,
+  getProfileChangeRequests,
+  saveProfileChangeRequest,
+  approveProfileChangeRequest,
+  rejectProfileChangeRequest,
+  cancelProfileChangeRequest,
+} from "@/lib/app-state";
+
+export default function SettingsProfilePage() {
+  const [activeUser, setActiveUser] = useState<SystemUser | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  // Form states
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+
+  // Requests state
+  const [allRequests, setAllRequests] = useState<UserProfileChangeRequest[]>([]);
+  const [activePendingRequest, setActivePendingRequest] = useState<UserProfileChangeRequest | null>(null);
+
+  // UI status
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<"profile" | "requests">("profile");
+
+  // Load current user and requests
+  const loadData = async () => {
+    if (typeof window === "undefined") return;
+
+    // Read cookie for role
+    const roleMatch = document.cookie.match(/hkn_role=([^;]+)/);
+    const role = roleMatch ? roleMatch[1] : "staff";
+    setIsAdmin(role === "admin");
+
+    // Read active user name/id
+    const userMatch = document.cookie.match(/hkn_user=([^;]+)/);
+    const userName = userMatch ? decodeURIComponent(userMatch[1]) : "";
+
+    const users = await getSystemUsers();
+    // Match by fullName or role
+    let found = users.find((u) => u.fullName.toLowerCase() === userName.toLowerCase());
+    if (!found && role === "admin") {
+      found = users.find((u) => u.role === "admin") || users[0];
+    } else if (!found) {
+      found = users.find((u) => u.role === "staff") || users[0];
+    }
+
+    if (found) {
+      setActiveUser(found);
+      setFullName(found.fullName);
+      setEmail(found.email || "");
+      setPhone(found.phone || "");
+
+      // Check requests
+      const requests = getProfileChangeRequests();
+      setAllRequests(requests);
+
+      const myPending = requests.find(
+        (r) => (r.userId === found.id || r.currentFullName === found.fullName) && r.status === "PENDING"
+      );
+      setActivePendingRequest(myPending || null);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+
+    // Listen for broadcast events
+    const handleUpdate = () => {
+      loadData();
+    };
+
+    window.addEventListener("hkn_profile_requests_updated", handleUpdate);
+    window.addEventListener("hkn_users_updated", handleUpdate);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+      bc = new BroadcastChannel("hkn_stock_channel");
+      bc.onmessage = (ev) => {
+        if (ev.data?.type === "PROFILE_REQUEST_UPDATED" || ev.data?.type === "USERS_UPDATED") {
+          loadData();
+        }
+      };
+    }
+
+    return () => {
+      window.removeEventListener("hkn_profile_requests_updated", handleUpdate);
+      window.removeEventListener("hkn_users_updated", handleUpdate);
+      if (bc) bc.close();
+    };
+  }, []);
+
+  // Admin Direct Save
+  const handleAdminSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeUser) return;
+    if (!fullName.trim()) {
+      setMessage({ type: "error", text: "İsim ve soyisim alanı boş bırakılamaz." });
+      return;
+    }
+
+    setSubmitting(true);
+    setMessage(null);
+    try {
+      await updateSystemUser({
+        ...activeUser,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+      });
+
+      // Update cookie
+      document.cookie = `hkn_user=${encodeURIComponent(fullName.trim())}; path=/; max-age=86400; SameSite=Lax`;
+
+      setMessage({ type: "success", text: "Profil bilgileriniz anında güncellendi ve sisteme işlendi." });
+      await loadData();
+    } catch (err: any) {
+      setMessage({ type: "error", text: "Güncelleme sırasında hata oluştu: " + err.message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Staff Submit For Approval
+  const handleStaffSubmitRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeUser) return;
+    if (!fullName.trim()) {
+      setMessage({ type: "error", text: "İsim ve soyisim alanı boş bırakılamaz." });
+      return;
+    }
+
+    // Has anything changed?
+    const hasChanges =
+      fullName.trim() !== activeUser.fullName ||
+      email.trim() !== (activeUser.email || "") ||
+      phone.trim() !== (activeUser.phone || "");
+
+    if (!hasChanges) {
+      setMessage({ type: "info", text: "Herhangi bir değişiklik yapmadınız." });
+      return;
+    }
+
+    setSubmitting(true);
+    setMessage(null);
+    try {
+      await saveProfileChangeRequest({
+        userId: activeUser.id,
+        currentFullName: activeUser.fullName,
+        currentEmail: activeUser.email || "",
+        currentPhone: activeUser.phone || "",
+        requestedFullName: fullName.trim(),
+        requestedEmail: email.trim(),
+        requestedPhone: phone.trim(),
+        roleName: activeUser.role === "admin" ? "Yönetici" : "Personel",
+      });
+
+      setMessage({
+        type: "success",
+        text: "Güncelleme talebiniz başarıyla yönetici onayına gönderildi. Yönetici onayladığında bilgileriniz otomatik güncellenecektir.",
+      });
+      loadData();
+    } catch (err: any) {
+      setMessage({ type: "error", text: "Talep gönderilirken hata oluştu: " + err.message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Staff Cancel Request
+  const handleCancelRequest = async (reqId: string) => {
+    if (!confirm("Bekleyen güncelleme talebinizi iptal etmek istediğinize emin misiniz?")) return;
+    try {
+      await cancelProfileChangeRequest(reqId);
+      setMessage({ type: "info", text: "Güncelleme talebiniz geri çekildi." });
+      loadData();
+    } catch (err: any) {
+      setMessage({ type: "error", text: "İptal edilirken hata oluştu: " + err.message });
+    }
+  };
+
+  // Admin Approve Request
+  const handleApproveRequest = async (req: UserProfileChangeRequest) => {
+    if (!confirm(`${req.requestedFullName} adlı kullanıcının profil değişikliklerini onaylamak istiyor musunuz?`)) return;
+    try {
+      await approveProfileChangeRequest(req.id, activeUser?.fullName || "Yönetici");
+      setMessage({ type: "success", text: `${req.requestedFullName} kullanıcısının değişiklikleri onaylandı ve uygulandı.` });
+      loadData();
+    } catch (err: any) {
+      setMessage({ type: "error", text: "Onaylama sırasında hata oluştu: " + err.message });
+    }
+  };
+
+  // Admin Reject Request
+  const handleRejectRequest = async (req: UserProfileChangeRequest) => {
+    const reason = prompt("Lütfen reddetme gerekçesini belirtin (isteğe bağlı):") || undefined;
+    try {
+      await rejectProfileChangeRequest(req.id, activeUser?.fullName || "Yönetici", reason);
+      setMessage({ type: "info", text: `${req.requestedFullName} kullanıcısının talebi reddedildi.` });
+      loadData();
+    } catch (err: any) {
+      setMessage({ type: "error", text: "İşlem sırasında hata: " + err.message });
+    }
+  };
+
+  const pendingRequests = allRequests.filter((r) => r.status === "PENDING");
+  const pastRequests = allRequests.filter((r) => r.status !== "PENDING");
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-sky-500/20">
+            <User className="w-7 h-7" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">
+                Profil & Hesap Ayarları
+              </h1>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${
+                  isAdmin
+                    ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                    : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20"
+                }`}
+              >
+                {isAdmin ? "Yönetici (Admin)" : "Personel (Yetkili)"}
+              </span>
+            </div>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              İsim, soyisim, e-posta ve telefon iletişim bilgilerinizi güncelleyin.
+            </p>
+          </div>
+        </div>
+
+        {/* Admin Pending Requests Badge / Tab Switcher */}
+        {isAdmin && (
+          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <button
+              onClick={() => setActiveTab("profile")}
+              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+                activeTab === "profile"
+                  ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                  : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+              }`}
+            >
+              Profilim
+            </button>
+            <button
+              onClick={() => setActiveTab("requests")}
+              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 ${
+                activeTab === "requests"
+                  ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                  : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+              }`}
+            >
+              <span>Onay Talepleri</span>
+              {pendingRequests.length > 0 && (
+                <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center font-bold animate-pulse">
+                  {pendingRequests.length}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Global Message Alert */}
+      {message && (
+        <div
+          className={`p-4 rounded-2xl border flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-300 ${
+            message.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-400"
+              : message.type === "error"
+              ? "bg-rose-500/10 border-rose-500/20 text-rose-700 dark:text-rose-400"
+              : "bg-sky-500/10 border-sky-500/20 text-sky-700 dark:text-sky-400"
+          }`}
+        >
+          {message.type === "success" && <CheckCircle2 className="w-5 h-5 shrink-0" />}
+          {message.type === "error" && <AlertCircle className="w-5 h-5 shrink-0" />}
+          {message.type === "info" && <Info className="w-5 h-5 shrink-0" />}
+          <p className="text-sm font-medium">{message.text}</p>
+        </div>
+      )}
+
+      {/* Main Tab Content */}
+      {activeTab === "profile" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Profile Card / Overview */}
+          <div className="lg:col-span-1 space-y-6">
+            <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm text-center">
+              <div className="relative inline-block mb-4">
+                <div className="w-24 h-24 rounded-[24px] bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-600 text-white flex items-center justify-center text-3xl font-extrabold shadow-xl shadow-indigo-500/20 mx-auto">
+                  {fullName ? fullName.charAt(0).toUpperCase() : "U"}
+                </div>
+                <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-xl bg-emerald-500 border-2 border-white dark:border-slate-900 flex items-center justify-center text-white" title="Aktif Kullanıcı">
+                  <Check className="w-4 h-4" />
+                </div>
+              </div>
+
+              <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
+                {activeUser?.fullName || "Kullanıcı"}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {activeUser?.role === "admin" ? "Sistem Yöneticisi" : "Personel"}
+              </p>
+
+              <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800/80 text-left space-y-3">
+                <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+                  <Mail className="w-4 h-4 text-slate-400" />
+                  <span className="truncate">{activeUser?.email || "E-posta girilmedi"}</span>
+                </div>
+                <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+                  <Phone className="w-4 h-4 text-slate-400" />
+                  <span>{activeUser?.phone || "Telefon girilmedi"}</span>
+                </div>
+                <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+                  <Shield className="w-4 h-4 text-slate-400" />
+                  <span>Yetki Düzeyi: {activeUser?.role === "admin" ? "Tam Yetkili" : "Standart Personel"}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* If Staff has a Pending Request, show status banner */}
+            {!isAdmin && activePendingRequest && (
+              <div className="bg-amber-500/10 border border-amber-500/20 rounded-[28px] p-5">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <Clock className="w-4 h-4 animate-spin" />
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                      Onay Bekleyen Talep Var
+                    </h3>
+                    <p className="text-xs text-amber-700/80 dark:text-amber-400 leading-relaxed">
+                      Bilgilerinizde yaptığınız değişiklikler yönetici onayına sunulmuştur. Yönetici onayladığında profilinize yansıyacaktır.
+                    </p>
+                    <div className="text-[11px] bg-white/60 dark:bg-slate-900/60 p-2.5 rounded-xl border border-amber-500/20 space-y-1">
+                      <div><strong className="text-slate-700 dark:text-slate-300">Talep Edilen İsim:</strong> {activePendingRequest.requestedFullName}</div>
+                      <div><strong className="text-slate-700 dark:text-slate-300">Talep Edilen E-Posta:</strong> {activePendingRequest.requestedEmail || "—"}</div>
+                      <div><strong className="text-slate-700 dark:text-slate-300">Talep Edilen Telefon:</strong> {activePendingRequest.requestedPhone || "—"}</div>
+                    </div>
+                    <button
+                      onClick={() => handleCancelRequest(activePendingRequest.id)}
+                      className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1.5 pt-1"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Talebi Geri Çek (İptal Et)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Edit Form */}
+          <div className="lg:col-span-2">
+            <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
+              <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
+                <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-indigo-500" />
+                  Bilgileri Düzenle
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isAdmin
+                    ? "Yönetici olarak bilgilerinizi doğrudan ve anında güncelleyebilirsiniz."
+                    : "Personel olarak yaptığınız değişiklikler yönetici kontrolü ve onayına iletilir."}
+                </p>
+              </div>
+
+              <form onSubmit={isAdmin ? handleAdminSave : handleStaffSubmitRequest} className="space-y-5">
+                {/* Full Name */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-slate-400" />
+                    İsim ve Soyisim *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Örn: Ahmet Yılmaz"
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                  />
+                </div>
+
+                {/* Email */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-slate-400" />
+                    E-Posta Adresi
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Örn: ahmet@hakanoto.com"
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                  />
+                </div>
+
+                {/* Phone */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    Telefon Numarası
+                  </label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Örn: 0532 123 45 67"
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                  />
+                </div>
+
+                {/* Information Box */}
+                {!isAdmin && (
+                  <div className="bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/50 rounded-2xl p-4 flex items-start gap-3 text-xs text-sky-800 dark:text-sky-300">
+                    <Info className="w-4 h-4 shrink-0 text-sky-500 mt-0.5" />
+                    <div>
+                      <strong>Güvenlik ve İzin Bildirimi:</strong> Personel hesap bilgilerinin değiştirilmesi işletme güvenliği açısından yönetici onayına tabidir. Gönderdiğiniz talep yönetici panelinde onaylandığında anında profilinize işlenecektir.
+                    </div>
+                  </div>
+                )}
+
+                {/* Action Buttons */}
+                <div className="pt-3 flex items-center justify-end gap-3">
+                  {isAdmin ? (
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-slate-900 to-indigo-900 hover:from-slate-800 hover:to-indigo-800 text-white font-semibold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <Save className="w-4 h-4" />
+                      {submitting ? "Kaydediliyor..." : "Değişiklikleri Kaydet (Anında Uygula)"}
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={submitting || !!activePendingRequest}
+                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <Send className="w-4 h-4" />
+                      {submitting
+                        ? "İletiliyor..."
+                        : activePendingRequest
+                        ? "Onay Bekleyen Talep Var"
+                        : "Yönetici Onayına Gönder"}
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Requests Tab */}
+      {isAdmin && activeTab === "requests" && (
+        <div className="space-y-6">
+          {/* Pending Requests */}
+          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-amber-500" />
+                  Onay Bekleyen Personel Talepleri
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Personel tarafından iletilen isim, e-posta veya telefon güncelleme taleplerini inceleyin.
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                {pendingRequests.length} Bekleyen Talep
+              </span>
+            </div>
+
+            {pendingRequests.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 dark:text-slate-500 text-sm">
+                <CheckCircle2 className="w-12 h-12 mx-auto text-emerald-500/40 mb-2" />
+                Bekleyen herhangi bir personel güncelleme talebi bulunmuyor.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {pendingRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/40 hover:border-indigo-500/30 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm text-slate-800 dark:text-slate-100">
+                          {req.currentFullName}
+                        </span>
+                        <span className="text-xs px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                          {req.roleName || "Personel"}
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          • {new Date(req.requestedAt).toLocaleString("tr-TR")}
+                        </span>
+                      </div>
+
+                      {/* Comparison Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-1">
+                        <div className="bg-rose-500/5 border border-rose-500/10 rounded-xl p-3 space-y-1">
+                          <span className="font-semibold text-rose-600 dark:text-rose-400 block text-[11px] uppercase tracking-wider">
+                            Mevcut Bilgiler:
+                          </span>
+                          <div><strong>Ad:</strong> {req.currentFullName}</div>
+                          <div><strong>E-Posta:</strong> {req.currentEmail || "—"}</div>
+                          <div><strong>Telefon:</strong> {req.currentPhone || "—"}</div>
+                        </div>
+
+                        <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-xl p-3 space-y-1">
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400 block text-[11px] uppercase tracking-wider">
+                            Talep Edilen Yeni Bilgiler:
+                          </span>
+                          <div>
+                            <strong>Ad:</strong>{" "}
+                            <span className={req.requestedFullName !== req.currentFullName ? "font-bold text-emerald-600 dark:text-emerald-400" : ""}>
+                              {req.requestedFullName}
+                            </span>
+                          </div>
+                          <div>
+                            <strong>E-Posta:</strong>{" "}
+                            <span className={req.requestedEmail !== req.currentEmail ? "font-bold text-emerald-600 dark:text-emerald-400" : ""}>
+                              {req.requestedEmail || "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <strong>Telefon:</strong>{" "}
+                            <span className={req.requestedPhone !== req.currentPhone ? "font-bold text-emerald-600 dark:text-emerald-400" : ""}>
+                              {req.requestedPhone || "—"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Approve / Reject Buttons */}
+                    <div className="flex sm:flex-col md:flex-row items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleApproveRequest(req)}
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all"
+                      >
+                        <Check className="w-4 h-4" />
+                        Onayla & Uygula
+                      </button>
+                      <button
+                        onClick={() => handleRejectRequest(req)}
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border border-rose-200 dark:border-rose-800/40"
+                      >
+                        <X className="w-4 h-4" />
+                        Reddet
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Past Requests History */}
+          {pastRequests.length > 0 && (
+            <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 mb-3">
+                Geçmiş Talep Geçmişi
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-600 dark:text-slate-400">
+                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300">
+                    <tr>
+                      <th className="p-3 rounded-l-xl">Personel</th>
+                      <th className="p-3">Talep Edilen Bilgi</th>
+                      <th className="p-3">Durum</th>
+                      <th className="p-3">Tarih</th>
+                      <th className="p-3 rounded-r-xl">İşlem Yapan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pastRequests.slice(0, 10).map((r) => (
+                      <tr key={r.id}>
+                        <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">
+                          {r.currentFullName}
+                        </td>
+                        <td className="p-3">
+                          {r.requestedFullName} • {r.requestedPhone || r.requestedEmail || "—"}
+                        </td>
+                        <td className="p-3">
+                          {r.status === "APPROVED" ? (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 text-[11px] font-semibold">
+                              Onaylandı
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 text-[11px] font-semibold">
+                              Reddedildi
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 text-slate-400">
+                          {new Date(r.requestedAt).toLocaleDateString("tr-TR")}
+                        </td>
+                        <td className="p-3 text-slate-400">{r.reviewedBy || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

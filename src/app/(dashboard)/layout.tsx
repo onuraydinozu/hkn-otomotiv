@@ -23,6 +23,7 @@ import {
   Clock,
   Wallet,
   CalendarDays,
+  Settings,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
@@ -44,6 +45,7 @@ const ALL_NAV_ITEMS = [
   { title: "Sayım Farkları",           href: "/admin/audit",    icon: FileSpreadsheet,permKey: "audit_admin" as keyof UserPermissions },
   { title: "Cari Hesaplar",            href: "/admin/accounts", icon: Building2,      permKey: "accounts" as keyof UserPermissions, adminOnly: true },
   { title: "Personel ve Yetkiler",     href: "/admin/users",    icon: Users,          permKey: "users" as keyof UserPermissions, adminOnly: true },
+  { title: "Profil & Ayarlar",         href: "/settings",       icon: Settings,       permKey: "counter" as keyof UserPermissions },
 ];
 
 function readPermissionsCookie(): UserPermissions | null {
