@@ -205,14 +205,30 @@ export default function YedpaDaysPage() {
   useEffect(() => {
     loadData(true);
 
-    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
-      if (freshParts) {
-        setCatalog(freshParts);
-        setActivePart((prev) => {
-          if (!prev) return null;
-          return freshParts.find((p) => p.id === prev.id) || null;
+    const handleFreshParts = (freshParts: PartWithInventory[]) => {
+      if (!freshParts || freshParts.length === 0) return;
+      setCatalog(freshParts);
+      setActivePart((prev) => {
+        if (!prev) return null;
+        return freshParts.find((p) => p.id === prev.id) || null;
+      });
+
+      // DB'den gelen güncel stokları yerel yedpaStocks haritasına anında yansıt
+      setYedpaStocks((prev) => {
+        const next = { ...prev };
+        freshParts.forEach((p) => {
+          const dbStock = p.stock_quantity !== undefined ? p.stock_quantity : (p.available_stock || 0);
+          next[p.id] = dbStock;
         });
-      }
+        try {
+          localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    };
+
+    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
+      handleFreshParts(freshParts);
     });
 
     // Sekmeler ve PC'ler arası senkronizasyon dinleyicisi
@@ -233,8 +249,17 @@ export default function YedpaDaysPage() {
       loadData(true);
     };
 
+    const handlePartsUpdatedEvent = (e: any) => {
+      if (e?.detail) {
+        handleFreshParts(e.detail);
+      } else {
+        loadData(true);
+      }
+    };
+
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("hkn_stock_updated", handleCustomStockUpdated);
+    window.addEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
 
     // BroadcastChannel desteği
     let bc: BroadcastChannel | null = null;
@@ -256,6 +281,7 @@ export default function YedpaDaysPage() {
       unsubscribe();
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("hkn_stock_updated", handleCustomStockUpdated);
+      window.removeEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
       if (bc) bc.close();
     };
   }, [loadData]);

@@ -155,19 +155,60 @@ export default function YedpaBranchPage() {
   useEffect(() => {
     loadData(true);
 
-    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
-      if (freshParts) {
-        setCatalog(freshParts);
-        setActivePart((prev) => {
-          if (!prev) return null;
-          const match = freshParts.find((p) => p.id === prev.id);
-          return match || null;
+    const handleFreshParts = (freshParts: PartWithInventory[]) => {
+      if (!freshParts || freshParts.length === 0) return;
+      setCatalog(freshParts);
+      setActivePart((prev) => {
+        if (!prev) return null;
+        return freshParts.find((p) => p.id === prev.id) || null;
+      });
+
+      setYedpaStocks((prev) => {
+        const next = { ...prev };
+        freshParts.forEach((p) => {
+          const dbStock = p.stock_quantity !== undefined ? p.stock_quantity : (p.available_stock || 0);
+          next[p.id] = dbStock;
         });
-      }
+        try {
+          localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    };
+
+    const unsubscribe = subscribeToPartsUpdates((freshParts) => {
+      handleFreshParts(freshParts);
     });
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === YEDPA_STORAGE_KEY && e.newValue) {
+        try {
+          setYedpaStocks(JSON.parse(e.newValue));
+        } catch {}
+      }
+    };
+
+    const handleStockUpdate = () => {
+      loadData(true);
+    };
+
+    const handlePartsUpdatedEvent = (e: any) => {
+      if (e?.detail) {
+        handleFreshParts(e.detail);
+      } else {
+        loadData(true);
+      }
+    };
+
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("hkn_stock_updated", handleStockUpdate);
+    window.addEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
 
     return () => {
       unsubscribe();
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("hkn_stock_updated", handleStockUpdate);
+      window.removeEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
     };
   }, [loadData]);
 
