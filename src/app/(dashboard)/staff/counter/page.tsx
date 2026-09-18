@@ -53,7 +53,19 @@ import {
   Zap,
   Edit3,
   SlidersHorizontal,
+  Truck,
 } from "lucide-react";
+import {
+  HKN_STORAGE_KEY,
+  YEDPA_STORAGE_KEY,
+  SALI_CUMA_STORAGE_KEY,
+  StockLocationType,
+  readStorageMap,
+  writeStorageMap,
+  getPartLocationStocks,
+  getStockForLocation,
+  updateLocationStock,
+} from "@/lib/stock-locations";
 
 interface TransactionLog {
   id: string;
@@ -76,6 +88,12 @@ export default function CounterAndStockEntryPage() {
   // Parçalar Kataloğu (Supabase Entegreli - Canlı bellek önbelleğinden anında yüklenir)
   const [partsCatalog, setPartsCatalog] = useState<PartWithInventory[]>(() => getCachedParts() || []);
   const [liveAccounts, setLiveAccounts] = useState<AccountRecord[]>([]);
+
+  // 3 Ayrı Bağımsız Depo / Şube Stok Haritaları
+  const [hknStocks, setHknStocks] = useState<Record<string, number>>(() => readStorageMap(HKN_STORAGE_KEY));
+  const [yedpaStocks, setYedpaStocks] = useState<Record<string, number>>(() => readStorageMap(YEDPA_STORAGE_KEY));
+  const [saliCumaStocks, setSaliCumaStocks] = useState<Record<string, number>>(() => readStorageMap(SALI_CUMA_STORAGE_KEY));
+  const [locationFilter, setLocationFilter] = useState<StockLocationType>("ALL");
 
   // Arama ve Parça State'i
   const [searchQuery, setSearchQuery] = useState("");
@@ -121,9 +139,16 @@ export default function CounterAndStockEntryPage() {
     // İlk yüklemede Supabase'den taze veri çek
     loadData(true);
 
+    const handleSyncLocationMaps = () => {
+      setHknStocks(readStorageMap(HKN_STORAGE_KEY));
+      setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
+    };
+
     // Realtime çapraz-PC senkronizasyonu: başka bir hesap/bilgisayar stok değiştirince burası da güncellenir
     const unsubscribe = subscribeToPartsUpdates((freshParts) => {
       setPartsCatalog(freshParts);
+      handleSyncLocationMaps();
       // Aktif parça varsa stoğunu güncelle
       setActivePart((prev) => {
         if (!prev) return prev;
@@ -143,15 +168,43 @@ export default function CounterAndStockEntryPage() {
       if (e.key === "hkn_accounts_cache") {
         handleAccountsUpdate();
       }
+      if (
+        e.key === HKN_STORAGE_KEY ||
+        e.key === YEDPA_STORAGE_KEY ||
+        e.key === SALI_CUMA_STORAGE_KEY
+      ) {
+        handleSyncLocationMaps();
+      }
+    };
+
+    const handleLocationStockUpdated = () => {
+      handleSyncLocationMaps();
     };
 
     window.addEventListener("hkn_accounts_updated", handleAccountsUpdate);
+    window.addEventListener("hkn_location_stocks_updated", handleLocationStockUpdated);
+    window.addEventListener("hkn_stock_updated", handleLocationStockUpdated);
     window.addEventListener("storage", handleStorage);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("hkn_stock_channel");
+        bc.onmessage = (ev) => {
+          if (ev.data?.type === "LOCATION_STOCK_CHANGED" || ev.data?.type === "STOCK_SYNC") {
+            handleSyncLocationMaps();
+          }
+        };
+      } catch {}
+    }
 
     return () => {
       unsubscribe();
       window.removeEventListener("hkn_accounts_updated", handleAccountsUpdate);
+      window.removeEventListener("hkn_location_stocks_updated", handleLocationStockUpdated);
+      window.removeEventListener("hkn_stock_updated", handleLocationStockUpdated);
       window.removeEventListener("storage", handleStorage);
+      if (bc) bc.close();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -187,7 +240,8 @@ export default function CounterAndStockEntryPage() {
 
       if (e.key === "F2") {
         e.preventDefault();
-        if (activePart && activePart.available_stock > 0) {
+        const currentActiveLocStock = activePart ? getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks) : 0;
+        if (activePart && currentActiveLocStock > 0) {
           setIsCariPopoverOpen((prev) => !prev);
         }
         return;
@@ -216,7 +270,8 @@ export default function CounterAndStockEntryPage() {
 
       // Kısayol satışı yalnızca bilinçli Ctrl+Enter / Cmd+Enter ile çalışır (Yanlışlıkla Enter basınca stok düşmez)
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-        if (!isStockAdjustModalOpen && activePart && activePart.available_stock >= (Number(saleQty) || 1)) {
+        const currentActiveLocStock = activePart ? getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks) : 0;
+        if (!isStockAdjustModalOpen && activePart && currentActiveLocStock >= (Number(saleQty) || 1)) {
           e.preventDefault();
           handleConfirmSale("CASH");
         }
@@ -224,7 +279,7 @@ export default function CounterAndStockEntryPage() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activePart, saleQty, isCariPopoverOpen, isStockAdjustModalOpen, selectedUsta, salePriceOverride]);
+  }, [activePart, saleQty, isCariPopoverOpen, isStockAdjustModalOpen, selectedUsta, salePriceOverride, locationFilter, hknStocks, yedpaStocks, saliCumaStocks]);
 
   // Stok Girişi State'i (Yan Sekme)
   const [entryQty, setEntryQty] = useState<number | "">(5);
@@ -307,7 +362,7 @@ export default function CounterAndStockEntryPage() {
   };
 
   // Anlık Arama ve Akıllı Araç/Model/Barkod Arama
-  const handleSearchChange = (val: string) => {
+  const handleSearchChange = (val: string, forcedLoc?: StockLocationType) => {
     setSearchQuery(val);
     setNotFoundBarcode(null);
     const clean = val.trim();
@@ -317,11 +372,16 @@ export default function CounterAndStockEntryPage() {
       return;
     }
 
+    const loc = forcedLoc || locationFilter;
     let matches = partsCatalog.filter((p) => matchPart(p, clean));
+
+    if (loc !== "ALL") {
+      matches = matches.filter((p) => getStockForLocation(p, loc, hknStocks, yedpaStocks, saliCumaStocks) > 0);
+    }
     
     if (selectedCategory !== "ALL") {
       if (selectedCategory === "IN_STOCK") {
-        matches = matches.filter((p) => (p.available_stock || 0) > 0);
+        matches = matches.filter((p) => getStockForLocation(p, loc, hknStocks, yedpaStocks, saliCumaStocks) > 0);
       } else {
         matches = matches.filter((p) => 
           (p.category || "").toLowerCase().includes(selectedCategory.toLowerCase())
@@ -366,15 +426,26 @@ export default function CounterAndStockEntryPage() {
     e.preventDefault();
     if (!activePart) return;
 
-    const diff = stockAdjustNewQty - activePart.available_stock;
+    const targetLoc: "HKN" | "YEDPA" | "SALI_CUMA" =
+      locationFilter === "YEDPA"
+        ? "YEDPA"
+        : locationFilter === "SALI_CUMA"
+        ? "SALI_CUMA"
+        : "HKN";
+
+    const curLoc = getPartLocationStocks(activePart, hknStocks, yedpaStocks, saliCumaStocks);
+    const curLocQty = targetLoc === "YEDPA" ? curLoc.yedpa : targetLoc === "SALI_CUMA" ? curLoc.sali_cuma : curLoc.hkn;
+    const diff = stockAdjustNewQty - curLocQty;
+    const updatedLocs = updateLocationStock(activePart.id, targetLoc, stockAdjustNewQty);
+    const newStock = updatedLocs.total;
     const cost = activePart.cost_price || Math.round((activePart.sale_price || 0) * 0.65) || 0;
     const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
 
     const updated = {
       ...activePart,
-      available_stock: stockAdjustNewQty,
-      total_stock: stockAdjustNewQty,
-      stock_quantity: stockAdjustNewQty,
+      available_stock: newStock,
+      total_stock: newStock,
+      stock_quantity: newStock,
     };
 
     setActivePart(updated);
@@ -385,7 +456,7 @@ export default function CounterAndStockEntryPage() {
       prev.map((p) => (p.id === activePart.id ? updated : p))
     );
 
-    await updatePartStockInDb(activePart.id, stockAdjustNewQty, {
+    await updatePartStockInDb(activePart.id, newStock, {
       sku: activePart.sku || activePart.hkn_sku,
       oem_number: activePart.oem_number,
     });
@@ -400,8 +471,8 @@ export default function CounterAndStockEntryPage() {
       unit_price: cost,
       total_price: cost * Math.abs(diff),
       shelf_code: shelf,
-      notes: `Yetkili Stok Düzeltmesi (${stockAdjustReason})`,
-      target_stock: stockAdjustNewQty,
+      notes: `Yetkili Stok Düzeltmesi [${targetLoc}] (${stockAdjustReason})`,
+      target_stock: newStock,
     });
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
@@ -421,7 +492,7 @@ export default function CounterAndStockEntryPage() {
     setTransactions((prev) => [newTx, ...prev]);
 
     playBeep();
-    showToast(`Stok güncellendi: ${activePart.name} (${stockAdjustNewQty} Adet)`);
+    showToast(`Stok güncellendi: ${activePart.name} (${stockAdjustNewQty} Adet - ${targetLoc === "YEDPA" ? "Yedpa" : targetLoc === "SALI_CUMA" ? "Salı-Cuma" : "Merkez"})`);
     setIsStockAdjustModalOpen(false);
   };
 
@@ -429,11 +500,22 @@ export default function CounterAndStockEntryPage() {
   const handleQuickStockChange = async (delta: number) => {
     if (!activePart) return;
 
-    const currentStock = Number(activePart.available_stock || 0);
-    const newStock = Math.max(0, currentStock + delta);
-    if (newStock === currentStock) return;
+    const targetLoc: "HKN" | "YEDPA" | "SALI_CUMA" =
+      locationFilter === "YEDPA"
+        ? "YEDPA"
+        : locationFilter === "SALI_CUMA"
+        ? "SALI_CUMA"
+        : "HKN";
 
-    const diff = newStock - currentStock;
+    const curLoc = getPartLocationStocks(activePart, hknStocks, yedpaStocks, saliCumaStocks);
+    const curLocQty = targetLoc === "YEDPA" ? curLoc.yedpa : targetLoc === "SALI_CUMA" ? curLoc.sali_cuma : curLoc.hkn;
+    const newLocQty = Math.max(0, curLocQty + delta);
+    if (newLocQty === curLocQty && delta < 0) return;
+
+    const diff = newLocQty - curLocQty;
+    const updatedLocs = updateLocationStock(activePart.id, targetLoc, newLocQty);
+    const newStock = updatedLocs.total;
+
     const cost = activePart.cost_price || Math.round((activePart.sale_price || 0) * 0.65) || 0;
     const shelf = formatShelfLocation(activePart.locations?.[0]?.location_code, activePart.sku, activePart.oem_number);
 
@@ -469,8 +551,8 @@ export default function CounterAndStockEntryPage() {
       quantity: Math.abs(diff),
       unit_price: cost,
       total_price: cost * Math.abs(diff),
-      shelf_code: shelf,
-      notes: `Hızlı Stok ${diff >= 0 ? "Arttırma" : "Azaltma"} (${diff > 0 ? `+${diff}` : diff} Adet)`,
+      shelf_code: targetLoc,
+      notes: `Hızlı Stok [${targetLoc}] ${diff >= 0 ? "Arttırma" : "Azaltma"} (${diff > 0 ? `+${diff}` : diff} Adet)`,
       target_stock: newStock,
     });
 
@@ -539,8 +621,18 @@ export default function CounterAndStockEntryPage() {
     if (!activePart) return;
 
     const numSaleQty = Number(saleQty) || 1;
-    if (activePart.available_stock < numSaleQty) {
-      showToast("Yetersiz stok! Satış yapılamaz.");
+    const targetLoc: "HKN" | "YEDPA" | "SALI_CUMA" =
+      locationFilter === "YEDPA"
+        ? "YEDPA"
+        : locationFilter === "SALI_CUMA"
+        ? "SALI_CUMA"
+        : "HKN";
+
+    const curLoc = getPartLocationStocks(activePart, hknStocks, yedpaStocks, saliCumaStocks);
+    const curLocQty = targetLoc === "YEDPA" ? curLoc.yedpa : targetLoc === "SALI_CUMA" ? curLoc.sali_cuma : curLoc.hkn;
+
+    if (curLocQty < numSaleQty) {
+      showToast(`Yetersiz stok! ${targetLoc === "YEDPA" ? "Yedpa Şubesi" : targetLoc === "SALI_CUMA" ? "Salı-Cuma Şubesi" : "Merkez (HKN)"} stoğunda sadece ${curLocQty} adet mevcut.`);
       return;
     }
 
@@ -602,8 +694,11 @@ export default function CounterAndStockEntryPage() {
       }
     }
 
-    // 1. Yeni stoğu anında belirle ve UI'da göster
-    const newStock = Math.max(0, activePart.available_stock - numSaleQty);
+    // 1. Yeni stoğu ilgili şube havuzundan düşerek hesapla
+    const newLocQty = Math.max(0, curLocQty - numSaleQty);
+    const updatedLocs = updateLocationStock(activePart.id, targetLoc, newLocQty);
+    const newStock = updatedLocs.total;
+
     const updated = {
       ...activePart,
       sale_price: finalPrice > 0 ? finalPrice : activePart.sale_price,
@@ -745,6 +840,19 @@ export default function CounterAndStockEntryPage() {
     const numEntryQty = Number(entryQty) || 1;
     if (!activePart || numEntryQty <= 0) return;
 
+    const targetLoc: "HKN" | "YEDPA" | "SALI_CUMA" =
+      locationFilter === "YEDPA"
+        ? "YEDPA"
+        : locationFilter === "SALI_CUMA"
+        ? "SALI_CUMA"
+        : "HKN";
+
+    const curLoc = getPartLocationStocks(activePart, hknStocks, yedpaStocks, saliCumaStocks);
+    const curLocQty = targetLoc === "YEDPA" ? curLoc.yedpa : targetLoc === "SALI_CUMA" ? curLoc.sali_cuma : curLoc.hkn;
+    const newLocQty = curLocQty + numEntryQty;
+    const updatedLocs = updateLocationStock(activePart.id, targetLoc, newLocQty);
+    const newStock = updatedLocs.total;
+
     const supplierDisplay = entrySupplier.trim() || "Genel Tedarikçi";
     const targetShelf = entryShelf.trim()
       ? entryShelf.trim().toUpperCase()
@@ -765,7 +873,8 @@ export default function CounterAndStockEntryPage() {
       unit_price: cost,
       total_price: cost * numEntryQty,
       shelf_code: targetShelf,
-      notes: `Mal Kabul - ${supplierDisplay} (Belge: ${entryDocNo || "-"})`,
+      notes: `Mal Kabul [${targetLoc}] - ${supplierDisplay} (Belge: ${entryDocNo || "-"})`,
+      target_stock: newStock,
     });
 
     if (!res.success) {
@@ -773,7 +882,6 @@ export default function CounterAndStockEntryPage() {
       return;
     }
 
-    const newStock = res.newStock !== undefined ? res.newStock : (activePart.available_stock + numEntryQty);
     const updated = {
       ...activePart,
       available_stock: newStock,
@@ -955,6 +1063,33 @@ export default function CounterAndStockEntryPage() {
       {/* ========================================================================= */}
       {activeTab === "SALES" && (
         <div className="space-y-6">
+          {/* Depo / Şube Seçim Filtreleri */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 border border-slate-200/80 w-fit">
+            <span className="text-[11px] font-bold text-slate-500 uppercase px-2">Depo / Şube:</span>
+            {[
+              { id: "ALL", label: "🌐 Tüm Depolar", activeClass: "bg-slate-900 text-white shadow-sm" },
+              { id: "HKN", label: "🏢 Merkez (HKN)", activeClass: "bg-indigo-600 text-white shadow-sm" },
+              { id: "YEDPA", label: "🏪 Yedpa Şubesi", activeClass: "bg-blue-600 text-white shadow-sm" },
+              { id: "SALI_CUMA", label: "🚚 Salı - Cuma", activeClass: "bg-emerald-600 text-white shadow-sm" },
+            ].map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => {
+                  setLocationFilter(btn.id as StockLocationType);
+                  if (searchQuery.trim()) {
+                    handleSearchChange(searchQuery, btn.id as StockLocationType);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  locationFilter === btn.id ? btn.activeClass : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                }`}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
           {/* Akıllı ve Sade Arama Kutusu */}
           <div className="relative">
             <form onSubmit={(e) => {
@@ -1109,17 +1244,35 @@ export default function CounterAndStockEntryPage() {
                             <span className="text-base font-black font-mono text-slate-900">
                               {((p.sale_price || p.sale_price_try || 0)).toLocaleString("tr-TR")} ₺
                             </span>
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold font-mono ${
-                                hasStock
-                                  ? p.available_stock <= (p.critical_stock_threshold || 3)
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-emerald-100 text-emerald-800"
-                                  : "bg-rose-100 text-rose-800"
-                              }`}
-                            >
-                              {hasStock ? `Stok: ${p.available_stock} ${p.unit || "Adet"}` : "Tükendi (0)"}
-                            </span>
+                            {(() => {
+                              const locs = getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks);
+                              const curStock = getStockForLocation(p, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
+                              const isPositive = curStock > 0;
+                              return (
+                                <div className="flex flex-col items-end gap-1">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold font-mono ${
+                                      isPositive
+                                        ? curStock <= (p.critical_stock_threshold || 3)
+                                          ? "bg-amber-100 text-amber-800"
+                                          : "bg-emerald-100 text-emerald-800"
+                                        : "bg-rose-100 text-rose-800"
+                                    }`}
+                                  >
+                                    {locationFilter === "ALL"
+                                      ? `Toplam Stok: ${locs.total} ${p.unit || "Adet"}`
+                                      : `${locationFilter === "HKN" ? "Merkez" : locationFilter === "YEDPA" ? "Yedpa" : "Salı-Cuma"}: ${curStock} ${p.unit || "Adet"}`}
+                                  </span>
+                                  <div className="flex items-center gap-1 text-[9px] font-semibold text-slate-500 font-mono">
+                                    <span className="text-indigo-600">M: {locs.hkn}</span>
+                                    <span>•</span>
+                                    <span className="text-blue-600">Y: {locs.yedpa}</span>
+                                    <span>•</span>
+                                    <span className="text-emerald-600">SC: {locs.sali_cuma}</span>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </button>
                       );
@@ -1294,73 +1447,107 @@ export default function CounterAndStockEntryPage() {
               {/* Stok ve Fiyat Dengesi */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Kullanılabilir Stok</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStockAdjustNewQty(activePart.available_stock);
-                        setIsStockAdjustModalOpen(true);
-                      }}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                      title="Detaylı Yetkili Stok Düzeltmesi (Neden & Fatura)"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {(() => {
+                    const curLocStock = getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
+                    const locs = getPartLocationStocks(activePart, hknStocks, yedpaStocks, saliCumaStocks);
 
-                  {/* Doğrudan Hızlı Stok Arttırma / Azaltma Butonları */}
-                  <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                    <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/80">
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStockChange(-1)}
-                        disabled={activePart.available_stock <= 0}
-                        className="w-8 h-8 rounded-lg bg-white hover:bg-rose-50 hover:text-rose-600 text-slate-700 border border-slate-200 shadow-xs font-bold flex items-center justify-center transition-colors active:scale-95 disabled:opacity-30"
-                        title="Stoğu 1 Azalt (-1)"
-                      >
-                        <Minus className="w-4 h-4 stroke-[2.5]" />
-                      </button>
+                    return (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
+                            {locationFilter === "ALL"
+                              ? "Kullanılabilir Stok (Toplam)"
+                              : locationFilter === "HKN"
+                              ? "Kullanılabilir Stok (Merkez / HKN)"
+                              : locationFilter === "YEDPA"
+                              ? "Kullanılabilir Stok (Yedpa Şubesi)"
+                              : "Kullanılabilir Stok (Salı - Cuma Şubesi)"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStockAdjustNewQty(curLocStock);
+                              setIsStockAdjustModalOpen(true);
+                            }}
+                            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                            title="Detaylı Yetkili Stok Düzeltmesi (Neden & Fatura)"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
-                      <span className={`text-2xl sm:text-3xl font-black font-mono px-2.5 min-w-[3rem] text-center ${
-                        activePart.available_stock <= (activePart.critical_stock_threshold ?? 3) ? "text-amber-600" : "text-emerald-700"
-                      }`}>
-                        {activePart.available_stock}
-                      </span>
+                        {/* Doğrudan Hızlı Stok Arttırma / Azaltma Butonları */}
+                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                          <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/80">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStockChange(-1)}
+                              disabled={curLocStock <= 0}
+                              className="w-8 h-8 rounded-lg bg-white hover:bg-rose-50 hover:text-rose-600 text-slate-700 border border-slate-200 shadow-xs font-bold flex items-center justify-center transition-colors active:scale-95 disabled:opacity-30"
+                              title="Stoğu 1 Azalt (-1)"
+                            >
+                              <Minus className="w-4 h-4 stroke-[2.5]" />
+                            </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStockChange(1)}
-                        className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-xs font-bold flex items-center justify-center transition-colors active:scale-95"
-                        title="Stoğu 1 Arttır (+1)"
-                      >
-                        <Plus className="w-4 h-4 stroke-[2.5]" />
-                      </button>
-                    </div>
+                            <span className={`text-2xl sm:text-3xl font-black font-mono px-2.5 min-w-[3rem] text-center ${
+                              curLocStock <= (activePart.critical_stock_threshold ?? 3) ? "text-amber-600" : "text-emerald-700"
+                            }`}>
+                              {curLocStock}
+                            </span>
 
-                    <span className="text-xs font-bold text-slate-500 uppercase">{activePart.unit || "ADET"}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStockChange(1)}
+                              className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-xs font-bold flex items-center justify-center transition-colors active:scale-95"
+                              title="Stoğu 1 Arttır (+1)"
+                            >
+                              <Plus className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                          </div>
 
-                    {/* Hızlı +5 / -5 Kısayol Tuşları */}
-                    <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStockChange(-5)}
-                        disabled={activePart.available_stock < 5}
-                        className="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-rose-100 hover:text-rose-700 transition-colors disabled:opacity-30"
-                        title="Stoğu 5 Azalt (-5)"
-                      >
-                        -5
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStockChange(5)}
-                        className="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-100 hover:text-emerald-700 transition-colors"
-                        title="Stoğa 5 Ekle (+5)"
-                      >
-                        +5
-                      </button>
-                    </div>
-                  </div>
+                          <span className="text-xs font-bold text-slate-500 uppercase">{activePart.unit || "ADET"}</span>
+
+                          {/* Hızlı +5 / -5 Kısayol Tuşları */}
+                          <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStockChange(-5)}
+                              disabled={curLocStock < 5}
+                              className="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-rose-100 hover:text-rose-700 transition-colors disabled:opacity-30"
+                              title="Stoğu 5 Azalt (-5)"
+                            >
+                              -5
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStockChange(5)}
+                              className="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-100 hover:text-emerald-700 transition-colors"
+                              title="Stoğa 5 Ekle (+5)"
+                            >
+                              +5
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 3 Konum Detay Rozetleri (Merkez / Yedpa / Salı-Cuma / Toplam) */}
+                        <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase">Dağılım:</span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                            Merkez: <strong className="font-mono">{locs.hkn}</strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60">
+                            Yedpa: <strong className="font-mono">{locs.yedpa}</strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                            Salı-Cuma: <strong className="font-mono">{locs.sali_cuma}</strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            Toplam: <strong className="font-mono">{locs.total}</strong>
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="text-right flex flex-col items-end">
@@ -1451,7 +1638,14 @@ export default function CounterAndStockEntryPage() {
                                 )}
                               </div>
                               <span className="text-[11px] text-slate-500 font-mono block">
-                                Stok: <strong className={m.available_stock > 0 ? "text-emerald-700" : "text-rose-600"}>{m.available_stock} {m.unit}</strong>
+                                Stok: {(() => {
+                                  const mStock = getStockForLocation(m, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
+                                  return (
+                                    <strong className={mStock > 0 ? "text-emerald-700" : "text-rose-600"}>
+                                      {mStock} {m.unit}
+                                    </strong>
+                                  );
+                                })()}
                               </span>
                             </div>
 
@@ -1506,45 +1700,52 @@ export default function CounterAndStockEntryPage() {
                 </div>
 
                 {/* 2. Tek Yetkili Satış Butonu: Nakit / Kart Sat (Enter) + Cari Satış (F2) */}
-                <div className="flex-1 flex items-stretch h-14 rounded-2xl overflow-hidden shadow-lg shadow-emerald-900/10 border border-emerald-700 bg-emerald-600">
-                  {/* Sol Ana Buton: Nakit / Kart Satışı (Enter) */}
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmSale("CASH")}
-                    disabled={activePart.available_stock < (Number(saleQty) || 1)}
-                    className="flex-1 flex items-center justify-center gap-2 px-3 sm:px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
-                    title="Nakit veya Kart Satışı Tamamla (Ctrl+Enter)"
-                  >
-                    <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5]" />
-                    <span className="leading-tight">
-                      {activePart.available_stock < (Number(saleQty) || 1) ? "Stok Yetersiz" : "Nakit / Kart Sat"}
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
-                      Ctrl+Enter
-                    </span>
-                    <span className="font-mono text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-emerald-900/40 text-white font-black ml-1.5 border border-emerald-400/30">
-                      {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
-                    </span>
-                  </button>
+                {(() => {
+                  const curLocStock = getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
+                  const isInsufficient = curLocStock < (Number(saleQty) || 1);
 
-                  <div className="w-[1px] bg-emerald-700/60" />
+                  return (
+                    <div className="flex-1 flex items-stretch h-14 rounded-2xl overflow-hidden shadow-lg shadow-emerald-900/10 border border-emerald-700 bg-emerald-600">
+                      {/* Sol Ana Buton: Nakit / Kart Satışı (Enter) */}
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmSale("CASH")}
+                        disabled={isInsufficient}
+                        className="flex-1 flex items-center justify-center gap-2 px-3 sm:px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
+                        title="Nakit veya Kart Satışı Tamamla (Ctrl+Enter)"
+                      >
+                        <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5]" />
+                        <span className="leading-tight">
+                          {isInsufficient ? "Stok Yetersiz" : "Nakit / Kart Sat"}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
+                          Ctrl+Enter
+                        </span>
+                        <span className="font-mono text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-emerald-900/40 text-white font-black ml-1.5 border border-emerald-400/30">
+                          {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
+                        </span>
+                      </button>
 
-                  {/* Sağ Açılır Buton: Cari (Veresiye) Satış (F2) */}
-                  <button
-                    type="button"
-                    onClick={() => setIsCariPopoverOpen(!isCariPopoverOpen)}
-                    disabled={activePart.available_stock < (Number(saleQty) || 1)}
-                    className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40"
-                    title="Cari Hesaba Yaz (F2)"
-                  >
-                    <Building2 className="w-4 h-4 text-purple-400" />
-                    <span className="leading-tight">Cari Satış</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-mono font-bold border border-purple-500/40">
-                      F2
-                    </span>
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isCariPopoverOpen ? "rotate-180 text-orange-400" : "text-slate-400"}`} />
-                  </button>
-                </div>
+                      <div className="w-[1px] bg-emerald-700/60" />
+
+                      {/* Sağ Açılır Buton: Cari (Veresiye) Satış (F2) */}
+                      <button
+                        type="button"
+                        onClick={() => setIsCariPopoverOpen(!isCariPopoverOpen)}
+                        disabled={isInsufficient}
+                        className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40"
+                        title="Cari Hesaba Yaz (F2)"
+                      >
+                        <Building2 className="w-4 h-4 text-purple-400" />
+                        <span className="leading-tight">Cari Satış</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-mono font-bold border border-purple-500/40">
+                          F2
+                        </span>
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isCariPopoverOpen ? "rotate-180 text-orange-400" : "text-slate-400"}`} />
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {/* Gelişmiş Cari / Usta Arama & Serbest İsim Yazarak Anında Borç Yazma Popover'ı */}
                 {isCariPopoverOpen && (
@@ -1710,7 +1911,7 @@ export default function CounterAndStockEntryPage() {
                       onClick={() => {
                         handleConfirmSale("USTA");
                       }}
-                      disabled={!selectedUsta.trim() || activePart.available_stock < (Number(saleQty) || 1)}
+                      disabled={!selectedUsta.trim() || getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks) < (Number(saleQty) || 1)}
                       className="w-full h-11 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs gap-2 shadow-sm disabled:opacity-50"
                     >
                       <Check className="w-4 h-4 stroke-[2.5]" />
@@ -2216,8 +2417,13 @@ export default function CounterAndStockEntryPage() {
               <div className="text-slate-500 font-mono">
                 SKU: {activePart.sku || activePart.hkn_sku} • OEM: {activePart.oem_number}
               </div>
-              <div className="text-slate-700 pt-1 font-semibold">
-                Mevcut Stok: <strong className="font-mono text-slate-900">{activePart.available_stock} {activePart.unit}</strong>
+              <div className="text-slate-700 pt-1 font-semibold flex items-center justify-between">
+                <span>
+                  Mevcut Stok ({locationFilter === "ALL" ? "Merkez / Genel" : locationFilter === "HKN" ? "Merkez" : locationFilter === "YEDPA" ? "Yedpa" : "Salı-Cuma"}):
+                </span>
+                <strong className="font-mono text-slate-900">
+                  {getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks)} {activePart.unit}
+                </strong>
               </div>
             </div>
 

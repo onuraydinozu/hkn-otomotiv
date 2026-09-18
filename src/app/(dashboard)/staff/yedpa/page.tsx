@@ -38,9 +38,19 @@ import {
   Trash2,
   Download,
   Printer,
+  Truck,
 } from "lucide-react";
-
-const YEDPA_STORAGE_KEY = "hkn_yedpa_stocks";
+import {
+  HKN_STORAGE_KEY,
+  YEDPA_STORAGE_KEY,
+  SALI_CUMA_STORAGE_KEY,
+  StockLocationType,
+  readStorageMap,
+  writeStorageMap,
+  getPartLocationStocks,
+  getStockForLocation,
+  updateLocationStock,
+} from "@/lib/stock-locations";
 
 export default function YedpaBranchPage() {
   const [catalog, setCatalog] = useState<PartWithInventory[]>([]);
@@ -53,20 +63,15 @@ export default function YedpaBranchPage() {
   const activePartCardRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // Yedpa Şube Ayrı Stok Haritası (partId -> quantity)
-  const [yedpaStocks, setYedpaStocks] = useState<Record<string, number>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const stored = localStorage.getItem(YEDPA_STORAGE_KEY);
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
+  // 3 Ayrı Bağımsız Depo / Şube Stok Haritası (HKN Merkez, Yedpa Şube, Salı-Cuma)
+  const [hknStocks, setHknStocks] = useState<Record<string, number>>(() => readStorageMap(HKN_STORAGE_KEY));
+  const [yedpaStocks, setYedpaStocks] = useState<Record<string, number>>(() => readStorageMap(YEDPA_STORAGE_KEY));
+  const [saliCumaStocks, setSaliCumaStocks] = useState<Record<string, number>>(() => readStorageMap(SALI_CUMA_STORAGE_KEY));
 
   // Liste Arama ve Filtre State
   const [listSearch, setListSearch] = useState("");
   const [listFilter, setListFilter] = useState<"ALL" | "IN_STOCK" | "OUT_OF_STOCK">("ALL");
+  const [locationFilter, setLocationFilter] = useState<StockLocationType>("YEDPA");
 
   // Dışa Aktarma (PDF / Excel) Öncesi Stok Adet Filtresi Modalı
   const [isExportFilterModalOpen, setIsExportFilterModalOpen] = useState(false);
@@ -155,6 +160,12 @@ export default function YedpaBranchPage() {
   useEffect(() => {
     loadData(true);
 
+    const handleSyncLocationMaps = () => {
+      setHknStocks(readStorageMap(HKN_STORAGE_KEY));
+      setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
+    };
+
     const handleFreshParts = (freshParts: PartWithInventory[]) => {
       if (!freshParts || freshParts.length === 0) return;
       setCatalog(freshParts);
@@ -162,18 +173,7 @@ export default function YedpaBranchPage() {
         if (!prev) return null;
         return freshParts.find((p) => p.id === prev.id) || null;
       });
-
-      setYedpaStocks((prev) => {
-        const next = { ...prev };
-        freshParts.forEach((p) => {
-          const dbStock = p.stock_quantity !== undefined ? p.stock_quantity : (p.available_stock || 0);
-          next[p.id] = dbStock;
-        });
-        try {
-          localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      handleSyncLocationMaps();
     };
 
     const unsubscribe = subscribeToPartsUpdates((freshParts) => {
@@ -181,14 +181,17 @@ export default function YedpaBranchPage() {
     });
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === YEDPA_STORAGE_KEY && e.newValue) {
-        try {
-          setYedpaStocks(JSON.parse(e.newValue));
-        } catch {}
+      if (
+        e.key === HKN_STORAGE_KEY ||
+        e.key === YEDPA_STORAGE_KEY ||
+        e.key === SALI_CUMA_STORAGE_KEY
+      ) {
+        handleSyncLocationMaps();
       }
     };
 
     const handleStockUpdate = () => {
+      handleSyncLocationMaps();
       loadData(true);
     };
 
@@ -202,23 +205,44 @@ export default function YedpaBranchPage() {
 
     window.addEventListener("storage", handleStorage);
     window.addEventListener("hkn_stock_updated", handleStockUpdate);
+    window.addEventListener("hkn_location_stocks_updated", handleSyncLocationMaps);
     window.addEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("hkn_stock_channel");
+        bc.onmessage = (ev) => {
+          if (ev.data?.type === "LOCATION_STOCK_CHANGED" || ev.data?.type === "STOCK_SYNC") {
+            handleSyncLocationMaps();
+            loadData(true);
+          }
+        };
+      } catch {}
+    }
 
     return () => {
       unsubscribe();
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("hkn_stock_updated", handleStockUpdate);
+      window.removeEventListener("hkn_location_stocks_updated", handleSyncLocationMaps);
       window.removeEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
+      if (bc) bc.close();
     };
   }, [loadData]);
 
-  // Yedpa şube stoğunu oku (Veritabanındaki güncel parça stoğunu esas alır, tüm PC'lerde aynıdır)
+  // 3 Ayrı Depo / Şube Stoğunu Getir (HKN, Yedpa, Salı-Cuma)
+  const getLocStocks = useCallback(
+    (part: PartWithInventory) => {
+      return getPartLocationStocks(part, hknStocks, yedpaStocks, saliCumaStocks);
+    },
+    [hknStocks, yedpaStocks, saliCumaStocks]
+  );
+
+  // Yedpa şube stoğunu oku (Ayrı bağımsız Yedpa havuzundan)
   const getYedpaStock = useCallback((part: PartWithInventory): number => {
-    if (yedpaStocks[part.id] !== undefined) {
-      return yedpaStocks[part.id];
-    }
-    return part.stock_quantity !== undefined ? part.stock_quantity : (part.available_stock || 0);
-  }, [yedpaStocks]);
+    return getLocStocks(part).yedpa;
+  }, [getLocStocks]);
 
   // Seçilen parçayı aktifleştir ve karta yumuşakça odaklan
   const handleSelectPart = (part: PartWithInventory) => {
@@ -242,11 +266,21 @@ export default function YedpaBranchPage() {
       // 2. Lokal katalogdan derhal çıkar
       setCatalog((prev) => prev.filter((p) => p.id !== part.id));
 
-      // 3. Yedpa stocks haritasından temizle
-      const updatedStocks = { ...yedpaStocks };
-      delete updatedStocks[part.id];
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+      // 3. Stok haritalarından temizle
+      const updatedHkn = { ...hknStocks };
+      delete updatedHkn[part.id];
+      setHknStocks(updatedHkn);
+      writeStorageMap(HKN_STORAGE_KEY, updatedHkn);
+
+      const updatedYedpa = { ...yedpaStocks };
+      delete updatedYedpa[part.id];
+      setYedpaStocks(updatedYedpa);
+      writeStorageMap(YEDPA_STORAGE_KEY, updatedYedpa);
+
+      const updatedSaliCuma = { ...saliCumaStocks };
+      delete updatedSaliCuma[part.id];
+      setSaliCumaStocks(updatedSaliCuma);
+      writeStorageMap(SALI_CUMA_STORAGE_KEY, updatedSaliCuma);
 
       // 4. Eğer aktif parça buysa kapat
       if (activePart?.id === part.id) {
@@ -260,18 +294,21 @@ export default function YedpaBranchPage() {
     }
   };
 
-  // Şube Stoğunu Sıfırla (0 Yap - Parçayı Silmeden Stoğu Boşaltır)
+  // Şube Stoğunu Sıfırla (0 Yap - Merkez ve Salı-Cuma stoklarına dokunmadan sadece Yedpa stoğunu boşaltır)
   const handleZeroStock = async (part: PartWithInventory) => {
-    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasının Yedpa şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?\n\n(Parça sistemden silinmez, stoğu 0 olarak güncellenir ve diğer tüm PC'lere anında yansır)`;
+    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasının Yedpa şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?\n\n(Merkez ve Salı-Cuma depolarındaki stoklar korunur, sadece Yedpa şube stoğu 0 yapılır)`;
     if (!window.confirm(confirmMsg)) return;
 
     try {
-      // 1. Supabase veritabanında stoğu 0 yap (diğer tüm PC'lerle anında eşitlenir)
-      await updatePartStockInDb(part.id, 0);
+      const curLoc = getLocStocks(part);
+      const updated = updateLocationStock(part.id, "YEDPA", 0);
+      setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
 
-      // 2. Stok çıkış hareketi yaz
-      const curStock = getYedpaStock(part);
-      if (curStock > 0) {
+      // Supabase veritabanında toplam stoğu güncelle
+      await updatePartStockInDb(part.id, updated.total);
+
+      // Stok çıkış hareketi yaz
+      if (curLoc.yedpa > 0) {
         try {
           await createCounterTransaction({
             part_id: part.id,
@@ -279,90 +316,90 @@ export default function YedpaBranchPage() {
             oem_number: part.oem_number,
             type: "SATIS",
             payment_method: "NAKIT_KART",
-            quantity: curStock,
+            quantity: curLoc.yedpa,
             unit_price: part.sale_price || part.sale_price_try || 0,
-            total_price: (part.sale_price || 0) * curStock,
+            total_price: (part.sale_price || 0) * curLoc.yedpa,
             shelf_code: "YEDPA",
-            notes: `Yedpa Şubesi Stoğu Sıfırlandı (-${curStock})`,
-            target_stock: 0,
+            notes: `Yedpa Şubesi Stoğu Sıfırlandı (-${curLoc.yedpa})`,
+            target_stock: updated.total,
           });
         } catch (err) {}
       }
 
-      // 3. Lokal katalog state güncelle
+      // Lokal katalog state güncelle
       setCatalog((prev) =>
         prev.map((p) =>
-          p.id === part.id ? { ...p, stock_quantity: 0, available_stock: 0, total_stock: 0 } : p
+          p.id === part.id ? { ...p, stock_quantity: updated.total, available_stock: updated.total, total_stock: updated.total } : p
         )
       );
 
       if (activePart?.id === part.id) {
-        setActivePart((prev) => (prev ? { ...prev, stock_quantity: 0, available_stock: 0, total_stock: 0 } : null));
+        setActivePart((prev) => (prev ? { ...prev, stock_quantity: updated.total, available_stock: updated.total, total_stock: updated.total } : null));
       }
 
-      const updatedStocks = { ...yedpaStocks, [part.id]: 0 };
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
-
       playBeep();
-      showToast(`"${part.name}" şube stoğu başarıyla sıfırlandı (0 Adet).`);
+      showToast(`"${part.name}" Yedpa şube stoğu başarıyla sıfırlandı (0 Adet).`);
     } catch (e: any) {
       showToast(`Hata: ${e?.message || "İşlem başarısız"}`);
     }
   };
 
-  // Yedpa Şube Stok Artır / Azalt
-  const handleYedpaStock = async (delta: number) => {
-    const targetPart = activePart;
+  // Yedpa Şube Stok Artır / Azalt (Bağımsız Yedpa Stoğu)
+  const handleYedpaStock = async (delta: number, specificPart?: PartWithInventory) => {
+    const targetPart = specificPart || activePart;
     if (!targetPart) {
       showToast("Lütfen önce bir parça seçin.");
       return;
     }
 
-    const curStock = getYedpaStock(targetPart);
-    const newStock = Math.max(0, curStock + delta);
-    if (newStock === curStock && delta < 0) {
-      showToast("Stok zaten 0 adet, daha fazla düşürülemez.");
+    const curLoc = getLocStocks(targetPart);
+    const newYedpa = Math.max(0, curLoc.yedpa + delta);
+    if (newYedpa === curLoc.yedpa && delta < 0) {
+      showToast("Yedpa şube stoğu zaten 0 adet, daha fazla düşürülemez.");
       return;
     }
 
     try {
-      await updatePartStockInDb(targetPart.id, newStock);
+      // Bağımsız Yedpa stok havuzunu güncelle (Merkez ve Salı-Cuma stokları korunur)
+      const updated = updateLocationStock(targetPart.id, "YEDPA", newYedpa);
+      setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
+
+      // Supabase'deki toplam stoğu senkronize et
+      await updatePartStockInDb(targetPart.id, updated.total);
 
       try {
         await createCounterTransaction({
           part_id: targetPart.id,
+          sku: targetPart.sku || targetPart.hkn_sku,
+          oem_number: targetPart.oem_number,
           type: delta < 0 ? "SATIS" : "GIRIS",
           payment_method: delta < 0 ? "CASH" : "TEDARIKCI_FATURA",
           quantity: Math.abs(delta),
           unit_price: targetPart.sale_price || targetPart.sale_price_try || 0,
           total_price: (targetPart.sale_price || 0) * Math.abs(delta),
           shelf_code: "YEDPA",
-          notes: `Yedpa Şube Hızlı Stok ${delta > 0 ? `Girişi (+${delta})` : `Çıkışı (${delta})`}`,
-          target_stock: newStock,
+          notes: `Yedpa Şube Stok ${delta > 0 ? `Girişi (+${delta})` : `Çıkışı (${delta})`}`,
+          target_stock: updated.total,
         });
-        await updatePartStockInDb(targetPart.id, newStock);
       } catch {}
 
       const updatedPart: PartWithInventory = {
         ...targetPart,
-        stock_quantity: newStock,
-        available_stock: newStock,
-        total_stock: newStock,
+        stock_quantity: updated.total,
+        available_stock: updated.total,
+        total_stock: updated.total,
       };
 
       setCatalog((prev) =>
         prev.map((p) => (p.id === targetPart.id ? updatedPart : p))
       );
-      setActivePart(updatedPart);
-
-      const updatedStocks = { ...yedpaStocks, [targetPart.id]: newStock };
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+      if (activePart?.id === targetPart.id) {
+        setActivePart(updatedPart);
+      }
 
       playBeep();
       showToast(
-        `${delta > 0 ? `+${delta}` : delta} adet güncellendi. Yeni Yedpa Stoğu: ${newStock} Adet`
+        `${delta > 0 ? `+${delta}` : delta} adet güncellendi. Yeni Yedpa Stoğu: ${newYedpa} Adet (Toplam: ${updated.total})`
       );
     } catch (e: any) {
       showToast(`Stok güncelleme hatası: ${e?.message || "Bilinmeyen hata"}`);
@@ -389,17 +426,33 @@ export default function YedpaBranchPage() {
   // Excel (CSV UTF-8 BOM) İndir
   const handleExportExcel = (overrideItems?: typeof filteredCatalog, filterLabel?: string) => {
     const items = overrideItems || filteredCatalog;
-    const headers = ["Parça Adı", "Marka", "OEM No", "SKU / Barkod", "Kategori", "Yedpa Şube Stoğu", "Merkez Depo Stoğu", "Satış Fiyatı (TL)"];
-    const rows = items.map((p) => [
-      `"${p.name.replace(/"/g, '""')}"`,
-      `"${p.brand.replace(/"/g, '""')}"`,
-      p.oem_number,
-      p.sku || p.hkn_sku,
-      `"${(p.category || "Genel / Diğer").replace(/"/g, '""')}"`,
-      getYedpaStock(p),
-      p.available_stock || 0,
-      p.sale_price || p.sale_price_try || 0,
-    ]);
+    const headers = [
+      "Parça Adı",
+      "Marka",
+      "OEM No",
+      "SKU / Barkod",
+      "Kategori",
+      "Yedpa Şube Stoğu",
+      "Salı - Cuma Stoğu",
+      "Merkez (HKN) Stoğu",
+      "Toplam Mevcut Stok",
+      "Satış Fiyatı (TL)",
+    ];
+    const rows = items.map((p) => {
+      const loc = getLocStocks(p);
+      return [
+        `"${p.name.replace(/"/g, '""')}"`,
+        `"${p.brand.replace(/"/g, '""')}"`,
+        p.oem_number,
+        p.sku || p.hkn_sku,
+        `"${(p.category || "Genel / Diğer").replace(/"/g, '""')}"`,
+        loc.yedpa,
+        loc.sali_cuma,
+        loc.hkn,
+        loc.total,
+        p.sale_price || p.sale_price_try || 0,
+      ];
+    });
 
     const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -435,17 +488,18 @@ export default function YedpaBranchPage() {
     const reportNo = `HKN-YDP-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
 
     const totalItems = items.length;
-    const totalQty = items.reduce((sum, p) => sum + getYedpaStock(p), 0);
+    const totalYedpaQty = items.reduce((sum, p) => sum + getLocStocks(p).yedpa, 0);
+    const totalAllQty = items.reduce((sum, p) => sum + getLocStocks(p).total, 0);
     const totalValue = items.reduce(
-      (sum, p) => sum + getYedpaStock(p) * (p.sale_price || p.sale_price_try || 0),
+      (sum, p) => sum + getLocStocks(p).yedpa * (p.sale_price || p.sale_price_try || 0),
       0
     );
 
     const rowsHtml = items
       .map((p, idx) => {
-        const stock = getYedpaStock(p);
+        const loc = getLocStocks(p);
         const price = p.sale_price || p.sale_price_try || 0;
-        const lineTotal = stock * price;
+        const lineTotal = loc.yedpa * price;
         return `
         <tr>
           <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
@@ -454,8 +508,17 @@ export default function YedpaBranchPage() {
           <td style="font-weight:600;color:#0f172a;">${p.name}</td>
           <td style="color:#334155;">${p.brand || "-"}</td>
           <td style="color:#64748b;">${p.category || "Genel"}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:13px;color:${stock > 0 ? "#0284c7" : "#e11d48"};">
-            ${stock} ${p.unit || "ADET"}
+          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:12px;color:${loc.yedpa > 0 ? "#0284c7" : "#e11d48"};">
+            ${loc.yedpa}
+          </td>
+          <td style="text-align:center;font-family:monospace;color:#059669;font-weight:600;">
+            ${loc.sali_cuma}
+          </td>
+          <td style="text-align:center;font-family:monospace;color:#4f46e5;font-weight:600;">
+            ${loc.hkn}
+          </td>
+          <td style="text-align:center;font-family:monospace;font-weight:800;color:#0f172a;background:#f8fafc;">
+            ${loc.total}
           </td>
           <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
             ${price.toLocaleString("tr-TR")} ₺
@@ -690,36 +753,41 @@ export default function YedpaBranchPage() {
             <div class="kpi-val">${totalItems} Çeşit</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Toplam Şube Stok Adedi</div>
-            <div class="kpi-val">${totalQty.toLocaleString("tr-TR")} Adet</div>
+            <div class="kpi-label">Yedpa Şube Stoğu</div>
+            <div class="kpi-val">${totalYedpaQty.toLocaleString("tr-TR")} Adet</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Toplam Stok Satış Değeri</div>
-            <div class="kpi-val">${totalValue.toLocaleString("tr-TR")} ₺</div>
+            <div class="kpi-label">Genel Toplam (Tüm Depolar)</div>
+            <div class="kpi-val">${totalAllQty.toLocaleString("tr-TR")} Adet</div>
           </div>
         </div>
 
         <table>
           <thead>
             <tr>
-              <th style="width:35px;text-align:center;">#</th>
-              <th style="width:110px;">OEM No</th>
-              <th style="width:110px;">SKU / Barkod</th>
+              <th style="width:30px;text-align:center;">#</th>
+              <th style="width:105px;">OEM No</th>
+              <th style="width:95px;">SKU / Barkod</th>
               <th>Parça Adı</th>
-              <th style="width:90px;">Marka</th>
-              <th style="width:95px;">Kategori</th>
-              <th style="width:80px;text-align:center;">Şube Stoğu</th>
-              <th style="width:85px;text-align:right;">Birim Fiyat</th>
-              <th style="width:95px;text-align:right;">Toplam Tutar</th>
+              <th style="width:80px;">Marka</th>
+              <th style="width:85px;">Kategori</th>
+              <th style="width:65px;text-align:center;">Yedpa</th>
+              <th style="width:65px;text-align:center;">Salı-Cuma</th>
+              <th style="width:65px;text-align:center;">Merkez</th>
+              <th style="width:65px;text-align:center;">Toplam</th>
+              <th style="width:80px;text-align:right;">Birim Fiyat</th>
+              <th style="width:90px;text-align:right;">Yedpa Tutar</th>
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml || `<tr><td colspan="9" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
+            ${rowsHtml || `<tr><td colspan="12" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
           </tbody>
           <tfoot>
             <tr>
               <td colspan="6" style="text-align:right;">GENEL TOPLAMLAR:</td>
-              <td style="text-align:center;font-family:monospace;font-weight:900;">${totalQty.toLocaleString("tr-TR")} Adet</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;color:#0284c7;">${totalYedpaQty.toLocaleString("tr-TR")}</td>
+              <td colspan="2"></td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;background:#cbd5e1;">${totalAllQty.toLocaleString("tr-TR")}</td>
               <td></td>
               <td style="text-align:right;font-family:monospace;font-weight:900;">${totalValue.toLocaleString("tr-TR")} ₺</td>
             </tr>
@@ -821,12 +889,8 @@ export default function YedpaBranchPage() {
     setActivePart(newPartObj);
 
     // Yedpa stok haritasına kaydet
-    const updatedStocks = {
-      ...yedpaStocks,
-      [newId]: initialQty,
-    };
-    setYedpaStocks(updatedStocks);
-    localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+    updateLocationStock(newId, "YEDPA", initialQty);
+    setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
 
     setIsAddPartModalOpen(false);
     setNewPartForm({
@@ -874,14 +938,14 @@ export default function YedpaBranchPage() {
     }
   };
 
-  // Filtrelenmiş Yedpa Stok Listesi
+  // Filtrelenmiş Yedpa Stok Listesi (Seçili Depo / Şube ve Durum Filtresine göre)
   const filteredCatalog = useMemo(() => {
     const q = listSearch.trim().toLowerCase();
     return catalog.filter((p) => {
-      const stock = getYedpaStock(p);
+      const effectiveStock = getStockForLocation(p, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
 
-      if (listFilter === "IN_STOCK" && stock <= 0) return false;
-      if (listFilter === "OUT_OF_STOCK" && stock > 0) return false;
+      if (listFilter === "IN_STOCK" && effectiveStock <= 0) return false;
+      if (listFilter === "OUT_OF_STOCK" && effectiveStock > 0) return false;
 
       if (!q) return true;
       return (
@@ -892,7 +956,7 @@ export default function YedpaBranchPage() {
         (p.category && p.category.toLowerCase().includes(q))
       );
     });
-  }, [catalog, listSearch, listFilter, getYedpaStock]);
+  }, [catalog, listSearch, listFilter, locationFilter, hknStocks, yedpaStocks, saliCumaStocks]);
 
   // Yedpa Şubesi İstatistikleri
   const totalYedpaStockCount = useMemo(() => {
@@ -1104,82 +1168,106 @@ export default function YedpaBranchPage() {
           </div>
 
           {/* Şube Stok Paneli ve İşlem Butonları */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
-            <div className="p-6 rounded-2xl bg-white border border-blue-100 shadow-sm flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Yedpa Şubesi Mevcut Stoğu
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-5xl font-black font-mono text-blue-800">
-                    {getYedpaStock(activePart)}
-                  </span>
-                  <span className="text-base font-bold text-slate-500 uppercase">{activePart.unit || "ADET"}</span>
+          {(() => {
+            const loc = getLocStocks(activePart);
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
+                <div className="p-6 rounded-2xl bg-white border border-blue-100 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <span className="text-xs font-bold text-blue-700 uppercase tracking-wider block mb-1">
+                        🏪 Yedpa Şubesi Stoğu
+                      </span>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-5xl font-black font-mono text-blue-800">
+                          {loc.yedpa}
+                        </span>
+                        <span className="text-base font-bold text-slate-500 uppercase">{activePart.unit || "ADET"}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleZeroStock(activePart)}
+                      className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs hover:bg-amber-100 transition-colors"
+                      title="Yedpa Stoğunu Sıfırla (0 Yap)"
+                    >
+                      Yedpa'yı 0 Yap
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-center">
+                      <span className="text-[10px] uppercase font-bold text-indigo-700 block">🏢 HKN Merkez</span>
+                      <span className="text-base font-black font-mono text-indigo-900">{loc.hkn}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 text-center">
+                      <span className="text-[10px] uppercase font-bold text-emerald-700 block">🚚 Salı - Cuma</span>
+                      <span className="text-base font-black font-mono text-emerald-900">{loc.sali_cuma}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-center">
+                      <span className="text-[10px] uppercase font-bold text-slate-600 block">🌐 Toplam</span>
+                      <span className="text-base font-black font-mono text-slate-900">{loc.total}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Hızlı Ekle / Çıkar ve Özel Miktar */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleYedpaStock(-1)}
+                      className="flex-1 h-14 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all text-sm"
+                      title="Yedpa'dan 1 Adet Çıkar"
+                    >
+                      <Minus className="w-5 h-5 stroke-[2.5]" />
+                      <span>Yedpa -1</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleYedpaStock(1)}
+                      className="flex-1 h-14 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 active:scale-95 transition-all text-sm"
+                      title="Yedpa'ya 1 Adet Ekle"
+                    >
+                      <Plus className="w-5 h-5 stroke-[2.5]" />
+                      <span>Yedpa +1</span>
+                    </button>
+                  </div>
+
+                  {/* Özel Miktar Ekle / Çıkar */}
+                  <div className="flex items-center gap-2 p-2 bg-white rounded-2xl border border-slate-200">
+                    <Input
+                      type="number"
+                      min="1"
+                      placeholder="Miktar"
+                      value={customQty}
+                      onChange={(e) => setCustomQty(e.target.value === "" ? "" : Number(e.target.value))}
+                      className="w-24 h-10 font-bold font-mono text-center text-sm"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleYedpaStock(-Number(customQty || 1))}
+                      className="flex-1 h-10 text-xs font-bold text-rose-600 border-rose-200 hover:bg-rose-50"
+                    >
+                      <Minus className="w-3.5 h-3.5 mr-1" />
+                      Yedpa'dan Düş
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => handleYedpaStock(Number(customQty || 1))}
+                      className="flex-1 h-10 text-xs font-bold bg-blue-700 hover:bg-blue-800 text-white"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      Yedpa'ya Ekle
+                    </Button>
+                  </div>
                 </div>
               </div>
-
-              <div className="text-right">
-                <span className="text-[11px] text-slate-400 block">Merkez Depo Stoğu</span>
-                <span className="text-lg font-bold font-mono text-slate-600">
-                  {activePart.available_stock} {activePart.unit}
-                </span>
-              </div>
-            </div>
-
-            {/* Hızlı Ekle / Çıkar ve Özel Miktar */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleYedpaStock(-1)}
-                  className="flex-1 h-14 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all text-sm"
-                  title="Yedpa'dan 1 Adet Çıkar"
-                >
-                  <Minus className="w-5 h-5 stroke-[2.5]" />
-                  <span>1 Çıkar</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleYedpaStock(1)}
-                  className="flex-1 h-14 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 active:scale-95 transition-all text-sm"
-                  title="Yedpa'ya 1 Adet Ekle"
-                >
-                  <Plus className="w-5 h-5 stroke-[2.5]" />
-                  <span>1 Ekle</span>
-                </button>
-              </div>
-
-              {/* Özel Miktar Ekle / Çıkar */}
-              <div className="flex items-center gap-2 p-2 bg-white rounded-2xl border border-slate-200">
-                <Input
-                  type="number"
-                  min="1"
-                  placeholder="Miktar"
-                  value={customQty}
-                  onChange={(e) => setCustomQty(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="w-24 h-10 font-bold font-mono text-center text-sm"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleYedpaStock(-Number(customQty || 1))}
-                  className="flex-1 h-10 text-xs font-bold text-rose-600 border-rose-200 hover:bg-rose-50"
-                >
-                  <Minus className="w-3.5 h-3.5 mr-1" />
-                  Miktar Çıkar
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => handleYedpaStock(Number(customQty || 1))}
-                  className="flex-1 h-10 text-xs font-bold bg-blue-700 hover:bg-blue-800 text-white"
-                >
-                  <Plus className="w-3.5 h-3.5 mr-1" />
-                  Miktar Ekle
-                </Button>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1229,7 +1317,30 @@ export default function YedpaBranchPage() {
               <span>PDF / Yazdır</span>
             </Button>
 
-            <div className="relative w-48 sm:w-60">
+            {/* Depo / Şube Filtresi */}
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+              {[
+                { id: "YEDPA", label: "🏪 Yedpa", activeClass: "bg-blue-600 text-white shadow-sm" },
+                { id: "SALI_CUMA", label: "🚚 Salı-Cuma", activeClass: "bg-emerald-600 text-white shadow-sm" },
+                { id: "HKN", label: "🏢 Merkez", activeClass: "bg-indigo-600 text-white shadow-sm" },
+                { id: "ALL", label: "🌐 Tümü", activeClass: "bg-slate-900 text-white shadow-sm" },
+              ].map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => setLocationFilter(btn.id as any)}
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all ${
+                    locationFilter === btn.id
+                      ? btn.activeClass
+                      : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-48 sm:w-56">
               <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
               <Input
                 placeholder="Liste içinde ara..."
@@ -1269,7 +1380,8 @@ export default function YedpaBranchPage() {
                 <th className="px-5 py-3.5">Parça Adı & Marka</th>
                 <th className="px-5 py-3.5">OEM / Barkod</th>
                 <th className="px-5 py-3.5">Kategori</th>
-                <th className="px-5 py-3.5">Yedpa Şube Stoğu</th>
+                <th className="px-5 py-3.5">Yedpa Stoğu</th>
+                <th className="px-5 py-3.5">Tüm Depolar Dağılımı</th>
                 <th className="px-5 py-3.5">Satış Fiyatı</th>
                 <th className="px-5 py-3.5 text-right">Hızlı İşlem</th>
               </tr>
@@ -1277,13 +1389,13 @@ export default function YedpaBranchPage() {
             <tbody className="divide-y divide-slate-100">
               {filteredCatalog.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400 text-xs">
                     Aranan kriterlere uygun ürün bulunamadı.
                   </td>
                 </tr>
               ) : (
                 filteredCatalog.map((part) => {
-                  const stock = getYedpaStock(part);
+                  const loc = getLocStocks(part);
                   const isSelected = activePart?.id === part.id;
 
                   return (
@@ -1311,14 +1423,28 @@ export default function YedpaBranchPage() {
                       <td className="px-5 py-4 font-mono">
                         <span
                           className={`text-base font-black ${
-                            stock > 0 ? "text-blue-700" : "text-rose-600"
+                            loc.yedpa > 0 ? "text-blue-700" : "text-rose-600"
                           }`}
                         >
-                          {stock} {part.unit || "ADET"}
+                          {loc.yedpa} {part.unit || "ADET"}
                         </span>
-                        {stock === 0 && (
-                          <span className="block text-[10px] text-rose-500 font-sans font-bold">Tükendi</span>
+                        {loc.yedpa === 0 && (
+                          <span className="block text-[10px] text-rose-500 font-sans font-bold">Yedpa'da Yok</span>
                         )}
+                      </td>
+
+                      <td className="px-5 py-4 font-mono">
+                        <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold" title="Merkez (HKN) Depo Stoğu">
+                            Merkez: {loc.hkn}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold" title="Salı - Cuma Şube Stoğu">
+                            Salı-Cuma: {loc.sali_cuma}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200 font-black" title="Tüm Depolar Toplam Stoğu">
+                            Toplam: {loc.total}
+                          </span>
+                        </div>
                       </td>
 
                       <td className="px-5 py-4 font-mono font-bold text-slate-900 text-xs">
@@ -1331,10 +1457,10 @@ export default function YedpaBranchPage() {
                             type="button"
                             onClick={() => {
                               setActivePart(part);
-                              handleYedpaStock(-1);
+                              handleYedpaStock(-1, part);
                             }}
                             className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 flex items-center justify-center font-bold text-xs"
-                            title="1 Çıkar"
+                            title="Yedpa'dan 1 Çıkar"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
@@ -1343,12 +1469,21 @@ export default function YedpaBranchPage() {
                             type="button"
                             onClick={() => {
                               setActivePart(part);
-                              handleYedpaStock(1);
+                              handleYedpaStock(1, part);
                             }}
                             className="w-8 h-8 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center font-bold text-xs"
-                            title="1 Ekle"
+                            title="Yedpa'ya 1 Ekle"
                           >
                             <Plus className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleZeroStock(part)}
+                            className="h-8 px-2 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-bold text-[11px] transition-colors"
+                            title="Yedpa Şube Stoğunu Sıfırla (0 Yap)"
+                          >
+                            0 Yap
                           </button>
 
                           <Button

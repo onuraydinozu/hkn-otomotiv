@@ -42,8 +42,18 @@ import {
   Clock,
   Check,
 } from "lucide-react";
+import {
+  HKN_STORAGE_KEY,
+  YEDPA_STORAGE_KEY,
+  SALI_CUMA_STORAGE_KEY,
+  StockLocationType,
+  readStorageMap,
+  writeStorageMap,
+  getPartLocationStocks,
+  getStockForLocation,
+  updateLocationStock,
+} from "@/lib/stock-locations";
 
-const YEDPA_STORAGE_KEY = "hkn_yedpa_stocks";
 const YEDPA_DAYS_SHIPMENTS_KEY = "hkn_yedpa_days_shipments";
 
 export interface YedpaShipmentLog {
@@ -75,6 +85,7 @@ export default function YedpaDaysPage() {
   const [listSearch, setListSearch] = useState("");
   const [listFilter, setListFilter] = useState<"ALL" | "IN_STOCK" | "CRITICAL" | "OUT_OF_STOCK">("ALL");
   const [dayFilter, setDayFilter] = useState<"ALL" | "SALI" | "CUMA">("ALL");
+  const [locationFilter, setLocationFilter] = useState<StockLocationType>("SALI_CUMA");
 
   // Gelen Ürün Sevkiyat Geçmişi
   const [shipments, setShipments] = useState<YedpaShipmentLog[]>(() => {
@@ -87,16 +98,10 @@ export default function YedpaDaysPage() {
     }
   });
 
-  // Yedpa Şube Ayrı Stok Haritası (partId -> quantity)
-  const [yedpaStocks, setYedpaStocks] = useState<Record<string, number>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const stored = localStorage.getItem(YEDPA_STORAGE_KEY);
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
+  // 3 Ayrı Bağımsız Stok Haritası (HKN Merkez, Yedpa Şubesi, Salı-Cuma)
+  const [hknStocks, setHknStocks] = useState<Record<string, number>>(() => readStorageMap(HKN_STORAGE_KEY));
+  const [yedpaStocks, setYedpaStocks] = useState<Record<string, number>>(() => readStorageMap(YEDPA_STORAGE_KEY));
+  const [saliCumaStocks, setSaliCumaStocks] = useState<Record<string, number>>(() => readStorageMap(SALI_CUMA_STORAGE_KEY));
 
   // Aktif kullanıcı adı
   const [currentUserName, setCurrentUserName] = useState<string>("Personel");
@@ -205,6 +210,12 @@ export default function YedpaDaysPage() {
   useEffect(() => {
     loadData(true);
 
+    const handleSyncLocationMaps = () => {
+      setHknStocks(readStorageMap(HKN_STORAGE_KEY));
+      setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
+    };
+
     const handleFreshParts = (freshParts: PartWithInventory[]) => {
       if (!freshParts || freshParts.length === 0) return;
       setCatalog(freshParts);
@@ -212,19 +223,7 @@ export default function YedpaDaysPage() {
         if (!prev) return null;
         return freshParts.find((p) => p.id === prev.id) || null;
       });
-
-      // DB'den gelen güncel stokları yerel yedpaStocks haritasına anında yansıt
-      setYedpaStocks((prev) => {
-        const next = { ...prev };
-        freshParts.forEach((p) => {
-          const dbStock = p.stock_quantity !== undefined ? p.stock_quantity : (p.available_stock || 0);
-          next[p.id] = dbStock;
-        });
-        try {
-          localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      handleSyncLocationMaps();
     };
 
     const unsubscribe = subscribeToPartsUpdates((freshParts) => {
@@ -233,10 +232,12 @@ export default function YedpaDaysPage() {
 
     // Sekmeler ve PC'ler arası senkronizasyon dinleyicisi
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === YEDPA_STORAGE_KEY && e.newValue) {
-        try {
-          setYedpaStocks(JSON.parse(e.newValue));
-        } catch {}
+      if (
+        e.key === HKN_STORAGE_KEY ||
+        e.key === YEDPA_STORAGE_KEY ||
+        e.key === SALI_CUMA_STORAGE_KEY
+      ) {
+        handleSyncLocationMaps();
       }
       if (e.key === YEDPA_DAYS_SHIPMENTS_KEY && e.newValue) {
         try {
@@ -246,6 +247,7 @@ export default function YedpaDaysPage() {
     };
 
     const handleCustomStockUpdated = () => {
+      handleSyncLocationMaps();
       loadData(true);
     };
 
@@ -259,6 +261,7 @@ export default function YedpaDaysPage() {
 
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("hkn_stock_updated", handleCustomStockUpdated);
+    window.addEventListener("hkn_location_stocks_updated", handleSyncLocationMaps);
     window.addEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
 
     // BroadcastChannel desteği
@@ -270,7 +273,8 @@ export default function YedpaDaysPage() {
           if (ev.data?.type === "SHIPMENT_ADDED" && ev.data?.shipment) {
             setShipments((prev) => [ev.data.shipment, ...prev]);
           }
-          if (ev.data?.type === "STOCK_SYNC") {
+          if (ev.data?.type === "STOCK_SYNC" || ev.data?.type === "LOCATION_STOCK_CHANGED") {
+            handleSyncLocationMaps();
             loadData(true);
           }
         };
@@ -281,20 +285,18 @@ export default function YedpaDaysPage() {
       unsubscribe();
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("hkn_stock_updated", handleCustomStockUpdated);
+      window.removeEventListener("hkn_location_stocks_updated", handleSyncLocationMaps);
       window.removeEventListener("hkn_parts_updated", handlePartsUpdatedEvent);
       if (bc) bc.close();
     };
   }, [loadData]);
 
-  // Yedpa Şube Stoğunu Getir
-  const getYedpaStock = useCallback(
-    (part: PartWithInventory): number => {
-      if (yedpaStocks[part.id] !== undefined) {
-        return yedpaStocks[part.id];
-      }
-      return part.stock_quantity !== undefined ? part.stock_quantity : (part.available_stock || 0);
+  // Parçanın 3 Ayrı Depo / Şube Stoğunu Getir
+  const getLocStocks = useCallback(
+    (part: PartWithInventory) => {
+      return getPartLocationStocks(part, hknStocks, yedpaStocks, saliCumaStocks);
     },
-    [yedpaStocks]
+    [hknStocks, yedpaStocks, saliCumaStocks]
   );
 
   // Parçaya ait son sevkiyat kaydı
@@ -315,6 +317,7 @@ export default function YedpaDaysPage() {
       if (matched) {
         playBeep();
         setActivePart(matched);
+        const locs = getLocStocks(matched);
 
         if (isArrivalModalOpen) {
           setArrivalForm((prev) => ({
@@ -323,7 +326,9 @@ export default function YedpaDaysPage() {
           }));
           showToast(`Gelen ürün seçildi: ${matched.name} (${cleanCode})`);
         } else {
-          showToast(`Ürün bulundu: ${matched.name} (Yedpa Stoğu: ${getYedpaStock(matched)} Adet)`);
+          showToast(
+            `Ürün bulundu: ${matched.name} (Salı-Cuma: ${locs.sali_cuma} | Yedpa: ${locs.yedpa} | HKN: ${locs.hkn})`
+          );
           setTimeout(() => {
             activePartRowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
           }, 60);
@@ -336,24 +341,28 @@ export default function YedpaDaysPage() {
         }));
       }
     },
-    [catalog, isArrivalModalOpen, playBeep, getYedpaStock]
+    [catalog, isArrivalModalOpen, playBeep, getLocStocks]
   );
 
-  // Hızlı Stok Artır / Azalt (+1 / -1)
+  // Hızlı Salı-Cuma Stoğu Artır / Azalt (+1 / -1)
   const handleStockDelta = async (part: PartWithInventory, delta: number) => {
-    const curStock = getYedpaStock(part);
-    const newStock = Math.max(0, curStock + delta);
+    const curBreakdown = getLocStocks(part);
+    const newSaliCuma = Math.max(0, curBreakdown.sali_cuma + delta);
 
-    if (newStock === curStock && delta < 0) {
-      showToast("Stok zaten 0, daha fazla düşülemez.");
+    if (newSaliCuma === curBreakdown.sali_cuma && delta < 0) {
+      showToast("Salı - Cuma stoğu zaten 0, daha fazla düşülemez.");
       return;
     }
 
     try {
-      // 1. Supabase Güncellemesi
-      await updatePartStockInDb(part.id, newStock);
+      // 1. Ayrı Salı-Cuma stoğunu güncelle (HKN ve Yedpa stoğu hiç bozulmaz)
+      const updated = updateLocationStock(part.id, "SALI_CUMA", newSaliCuma);
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
 
-      // 2. Transaction Kaydı
+      // 2. Supabase parçanın toplam stoğunu güncelle
+      await updatePartStockInDb(part.id, updated.total);
+
+      // 3. Transaction Kaydı
       await createCounterTransaction({
         part_id: part.id,
         sku: part.sku || part.hkn_sku,
@@ -363,74 +372,63 @@ export default function YedpaDaysPage() {
         quantity: Math.abs(delta),
         unit_price: part.sale_price || part.sale_price_try || 0,
         total_price: (part.sale_price || part.sale_price_try || 0) * Math.abs(delta),
-        shelf_code: "YEDPA",
-        notes: `Yedpa Şube Salı-Cuma Stok ${delta > 0 ? `Girişi (+${delta})` : `Çıkışı (${delta})`}`,
-        target_stock: newStock,
+        shelf_code: "SALI_CUMA",
+        notes: `Yedpa Salı-Cuma Şube Stok ${delta > 0 ? `Girişi (+${delta})` : `Çıkışı (${delta})`}`,
+        target_stock: updated.total,
       });
 
-      // 3. Yerel State Güncellemesi
-      const updatedStocks = { ...yedpaStocks, [part.id]: newStock };
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
-
+      // 4. Katalog güncelle
       setCatalog((prev) =>
-        prev.map((p) => (p.id === part.id ? { ...p, stock_quantity: newStock, available_stock: newStock, total_stock: newStock } : p))
+        prev.map((p) =>
+          p.id === part.id
+            ? { ...p, stock_quantity: updated.total, available_stock: updated.total, total_stock: updated.total }
+            : p
+        )
       );
 
-      // 4. Diğer pencerelere bildir
-      window.dispatchEvent(new CustomEvent("hkn_stock_updated"));
-      if (typeof BroadcastChannel !== "undefined") {
-        try {
-          const bc = new BroadcastChannel("hkn_yedpa_days_channel");
-          bc.postMessage({ type: "STOCK_SYNC" });
-          bc.close();
-        } catch {}
-      }
-
       playBeep();
-      showToast(`"${part.name}" şube stoğu güncellendi: ${newStock} Adet`);
+      showToast(`"${part.name}" Salı-Cuma stoğu güncellendi: ${newSaliCuma} Adet (Toplam: ${updated.total})`);
     } catch (err: any) {
       showToast(`Stok güncelleme hatası: ${err?.message || "Hata oluştu"}`);
     }
   };
 
-  // Parça Stoğunu Sıfırla (0 Yap)
+  // Parça Salı-Cuma Stoğunu Sıfırla (0 Yap)
   const handleZeroStock = async (part: PartWithInventory) => {
-    if (!window.confirm(`"${part.name}" parçasının Yedpa şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?`)) {
+    if (!window.confirm(`"${part.name}" parçasının SALI - CUMA şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?\n\n(HKN Merkez ve Yedpa ana şube stokları korunur, yalnızca Salı-Cuma stoğu 0 yapılır)`)) {
       return;
     }
 
     try {
-      await updatePartStockInDb(part.id, 0);
+      const updated = updateLocationStock(part.id, "SALI_CUMA", 0);
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
 
-      const curStock = getYedpaStock(part);
-      if (curStock > 0) {
-        await createCounterTransaction({
-          part_id: part.id,
-          sku: part.sku || part.hkn_sku,
-          oem_number: part.oem_number,
-          type: "SATIS",
-          payment_method: "CASH",
-          quantity: curStock,
-          unit_price: part.sale_price || part.sale_price_try || 0,
-          total_price: 0,
-          shelf_code: "YEDPA",
-          notes: `Yedpa Şube Salı-Cuma Stoğu Sıfırlandı (-${curStock})`,
-          target_stock: 0,
-        });
-      }
+      await updatePartStockInDb(part.id, updated.total);
 
-      const updatedStocks = { ...yedpaStocks, [part.id]: 0 };
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+      await createCounterTransaction({
+        part_id: part.id,
+        sku: part.sku || part.hkn_sku,
+        oem_number: part.oem_number,
+        type: "SATIS",
+        payment_method: "CASH",
+        quantity: 1,
+        unit_price: 0,
+        total_price: 0,
+        shelf_code: "SALI_CUMA",
+        notes: `Yedpa Salı-Cuma Stoğu Sıfırlandı (0 Yapıldı)`,
+        target_stock: updated.total,
+      });
 
       setCatalog((prev) =>
-        prev.map((p) => (p.id === part.id ? { ...p, stock_quantity: 0, available_stock: 0, total_stock: 0 } : p))
+        prev.map((p) =>
+          p.id === part.id
+            ? { ...p, stock_quantity: updated.total, available_stock: updated.total, total_stock: updated.total }
+            : p
+        )
       );
 
-      window.dispatchEvent(new CustomEvent("hkn_stock_updated"));
       playBeep();
-      showToast(`"${part.name}" şube stoğu sıfırlandı.`);
+      showToast(`"${part.name}" Salı-Cuma stoğu sıfırlandı.`);
     } catch (err: any) {
       showToast(`Hata: ${err?.message || "İşlem başarısız"}`);
     }
@@ -480,14 +478,18 @@ export default function YedpaDaysPage() {
       return;
     }
 
-    const currentStock = getYedpaStock(targetPart);
-    const newStock = currentStock + qty;
+    const curBreakdown = getLocStocks(targetPart);
+    const newSaliCuma = curBreakdown.sali_cuma + qty;
 
     try {
-      // 1. Supabase'deki parçanın stoğunu artır
-      await updatePartStockInDb(targetPart.id, newStock);
+      // 1. Salı - Cuma stoğunu artır (HKN ve Yedpa stokları korunur)
+      const updated = updateLocationStock(targetPart.id, "SALI_CUMA", newSaliCuma);
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
 
-      // 2. İşlem transaction kaydı oluştur
+      // 2. Supabase toplam stoğunu güncelle
+      await updatePartStockInDb(targetPart.id, updated.total);
+
+      // 3. İşlem transaction kaydı oluştur
       const receiver = arrivalForm.receiver.trim() || currentUserName;
       const noteText = `[YEDPA-SEVKIYAT-${arrivalForm.dayType}] ${
         arrivalForm.documentNo ? `İrsaliye: ${arrivalForm.documentNo} | ` : ""
@@ -502,12 +504,12 @@ export default function YedpaDaysPage() {
         quantity: qty,
         unit_price: targetPart.sale_price || targetPart.sale_price_try || 0,
         total_price: (targetPart.sale_price || targetPart.sale_price_try || 0) * qty,
-        shelf_code: "YEDPA",
+        shelf_code: "SALI_CUMA",
         notes: noteText,
-        target_stock: newStock,
+        target_stock: updated.total,
       });
 
-      // 3. Sevkiyat hareket günlüğüne ekle
+      // 4. Sevkiyat hareket günlüğüne ekle
       const now = new Date();
       const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
       const newShipmentLog: YedpaShipmentLog = {
@@ -531,32 +533,17 @@ export default function YedpaDaysPage() {
       setShipments(updatedShipments);
       localStorage.setItem(YEDPA_DAYS_SHIPMENTS_KEY, JSON.stringify(updatedShipments));
 
-      // 4. Stok haritası ve katalog güncelle
-      const updatedStocks = { ...yedpaStocks, [targetPart.id]: newStock };
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
-
       setCatalog((prev) =>
         prev.map((p) =>
           p.id === targetPart.id
-            ? { ...p, stock_quantity: newStock, available_stock: newStock, total_stock: newStock }
+            ? { ...p, stock_quantity: updated.total, available_stock: updated.total, total_stock: updated.total }
             : p
         )
       );
 
-      // 5. Broadcast ve bildirim
-      window.dispatchEvent(new CustomEvent("hkn_stock_updated"));
-      if (typeof BroadcastChannel !== "undefined") {
-        try {
-          const bc = new BroadcastChannel("hkn_yedpa_days_channel");
-          bc.postMessage({ type: "SHIPMENT_ADDED", shipment: newShipmentLog });
-          bc.close();
-        } catch {}
-      }
-
       playBeep();
       showToast(
-        `✓ ${targetPart.name} için +${qty} Adet ${arrivalForm.dayType} sevkiyat girişi yapıldı! (Yeni Stok: ${newStock})`
+        `✓ ${targetPart.name} için +${qty} Adet ${arrivalForm.dayType} sevkiyat girişi yapıldı! (Salı-Cuma: ${newSaliCuma}, Toplam: ${updated.total})`
       );
 
       // Modalı sıfırla ve kapat
@@ -608,7 +595,7 @@ export default function YedpaDaysPage() {
         name: newPartForm.name.trim(),
         brand: newPartForm.brand.trim() || "Muhtelif",
         category: newPartForm.category || "Genel / Diğer",
-        shelf_code: "YEDPA",
+        shelf_code: "SALI_CUMA",
         initial_quantity: initialQty,
         critical_threshold: 2,
         sale_price: price,
@@ -617,10 +604,9 @@ export default function YedpaDaysPage() {
 
       const effectivePartId = (created as any)?.data?.id || (created as any)?.id || `hkn-ydp-${Date.now()}`;
 
-      // 2. Şube stoğuna kaydet
-      const updatedStocks = { ...yedpaStocks, [effectivePartId]: initialQty };
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+      // 2. Salı-Cuma şube stoğuna kaydet
+      updateLocationStock(effectivePartId, "SALI_CUMA", initialQty);
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
 
       // 3. Eğer başlangıç stoğu > 0 ise sevkiyat kaydı oluştur
       if (initialQty > 0) {
@@ -660,7 +646,7 @@ export default function YedpaDaysPage() {
       });
 
       playBeep();
-      showToast(`"${newPartForm.name}" sisteme eklendi ve Yedpa şube stoğuna (${initialQty} Adet) işlendi!`);
+      showToast(`"${newPartForm.name}" sisteme eklendi ve Salı-Cuma stoğuna (${initialQty} Adet) işlendi!`);
     } catch (err: any) {
       showToast(`Ürün eklenirken hata: ${err?.message || "İşlem başarısız"}`);
     }
@@ -670,12 +656,12 @@ export default function YedpaDaysPage() {
   const filteredCatalog = useMemo(() => {
     const q = listSearch.trim().toLowerCase();
     return catalog.filter((p) => {
-      const stock = getYedpaStock(p);
+      const locQty = getStockForLocation(p, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
 
-      // Stok durumu filtresi
-      if (listFilter === "IN_STOCK" && stock <= 0) return false;
-      if (listFilter === "CRITICAL" && (stock <= 0 || stock > 2)) return false;
-      if (listFilter === "OUT_OF_STOCK" && stock > 0) return false;
+      // Stok durumu filtresi (seçili lokasyon filtresine göre)
+      if (listFilter === "IN_STOCK" && locQty <= 0) return false;
+      if (listFilter === "CRITICAL" && (locQty <= 0 || locQty > 2)) return false;
+      if (listFilter === "OUT_OF_STOCK" && locQty > 0) return false;
 
       // Gün filtresi (Salı / Cuma sevkiyatı almış parçalar)
       if (dayFilter !== "ALL") {
@@ -693,7 +679,7 @@ export default function YedpaDaysPage() {
         (p.category && p.category.toLowerCase().includes(q))
       );
     });
-  }, [catalog, listSearch, listFilter, dayFilter, getYedpaStock, shipments]);
+  }, [catalog, listSearch, listFilter, dayFilter, locationFilter, hknStocks, yedpaStocks, saliCumaStocks, shipments]);
 
   // Filtrelenmiş Sevkiyat Geçmişi
   const filteredShipments = useMemo(() => {
@@ -713,19 +699,23 @@ export default function YedpaDaysPage() {
 
   // İstatistikler
   const stats = useMemo(() => {
-    const totalStock = catalog.reduce((sum, p) => sum + getYedpaStock(p), 0);
-    const activeItems = catalog.filter((p) => getYedpaStock(p) > 0).length;
+    const totalSaliCumaStock = catalog.reduce((sum, p) => sum + getLocStocks(p).sali_cuma, 0);
+    const totalYedpaStock = catalog.reduce((sum, p) => sum + getLocStocks(p).yedpa, 0);
+    const totalHknStock = catalog.reduce((sum, p) => sum + getLocStocks(p).hkn, 0);
+    const activeItems = catalog.filter((p) => getLocStocks(p).sali_cuma > 0).length;
 
     const tuesdayShipmentCount = shipments.filter((s) => s.dayType === "SALI").reduce((sum, s) => sum + s.quantity, 0);
     const fridayShipmentCount = shipments.filter((s) => s.dayType === "CUMA").reduce((sum, s) => sum + s.quantity, 0);
 
     return {
-      totalStock,
+      totalSaliCumaStock,
+      totalYedpaStock,
+      totalHknStock,
       activeItems,
       tuesdayShipmentCount,
       fridayShipmentCount,
     };
-  }, [catalog, getYedpaStock, shipments]);
+  }, [catalog, getLocStocks, shipments]);
 
   // ── Excel (.xlsx) İndirme ──────────────────────────────────────────────────
   const handleExportExcel = async () => {
@@ -741,12 +731,16 @@ export default function YedpaDaysPage() {
           "Marka",
           "OEM Numarası",
           "Kategori",
+          "Salı - Cuma Stoğu",
           "Yedpa Şube Stoğu",
+          "HKN Merkez Stoğu",
+          "Toplam Mevcut Stok",
           "Satış Fiyatı (TL)",
           "Son Sevkiyat Tarihi",
           "Son Sevkiyat Günü",
         ],
         ...filteredCatalog.map((p) => {
+          const locs = getLocStocks(p);
           const lastShip = getPartLastShipment(p.id);
           return [
             p.sku || p.hkn_sku || "-",
@@ -754,7 +748,10 @@ export default function YedpaDaysPage() {
             p.brand || "-",
             p.oem_number,
             p.category || "Genel",
-            getYedpaStock(p),
+            locs.sali_cuma,
+            locs.yedpa,
+            locs.hkn,
+            locs.total,
             p.sale_price || p.sale_price_try || 0,
             lastShip ? `${lastShip.date} ${lastShip.time}` : "-",
             lastShip ? lastShip.dayType : "-",
@@ -768,6 +765,9 @@ export default function YedpaDaysPage() {
         { wch: 18 },
         { wch: 18 },
         { wch: 18 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 16 },
         { wch: 16 },
         { wch: 16 },
         { wch: 20 },
@@ -844,11 +844,11 @@ export default function YedpaDaysPage() {
     });
     const reportNo = `YDP-SC-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const totalQty = filteredCatalog.reduce((sum, p) => sum + getYedpaStock(p), 0);
+    const totalSaliCuma = filteredCatalog.reduce((sum, p) => sum + getLocStocks(p).sali_cuma, 0);
 
     const rowsHtml = filteredCatalog
       .map((p, idx) => {
-        const stock = getYedpaStock(p);
+        const locs = getLocStocks(p);
         const price = p.sale_price || p.sale_price_try || 0;
         const lastShip = getPartLastShipment(p.id);
         return `
@@ -858,8 +858,17 @@ export default function YedpaDaysPage() {
           <td style="font-weight:600;color:#0f172a;">${p.name}</td>
           <td style="color:#334155;">${p.brand || "-"}</td>
           <td style="color:#64748b;">${p.category || "Genel"}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:13px;color:${stock > 0 ? "#0284c7" : "#e11d48"};">
-            ${stock} ${p.unit || "ADET"}
+          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:12px;color:#059669;">
+            ${locs.sali_cuma} ADET
+          </td>
+          <td style="text-align:center;font-family:monospace;font-weight:600;font-size:11px;color:#7c3aed;">
+            ${locs.yedpa}
+          </td>
+          <td style="text-align:center;font-family:monospace;font-weight:600;font-size:11px;color:#2563eb;">
+            ${locs.hkn}
+          </td>
+          <td style="text-align:center;font-family:monospace;font-weight:700;font-size:11px;color:#0f172a;">
+            ${locs.total}
           </td>
           <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
             ${price.toLocaleString("tr-TR")} ₺
@@ -934,8 +943,8 @@ export default function YedpaDaysPage() {
             <div class="stat-val">${filteredCatalog.length} Çeşit</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Toplam Şube Stoğu</div>
-            <div class="stat-val" style="color:#2563eb;">${totalQty} Adet</div>
+            <div class="stat-label">Toplam Salı-Cuma Stoğu</div>
+            <div class="stat-val" style="color:#059669;">${totalSaliCuma} Adet</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Salı Sevkiyat Girişleri</div>
@@ -952,13 +961,16 @@ export default function YedpaDaysPage() {
           <thead>
             <tr>
               <th style="width:30px;text-align:center;">#</th>
-              <th style="width:110px;">OEM / Barkod</th>
+              <th style="width:105px;">OEM / Barkod</th>
               <th>Parça Adı</th>
-              <th style="width:90px;">Marka</th>
-              <th style="width:90px;">Kategori</th>
-              <th style="width:80px;text-align:center;">Şube Stoğu</th>
-              <th style="width:90px;text-align:right;">Birim Fiyat</th>
-              <th style="width:100px;text-align:center;">Son Sevkiyat</th>
+              <th style="width:80px;">Marka</th>
+              <th style="width:80px;">Kategori</th>
+              <th style="width:70px;text-align:center;">Salı-Cuma</th>
+              <th style="width:55px;text-align:center;">Yedpa</th>
+              <th style="width:55px;text-align:center;">HKN</th>
+              <th style="width:55px;text-align:center;">Toplam</th>
+              <th style="width:80px;text-align:right;">Birim Fiyat</th>
+              <th style="width:90px;text-align:center;">Son Sevkiyat</th>
             </tr>
           </thead>
           <tbody>
@@ -1150,50 +1162,50 @@ export default function YedpaDaysPage() {
         </div>
       )}
 
-      {/* İSTATİSTİK KARTLARI */}
+      {/* İSTATİSTİK KARTLARI (3 AYRI STOK VE SEVKİYATLAR) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-blue-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Yedpa Toplam Şube Stoğu</span>
+        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-emerald-600 space-y-1 shadow-sm">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Salı - Cuma Şube Stoğu</span>
           <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-blue-700 font-mono">{stats.totalStock} ADET</span>
+            <span className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono">{stats.totalSaliCumaStock} ADET</span>
+            <span className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-700">
+              <Truck className="w-5 h-5" />
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">Salı ve Cuma günleri şubeye teslim edilen güncel stok</p>
+        </div>
+
+        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-purple-600 space-y-1 shadow-sm">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Yedpa Normal Şube Stoğu</span>
+          <div className="flex items-center justify-between">
+            <span className="text-2xl sm:text-3xl font-black text-purple-700 font-mono">{stats.totalYedpaStock} ADET</span>
+            <span className="p-2.5 rounded-2xl bg-purple-50 text-purple-700">
+              <Store className="w-5 h-5" />
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">Yedpa ana şubesinde bulunan ayrı müstakil stok</p>
+        </div>
+
+        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-blue-600 space-y-1 shadow-sm">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">HKN Merkez Depo Stoğu</span>
+          <div className="flex items-center justify-between">
+            <span className="text-2xl sm:text-3xl font-black text-blue-700 font-mono">{stats.totalHknStock} ADET</span>
             <span className="p-2.5 rounded-2xl bg-blue-50 text-blue-700">
               <Package className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Şubede fiilen mevcut tüm parça adedi</p>
-        </div>
-
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-purple-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Aktif Stoklu Kalem</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-purple-700 font-mono">{stats.activeItems} Çeşit</span>
-            <span className="p-2.5 rounded-2xl bg-purple-50 text-purple-700">
-              <Layers className="w-5 h-5" />
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400">Stoğu 0'dan büyük olan ürün çeşitleri</p>
+          <p className="text-[11px] text-slate-400">Merkez ana depoda bulunan fiziksel stok</p>
         </div>
 
         <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-indigo-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Salı Sevkiyat Girişleri</span>
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Toplam Sevkiyat Girişleri</span>
           <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-indigo-700 font-mono">+{stats.tuesdayShipmentCount} Adet</span>
+            <span className="text-2xl sm:text-3xl font-black text-indigo-700 font-mono">+{stats.tuesdayShipmentCount + stats.fridayShipmentCount} Adet</span>
             <span className="p-2.5 rounded-2xl bg-indigo-50 text-indigo-700">
-              <Truck className="w-5 h-5" />
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400">Salı günleri şubeye teslim edilen ürünler</p>
-        </div>
-
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-emerald-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Cuma Sevkiyat Girişleri</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono">+{stats.fridayShipmentCount} Adet</span>
-            <span className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-700">
               <CheckCircle2 className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Cuma günleri şubeye teslim edilen ürünler</p>
+          <p className="text-[11px] text-slate-400">Salı ({stats.tuesdayShipmentCount}) + Cuma ({stats.fridayShipmentCount}) teslimatları</p>
         </div>
       </div>
 
@@ -1274,29 +1286,56 @@ export default function YedpaDaysPage() {
           </div>
         </div>
 
-        {/* Stok Durum Butonları (Yalnızca Stok Sekmesinde) */}
+        {/* Depo ve Stok Durumu Filtreleri (Yalnızca Stok Sekmesinde) */}
         {activeTab === "STOCK" && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100">
-            <span className="text-[11px] font-bold text-slate-400 mr-1">Stok Durumu:</span>
-            {[
-              { id: "ALL", label: "Tümü" },
-              { id: "IN_STOCK", label: "Stokta Var (>0)" },
-              { id: "CRITICAL", label: "Kritik (1-2)" },
-              { id: "OUT_OF_STOCK", label: "Tükenen (0)" },
-            ].map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setListFilter(st.id as any)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  listFilter === st.id
-                    ? "bg-blue-600 text-white"
-                    : "bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200"
-                }`}
-              >
-                {st.label}
-              </button>
-            ))}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
+            {/* Depo / Lokasyon Filtresi (HKN / Yedpa / Salı-Cuma Ayrı) */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-bold text-slate-500 mr-1">Depo Filtresi:</span>
+              {[
+                { id: "SALI_CUMA", label: "🚚 Salı - Cuma Stoğu" },
+                { id: "YEDPA", label: "🏪 Yedpa Şube Stoğu" },
+                { id: "HKN", label: "🏢 Merkez (HKN) Stoğu" },
+                { id: "ALL", label: "🌐 Tüm Depolar & Şubeler" },
+              ].map((loc) => (
+                <button
+                  key={loc.id}
+                  type="button"
+                  onClick={() => setLocationFilter(loc.id as any)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    locationFilter === loc.id
+                      ? "bg-emerald-700 text-white shadow-sm"
+                      : "bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  }`}
+                >
+                  {loc.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Stok Durum Butonları */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-bold text-slate-400 mr-1">Durum:</span>
+              {[
+                { id: "ALL", label: "Tümü" },
+                { id: "IN_STOCK", label: "Stokta Var (>0)" },
+                { id: "CRITICAL", label: "Kritik (1-2)" },
+                { id: "OUT_OF_STOCK", label: "Tükenen (0)" },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setListFilter(st.id as any)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    listFilter === st.id
+                      ? "bg-blue-600 text-white"
+                      : "bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -1311,22 +1350,22 @@ export default function YedpaDaysPage() {
                   <th className="px-5 py-3.5">Parça Bilgisi & Marka</th>
                   <th className="px-5 py-3.5">OEM / Barkod</th>
                   <th className="px-5 py-3.5">Kategori</th>
-                  <th className="px-5 py-3.5">Yedpa Şube Stoğu</th>
+                  <th className="px-5 py-3.5">Salı-Cuma Stoğu & Lokasyon Dağılımı</th>
                   <th className="px-5 py-3.5">Satış Fiyatı</th>
                   <th className="px-5 py-3.5">Son Sevkiyat</th>
-                  <th className="px-5 py-3.5 text-right">Hızlı Stok & Sevkiyat Eylemi</th>
+                  <th className="px-5 py-3.5 text-right">Salı-Cuma Stok İşlemleri</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredCatalog.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-5 py-14 text-center text-slate-400 text-xs">
-                      Aranan kriterlere uygun ürün bulunamadı.
+                      Aranan kriterlere ve seçilen depoya uygun ürün bulunamadı.
                     </td>
                   </tr>
                 ) : (
                   filteredCatalog.map((part) => {
-                    const stock = getYedpaStock(part);
+                    const locStocks = getLocStocks(part);
                     const isSelected = activePart?.id === part.id;
                     const lastShip = getPartLastShipment(part.id);
 
@@ -1359,26 +1398,37 @@ export default function YedpaDaysPage() {
                           {part.category || "Genel / Diğer"}
                         </td>
 
-                        {/* Güncel Stok */}
+                        {/* Ayrı Stok Dağılımı (Salı-Cuma / Yedpa / HKN) */}
                         <td className="px-5 py-3.5 font-mono">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`text-base font-black ${
-                                stock > 2
-                                  ? "text-blue-700"
-                                  : stock > 0
-                                  ? "text-amber-600"
-                                  : "text-rose-600"
-                              }`}
-                            >
-                              {stock} {part.unit || "ADET"}
-                            </span>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-base font-black ${
+                                  locStocks.sali_cuma > 2
+                                    ? "text-emerald-700"
+                                    : locStocks.sali_cuma > 0
+                                    ? "text-amber-600"
+                                    : "text-rose-600"
+                                }`}
+                              >
+                                {locStocks.sali_cuma} {part.unit || "ADET"}
+                              </span>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                Salı-Cuma
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                HKN Merkez: {locStocks.hkn}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                Yedpa Şube: {locStocks.yedpa}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                Toplam: {locStocks.total}
+                              </span>
+                            </div>
                           </div>
-                          {stock === 0 ? (
-                            <span className="text-[10px] font-sans font-bold text-rose-500">Tükendi</span>
-                          ) : stock <= 2 ? (
-                            <span className="text-[10px] font-sans font-bold text-amber-500">Kritik</span>
-                          ) : null}
                         </td>
 
                         {/* Satış Fiyatı */}
@@ -1627,11 +1677,14 @@ export default function YedpaDaysPage() {
                   className="w-full h-11 px-3 rounded-xl border border-slate-300 text-xs bg-white text-slate-900 font-medium focus:ring-2 focus:ring-blue-600 focus:outline-none"
                 >
                   <option value="">Parça Seçiniz...</option>
-                  {catalog.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.oem_number}) - Mevcut Şube Stoğu: {getYedpaStock(p)} Adet
-                    </option>
-                  ))}
+                  {catalog.map((p) => {
+                    const locs = getLocStocks(p);
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.oem_number}) - Salı-Cuma: {locs.sali_cuma} | Yedpa: {locs.yedpa} | HKN: {locs.hkn}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 

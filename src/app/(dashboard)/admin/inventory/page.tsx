@@ -47,7 +47,21 @@ import {
   ChevronRight,
   Clock,
   Printer,
+  Store,
+  Truck,
+  Building2,
 } from "lucide-react";
+import {
+  HKN_STORAGE_KEY,
+  YEDPA_STORAGE_KEY,
+  SALI_CUMA_STORAGE_KEY,
+  StockLocationType,
+  readStorageMap,
+  writeStorageMap,
+  getPartLocationStocks,
+  getStockForLocation,
+  updateLocationStock,
+} from "@/lib/stock-locations";
 
 // ─── Yardımcı: İşlem tipi için renk ve ikon ──────────────────────────────────
 function TxBadge({ type }: { type: string }) {
@@ -87,7 +101,13 @@ export default function AdminInventoryPage() {
   const [loading, setLoading] = useState<boolean>(() => !getCachedParts());
   const [globalFilter, setGlobalFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [locationFilter, setLocationFilter] = useState<StockLocationType>("ALL");
   const [onlyCritical, setOnlyCritical] = useState(false);
+
+  // 3 Ayrı Bağımsız Depo / Şube Stok Haritaları (HKN Merkez, Yedpa Şube, Salı-Cuma)
+  const [hknStocks, setHknStocks] = useState<Record<string, number>>(() => readStorageMap(HKN_STORAGE_KEY));
+  const [yedpaStocks, setYedpaStocks] = useState<Record<string, number>>(() => readStorageMap(YEDPA_STORAGE_KEY));
+  const [saliCumaStocks, setSaliCumaStocks] = useState<Record<string, number>>(() => readStorageMap(SALI_CUMA_STORAGE_KEY));
 
   // Hareket Geçmişi Panel State
   const [showHistory, setShowHistory] = useState(false);
@@ -106,9 +126,16 @@ export default function AdminInventoryPage() {
     }
     fetchLiveInventory();
 
+    const handleSyncLocationMaps = () => {
+      setHknStocks(readStorageMap(HKN_STORAGE_KEY));
+      setYedpaStocks(readStorageMap(YEDPA_STORAGE_KEY));
+      setSaliCumaStocks(readStorageMap(SALI_CUMA_STORAGE_KEY));
+    };
+
     // Realtime senkronizasyon: başka PC'den stok değişince envanter otomatik güncellenir
     const unsubscribe = subscribeToPartsUpdates((freshParts) => {
       setData(freshParts);
+      handleSyncLocationMaps();
     });
 
     const handleStorage = (e: StorageEvent) => {
@@ -118,12 +145,41 @@ export default function AdminInventoryPage() {
           setData(cached);
         }
       }
+      if (
+        e.key === HKN_STORAGE_KEY ||
+        e.key === YEDPA_STORAGE_KEY ||
+        e.key === SALI_CUMA_STORAGE_KEY
+      ) {
+        handleSyncLocationMaps();
+      }
     };
+
+    const handleLocationStockUpdated = () => {
+      handleSyncLocationMaps();
+    };
+
     window.addEventListener("storage", handleStorage);
+    window.addEventListener("hkn_location_stocks_updated", handleLocationStockUpdated);
+    window.addEventListener("hkn_stock_updated", handleLocationStockUpdated);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("hkn_stock_channel");
+        bc.onmessage = (ev) => {
+          if (ev.data?.type === "LOCATION_STOCK_CHANGED" || ev.data?.type === "STOCK_SYNC") {
+            handleSyncLocationMaps();
+          }
+        };
+      } catch {}
+    }
 
     return () => {
       unsubscribe();
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("hkn_location_stocks_updated", handleLocationStockUpdated);
+      window.removeEventListener("hkn_stock_updated", handleLocationStockUpdated);
+      if (bc) bc.close();
     };
   }, []);
 
@@ -204,9 +260,11 @@ export default function AdminInventoryPage() {
           "OEM Numarası",
           "Kategori",
           "Raf Konumu",
-          "Mevcut Stok",
+          "Merkez (HKN) Stoğu",
+          "Yedpa Şube Stoğu",
+          "Salı - Cuma Stoğu",
+          "Toplam Mevcut Stok",
           "Karantina Stok",
-          "Toplam Stok",
           "Kritik Eşik",
           "Satış Fiyatı (TL)",
           "Maliyet Fiyatı (TL)",
@@ -214,22 +272,27 @@ export default function AdminInventoryPage() {
           "Eklenme Tarihi",
         ],
         // Veri satırları
-        ...items.map((item) => [
-          item.sku,
-          item.name,
-          item.brand,
-          item.oem_number,
-          item.category,
-          item.locations[0]?.location_code ?? "GENEL",
-          item.available_stock,
-          item.quarantine_stock,
-          item.total_stock,
-          item.critical_stock_threshold,
-          item.sale_price_try,
-          item.purchase_price_eur,
-          (item.barcodes || []).join(", "),
-          item.created_at ? new Date(item.created_at).toLocaleDateString("tr-TR") : "-",
-        ]),
+        ...items.map((item) => {
+          const loc = getPartLocationStocks(item, hknStocks, yedpaStocks, saliCumaStocks);
+          return [
+            item.sku || item.hkn_sku,
+            item.name,
+            item.brand,
+            item.oem_number,
+            item.category,
+            item.locations[0]?.location_code ?? "GENEL",
+            loc.hkn,
+            loc.yedpa,
+            loc.sali_cuma,
+            loc.total,
+            item.quarantine_stock,
+            item.critical_stock_threshold,
+            item.sale_price_try || item.sale_price,
+            item.cost_price || item.purchase_price_eur,
+            (item.barcodes || []).join(", "),
+            item.created_at ? new Date(item.created_at).toLocaleDateString("tr-TR") : "-",
+          ];
+        }),
       ];
 
       const ws = XLSX.utils.aoa_to_sheet(wsData);
@@ -237,9 +300,9 @@ export default function AdminInventoryPage() {
       // Kolon genişlikleri
       ws["!cols"] = [
         { wch: 14 }, { wch: 36 }, { wch: 18 }, { wch: 18 },
-        { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
-        { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 18 },
-        { wch: 28 }, { wch: 14 },
+        { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
+        { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 12 },
+        { wch: 18 }, { wch: 18 }, { wch: 28 }, { wch: 14 },
       ];
 
       const wb = XLSX.utils.book_new();
@@ -288,15 +351,17 @@ export default function AdminInventoryPage() {
     const reportNo = `HKN-ENV-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
 
     const totalItems = items.length;
-    const totalQty = items.reduce((sum, p) => sum + (p.available_stock || 0), 0);
-    const totalValue = items.reduce((sum, p) => sum + (p.available_stock || 0) * (p.sale_price_try || p.sale_price || 0), 0);
+    const totalQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).total, 0);
+    const totalHknQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).hkn, 0);
+    const totalYedpaQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).yedpa, 0);
+    const totalSaliCumaQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).sali_cuma, 0);
+    const totalValue = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).total * (p.sale_price_try || p.sale_price || 0), 0);
 
     const rowsHtml = items
       .map((p, idx) => {
-        const stock = p.available_stock || 0;
+        const loc = getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks);
         const price = p.sale_price_try || p.sale_price || 0;
-        const lineTotal = stock * price;
-        const loc = p.locations[0]?.location_code || "GENEL";
+        const lineTotal = loc.total * price;
         return `
         <tr>
           <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
@@ -305,9 +370,11 @@ export default function AdminInventoryPage() {
           <td style="font-weight:600;color:#0f172a;">${p.name}</td>
           <td style="color:#334155;">${p.brand || "-"}</td>
           <td style="color:#64748b;">${p.category || "Genel"}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:11px;color:#0284c7;">${loc}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:13px;color:${stock > 0 ? "#059669" : "#e11d48"};">
-            ${stock} ${p.unit || "ADET"}
+          <td style="text-align:center;font-family:monospace;color:#4f46e5;font-weight:700;">${loc.hkn}</td>
+          <td style="text-align:center;font-family:monospace;color:#0284c7;font-weight:700;">${loc.yedpa}</td>
+          <td style="text-align:center;font-family:monospace;color:#059669;font-weight:700;">${loc.sali_cuma}</td>
+          <td style="text-align:center;font-family:monospace;font-weight:900;background:#f8fafc;color:#0f172a;">
+            ${loc.total}
           </td>
           <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
             ${price.toLocaleString("tr-TR")} ₺
@@ -325,13 +392,13 @@ export default function AdminInventoryPage() {
       <html lang="tr">
       <head>
         <meta charset="UTF-8" />
-        <title>Merkez Stok Envanter Raporu - HKN Otomotiv</title>
+        <title>Merkez Envanter Raporu - HKN Otomotiv</title>
         <style>
           @page { size: A4 portrait; margin: 12mm 12mm 15mm 12mm; }
-          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 24px; font-size: 11px; line-height: 1.4; }
-          .no-print-bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 20px; }
-          .btn-print { background: #1e293b; color: #fff; border: none; padding: 8px 18px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
+          * { box-sizing: border-box; }
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 15px; font-size: 11px; }
+          .no-print-bar { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
+          .btn-print { background: #0f172a; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
           .btn-close { background: #e2e8f0; color: #334155; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; margin-left: 8px; }
           .header-box { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-start; }
           .company-title { font-size: 18px; font-weight: 900; letter-spacing: -0.5px; color: #0f172a; margin: 0 0 3px 0; }
@@ -339,28 +406,28 @@ export default function AdminInventoryPage() {
           .company-desc { font-size: 10px; color: #64748b; margin: 0; }
           .meta-box { text-align: right; font-size: 10px; color: #475569; }
           .meta-box strong { color: #0f172a; }
-          .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
-          .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 14px; border-radius: 8px; }
+          .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+          .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 12px; border-radius: 8px; }
           .kpi-label { font-size: 10px; text-transform: uppercase; font-weight: 700; color: #64748b; }
-          .kpi-val { font-size: 16px; font-weight: 900; color: #0f172a; font-family: monospace; margin-top: 2px; }
+          .kpi-val { font-size: 15px; font-weight: 900; color: #0f172a; font-family: monospace; margin-top: 2px; }
           table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 10px; }
           thead { display: table-header-group; }
           th { background: #f1f5f9; color: #334155; font-weight: 800; text-transform: uppercase; font-size: 9px; border: 1px solid #cbd5e1; padding: 7px 6px; text-align: left; }
           td { border: 1px solid #e2e8f0; padding: 6px; vertical-align: middle; }
           tr:nth-child(even) td { background: #f8fafc; }
-          tfoot tr td { background: #e2e8f0; font-weight: 800; border: 1px solid #cbd5e1; padding: 8px; font-size: 11px; }
-          .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 36px; page-break-inside: avoid; }
-          .sign-card { border: 1px dashed #94a3b8; border-radius: 8px; padding: 14px 18px; min-height: 85px; }
-          .sign-title { font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
-          .sign-subtitle { font-size: 9.5px; color: #64748b; }
-          .footer-note { margin-top: 24px; text-align: center; font-size: 9px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 10px; }
+          tfoot tr td { background: #e2e8f0; font-weight: 800; border: 1px solid #cbd5e1; padding: 8px; font-size: 10px; }
+          .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 30px; page-break-inside: avoid; }
+          .sign-card { border: 1px dashed #94a3b8; border-radius: 8px; padding: 12px 16px; min-height: 80px; }
+          .sign-title { font-size: 10px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
+          .sign-subtitle { font-size: 9px; color: #64748b; }
+          .footer-note { margin-top: 20px; text-align: center; font-size: 8.5px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 8px; }
           @media print { .no-print-bar { display: none !important; } body { padding: 0; } }
         </style>
       </head>
       <body>
         <div class="no-print-bar">
           <div>
-            <strong style="font-size:13px;color:#0f172a;">Merkez Envanter Raporu</strong>
+            <strong style="font-size:13px;color:#0f172a;">Merkez & Şubeler Envanter Raporu</strong>
             <span style="font-size:11px;color:#64748b;margin-left:8px;">Yazdırma penceresi otomatik açılmazsa butona tıklayın:</span>
           </div>
           <div>
@@ -372,7 +439,7 @@ export default function AdminInventoryPage() {
         <div class="header-box">
           <div>
             <h1 class="company-title">HKN OTOMOTİV SAN. VE TİC. LTD. ŞTİ.</h1>
-            <div class="sub-title">MERKEZ DEPO YEDEK PARÇA STOK ENVANTER RAPORU</div>
+            <div class="sub-title">MERKEZ & TÜM ŞUBELER STOK VE ENVANTER RAPORU</div>
             <p class="company-desc">Genel Merkez / İstanbul • Tel: (0216) 555 01 00</p>
           </div>
           <div class="meta-box">
@@ -385,41 +452,50 @@ export default function AdminInventoryPage() {
 
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-label">Toplam Kalem Çeşidi</div>
+            <div class="kpi-label">Toplam Kalem</div>
             <div class="kpi-val">${totalItems} Çeşit</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Toplam Stok Adedi</div>
-            <div class="kpi-val">${totalQty.toLocaleString("tr-TR")} Adet</div>
+            <div class="kpi-label">Merkez (HKN)</div>
+            <div class="kpi-val" style="color:#4f46e5;">${totalHknQty.toLocaleString("tr-TR")} Adet</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Toplam Satış Değeri</div>
-            <div class="kpi-val">${totalValue.toLocaleString("tr-TR")} ₺</div>
+            <div class="kpi-label">Yedpa Şube</div>
+            <div class="kpi-val" style="color:#0284c7;">${totalYedpaQty.toLocaleString("tr-TR")} Adet</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Salı-Cuma / Toplam</div>
+            <div class="kpi-val" style="color:#059669;">${totalQty.toLocaleString("tr-TR")} Adet</div>
           </div>
         </div>
 
         <table>
           <thead>
             <tr>
-              <th style="width:30px;text-align:center;">#</th>
-              <th style="width:90px;">SKU</th>
-              <th style="width:105px;">OEM No</th>
+              <th style="width:25px;text-align:center;">#</th>
+              <th style="width:85px;">SKU</th>
+              <th style="width:95px;">OEM No</th>
               <th>Parça Adı</th>
-              <th style="width:85px;">Marka</th>
-              <th style="width:90px;">Kategori</th>
-              <th style="width:75px;text-align:center;">Raf</th>
-              <th style="width:75px;text-align:center;">Stok</th>
-              <th style="width:80px;text-align:right;">Birim Fiyat</th>
-              <th style="width:90px;text-align:right;">Toplam Tutar</th>
+              <th style="width:75px;">Marka</th>
+              <th style="width:80px;">Kategori</th>
+              <th style="width:55px;text-align:center;">Merkez</th>
+              <th style="width:55px;text-align:center;">Yedpa</th>
+              <th style="width:55px;text-align:center;">Salı-Cuma</th>
+              <th style="width:55px;text-align:center;">Toplam</th>
+              <th style="width:75px;text-align:right;">Birim Fiyat</th>
+              <th style="width:85px;text-align:right;">Toplam Tutar</th>
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml || `<tr><td colspan="10" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
+            ${rowsHtml || `<tr><td colspan="12" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
           </tbody>
           <tfoot>
             <tr>
-              <td colspan="7" style="text-align:right;">GENEL TOPLAMLAR:</td>
-              <td style="text-align:center;font-family:monospace;font-weight:900;">${totalQty.toLocaleString("tr-TR")} Adet</td>
+              <td colspan="6" style="text-align:right;">GENEL TOPLAMLAR:</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;color:#4f46e5;">${totalHknQty.toLocaleString("tr-TR")}</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;color:#0284c7;">${totalYedpaQty.toLocaleString("tr-TR")}</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;color:#059669;">${totalSaliCumaQty.toLocaleString("tr-TR")}</td>
+              <td style="text-align:center;font-family:monospace;font-weight:900;background:#cbd5e1;">${totalQty.toLocaleString("tr-TR")}</td>
               <td></td>
               <td style="text-align:right;font-family:monospace;font-weight:900;">${totalValue.toLocaleString("tr-TR")} ₺</td>
             </tr>
@@ -532,18 +608,29 @@ export default function AdminInventoryPage() {
     const part = data.find((p) => p.id === partId);
     if (!part) return;
 
-    const newStock = Math.max(0, part.available_stock + delta);
+    const targetLoc: "HKN" | "YEDPA" | "SALI_CUMA" =
+      locationFilter === "YEDPA"
+        ? "YEDPA"
+        : locationFilter === "SALI_CUMA"
+        ? "SALI_CUMA"
+        : "HKN";
+
+    const curLoc = getPartLocationStocks(part, hknStocks, yedpaStocks, saliCumaStocks);
+    const curLocQty = targetLoc === "YEDPA" ? curLoc.yedpa : targetLoc === "SALI_CUMA" ? curLoc.sali_cuma : curLoc.hkn;
+    const newLocQty = Math.max(0, curLocQty + delta);
+    const updatedLocs = updateLocationStock(partId, targetLoc, newLocQty);
+
     const updated = { 
       ...part, 
-      available_stock: newStock, 
-      total_stock: newStock, 
-      stock_quantity: newStock 
+      available_stock: updatedLocs.total, 
+      total_stock: updatedLocs.total, 
+      stock_quantity: updatedLocs.total 
     };
     if (selectedPart?.id === partId) setSelectedPart(updated);
     setData((prev) => prev.map((item) => (item.id === partId ? updated : item)));
 
     // Supabase ve tüm sekmelere önbellek üzerinden kesin yeni stoğu yayınla
-    await updatePartStockInDb(partId, newStock, {
+    await updatePartStockInDb(partId, updatedLocs.total, {
       sku: part.sku || part.hkn_sku,
       oem_number: part.oem_number,
     });
@@ -557,22 +644,25 @@ export default function AdminInventoryPage() {
       quantity: Math.abs(delta),
       unit_price: part.sale_price_try || part.sale_price || 0,
       total_price: 0,
-      shelf_code: part.locations[0]?.location_code ?? "GENEL",
-      notes: "Hızlı Stok Düzeltme (Admin)",
-      target_stock: newStock,
+      shelf_code: targetLoc,
+      notes: `Hızlı Stok Düzeltme (${targetLoc})`,
+      target_stock: updatedLocs.total,
     });
 
-    showToast(`Stok güncellendi: ${part.name} (Yeni Stok: ${newStock})`);
+    showToast(`Stok güncellendi: ${part.name} [${targetLoc}: ${newLocQty} Adet, Toplam: ${updatedLocs.total}]`);
   };
 
   // ── Filtreleme ────────────────────────────────────────────────────────────
   const filteredData = useMemo(() => {
     return data.filter((item) => {
       const matchCategory = categoryFilter === "ALL" || item.category === categoryFilter;
-      const matchCritical = onlyCritical ? item.available_stock <= (item.critical_stock_threshold || 3) : true;
-      return matchCategory && matchCritical;
+      const effectiveStock = getStockForLocation(item, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
+
+      const matchLocation = locationFilter === "ALL" || effectiveStock > 0;
+      const matchCritical = onlyCritical ? effectiveStock <= (item.critical_stock_threshold || 3) : true;
+      return matchCategory && matchLocation && matchCritical;
     });
-  }, [data, categoryFilter, onlyCritical]);
+  }, [data, categoryFilter, locationFilter, onlyCritical, hknStocks, yedpaStocks, saliCumaStocks]);
 
   const filteredTransactions = useMemo(() => {
     if (txFilter === "ALL") return transactions;
@@ -630,15 +720,43 @@ export default function AdminInventoryPage() {
         ),
       },
       {
-        id: "location",
-        header: "Raf",
+        id: "location_breakdown",
+        header: "Depo & Şube Stok Dağılımı",
         cell: ({ row }) => {
-          const loc = row.original.locations[0]?.location_code ?? "D1-GENEL";
+          const loc = getPartLocationStocks(row.original, hknStocks, yedpaStocks, saliCumaStocks);
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/80 text-slate-900 font-mono font-bold text-xs border border-slate-200/80 shadow-sm">
-              <MapPin className="w-3.5 h-3.5 text-orange-600" />
-              {loc}
-            </span>
+            <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
+              <span
+                className={`px-2 py-0.5 rounded border font-semibold ${
+                  locationFilter === "HKN"
+                    ? "bg-indigo-600 text-white border-indigo-700 shadow-sm"
+                    : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                }`}
+                title="Merkez (HKN) Stoğu"
+              >
+                Merkez: {loc.hkn}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded border font-semibold ${
+                  locationFilter === "YEDPA"
+                    ? "bg-blue-600 text-white border-blue-700 shadow-sm"
+                    : "bg-blue-50 text-blue-700 border-blue-200"
+                }`}
+                title="Yedpa Şube Stoğu"
+              >
+                Yedpa: {loc.yedpa}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded border font-semibold ${
+                  locationFilter === "SALI_CUMA"
+                    ? "bg-emerald-600 text-white border-emerald-700 shadow-sm"
+                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                }`}
+                title="Salı - Cuma Şube Stoğu"
+              >
+                Salı-Cuma: {loc.sali_cuma}
+              </span>
+            </div>
           );
         },
       },
@@ -649,19 +767,28 @@ export default function AdminInventoryPage() {
             className="flex items-center gap-1.5 font-bold text-xs text-slate-600 hover:text-slate-900"
             onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
           >
-            <span>Mevcut Stok</span>
+            <span>
+              {locationFilter === "ALL"
+                ? "Toplam Stok"
+                : locationFilter === "HKN"
+                ? "Merkez Stoğu"
+                : locationFilter === "YEDPA"
+                ? "Yedpa Stoğu"
+                : "Salı-Cuma Stoğu"}
+            </span>
             <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
           </button>
         ),
         cell: ({ row }) => {
-          const stock = row.original.available_stock;
+          const loc = getPartLocationStocks(row.original, hknStocks, yedpaStocks, saliCumaStocks);
+          const stock = getStockForLocation(row.original, locationFilter, hknStocks, yedpaStocks, saliCumaStocks);
           const critical = row.original.critical_stock_threshold || 3;
           const isCritical = stock <= critical;
           const isOut = stock === 0;
           return (
             <div className="flex items-center gap-2">
               <span className="font-mono font-extrabold text-sm text-slate-900">
-                {stock} <span className="text-xs text-slate-500 font-normal">{row.original.unit}</span>
+                {stock} <span className="text-xs text-slate-500 font-normal">{row.original.unit || "ADET"}</span>
               </span>
               {isOut ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Tükendi</span>
@@ -843,6 +970,30 @@ export default function AdminInventoryPage() {
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>Kritik Seviyeler ({data.filter((d) => d.available_stock <= (d.critical_stock_threshold || 3)).length})</span>
             </button>
+          </div>
+
+          {/* Depo & Şube Filtresi */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+            <span className="text-[11px] font-bold text-slate-400 mr-1 uppercase">Depo / Şube:</span>
+            {[
+              { id: "ALL", label: "🌐 Tüm Depolar & Şubeler", activeClass: "bg-slate-900 text-white shadow-sm" },
+              { id: "HKN", label: "🏢 HKN Merkez Depo", activeClass: "bg-indigo-600 text-white shadow-sm" },
+              { id: "YEDPA", label: "🏪 Yedpa Şubesi", activeClass: "bg-blue-600 text-white shadow-sm" },
+              { id: "SALI_CUMA", label: "🚚 Salı - Cuma Şubesi", activeClass: "bg-emerald-600 text-white shadow-sm" },
+            ].map((locBtn) => (
+              <button
+                key={locBtn.id}
+                type="button"
+                onClick={() => setLocationFilter(locBtn.id as any)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  locationFilter === locBtn.id
+                    ? locBtn.activeClass
+                    : "bg-white/70 text-slate-600 hover:bg-white hover:text-slate-900 border border-slate-200/80"
+                }`}
+              >
+                {locBtn.label}
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
@@ -1147,39 +1298,56 @@ export default function AdminInventoryPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div className="p-3 rounded-2xl bg-white/90 border border-slate-200 text-center">
-                <span className="text-[10px] text-slate-500 block font-bold uppercase">Mevcut Stok</span>
-                <span className="text-2xl font-black font-mono text-emerald-700">{selectedPart.available_stock}</span>
-                <span className="text-[10px] text-slate-400"> {selectedPart.unit}</span>
-              </div>
-              <div className="p-3 rounded-2xl bg-white/90 border border-slate-200 text-center">
-                <span className="text-[10px] text-slate-500 block font-bold uppercase">Raf</span>
-                <span className="text-base font-extrabold font-mono text-slate-900">{selectedPart.locations[0]?.location_code ?? "GENEL"}</span>
-              </div>
-              <div className="p-3 rounded-2xl bg-white/90 border border-slate-200 text-center">
-                <span className="text-[10px] text-slate-500 block font-bold uppercase">Satış Fiyatı</span>
-                <span className="text-base font-extrabold font-mono text-slate-900">{(selectedPart.sale_price || 0).toLocaleString("tr-TR")} ₺</span>
-              </div>
-            </div>
+            {(() => {
+              const loc = getPartLocationStocks(selectedPart, hknStocks, yedpaStocks, saliCumaStocks);
+              return (
+                <>
+                  <div className="grid grid-cols-4 gap-2">
+                    <div className="p-2.5 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-center">
+                      <span className="text-[10px] text-indigo-700 block font-bold uppercase">🏢 Merkez</span>
+                      <span className="text-xl font-black font-mono text-indigo-950">{loc.hkn}</span>
+                    </div>
+                    <div className="p-2.5 rounded-2xl bg-blue-50/80 border border-blue-200 text-center">
+                      <span className="text-[10px] text-blue-700 block font-bold uppercase">🏪 Yedpa</span>
+                      <span className="text-xl font-black font-mono text-blue-950">{loc.yedpa}</span>
+                    </div>
+                    <div className="p-2.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-center">
+                      <span className="text-[10px] text-emerald-700 block font-bold uppercase">🚚 Salı-Cuma</span>
+                      <span className="text-xl font-black font-mono text-emerald-950">{loc.sali_cuma}</span>
+                    </div>
+                    <div className="p-2.5 rounded-2xl bg-slate-100 border border-slate-200 text-center">
+                      <span className="text-[10px] text-slate-600 block font-bold uppercase">🌐 Toplam</span>
+                      <span className="text-xl font-black font-mono text-slate-900">{loc.total}</span>
+                    </div>
+                  </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 block">Canlı Stok Adedi Ayarla</label>
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-100/80 border border-slate-200">
-                <button type="button" onClick={() => handleStockUpdate(selectedPart.id, -1)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-rose-600 hover:bg-rose-50 border border-slate-200 font-bold text-xs shadow-sm active:scale-95 transition-all">
-                  <MinusCircle className="w-4 h-4" />
-                  <span>1 Eksilt</span>
-                </button>
-                <div className="text-center font-mono">
-                  <span className="text-2xl font-black text-slate-900">{selectedPart.available_stock}</span>
-                  <span className="text-xs text-slate-500 ml-1">{selectedPart.unit}</span>
-                </div>
-                <button type="button" onClick={() => handleStockUpdate(selectedPart.id, 1)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 font-bold text-xs shadow-sm active:scale-95 transition-all">
-                  <PlusCircle className="w-4 h-4" />
-                  <span>1 Ekle</span>
-                </button>
-              </div>
-            </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-700">
+                        Canlı Stok Adedi Ayarla ({locationFilter === "ALL" ? "Merkez / Genel" : locationFilter === "HKN" ? "Merkez" : locationFilter === "YEDPA" ? "Yedpa" : "Salı-Cuma"})
+                      </label>
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        Seçili Konum: <strong>{locationFilter === "ALL" ? "HKN (Merkez)" : locationFilter}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-100/80 border border-slate-200">
+                      <button type="button" onClick={() => handleStockUpdate(selectedPart.id, -1)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-rose-600 hover:bg-rose-50 border border-slate-200 font-bold text-xs shadow-sm active:scale-95 transition-all">
+                        <MinusCircle className="w-4 h-4" />
+                        <span>1 Eksilt</span>
+                      </button>
+                      <div className="text-center font-mono">
+                        <span className="text-2xl font-black text-slate-900">{loc.total}</span>
+                        <span className="text-xs text-slate-500 ml-1">{selectedPart.unit || "ADET"} (Toplam)</span>
+                      </div>
+                      <button type="button" onClick={() => handleStockUpdate(selectedPart.id, 1)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 font-bold text-xs shadow-sm active:scale-95 transition-all">
+                        <PlusCircle className="w-4 h-4" />
+                        <span>1 Ekle</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
 
             {selectedPart.compatibility.length > 0 && (
               <div className="space-y-2">
