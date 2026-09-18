@@ -97,6 +97,7 @@ export default function YedpaDaysPage() {
   const [listFilter, setListFilter] = useState<"ALL" | "IN_STOCK" | "CRITICAL" | "OUT_OF_STOCK">("ALL");
   const [dayFilter, setDayFilter] = useState<"ALL" | "SALI" | "CUMA">("ALL");
   const [locationFilter, setLocationFilter] = useState<StockLocationType>("SALI_CUMA");
+  const [showOtherBranches, setShowOtherBranches] = useState<boolean>(false);
 
   // Gelen Ürün Sevkiyat Geçmişi
   const [shipments, setShipments] = useState<YedpaShipmentLog[]>(() => {
@@ -1183,50 +1184,51 @@ export default function YedpaDaysPage() {
         </div>
       )}
 
-      {/* İSTATİSTİK KARTLARI (3 AYRI STOK VE SEVKİYATLAR) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-emerald-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Salı - Cuma Şube Stoğu</span>
+      {/* SADE VE ODAKLI İSTATİSTİK KARTLARI (YALNIZCA SALI - CUMA ŞUBESİ) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {/* Ana Salı-Cuma Stoğu */}
+        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-emerald-600 space-y-1 shadow-sm bg-gradient-to-br from-emerald-50/40 to-white">
           <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono">{stats.totalSaliCumaStock} ADET</span>
-            <span className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-700">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Salı - Cuma Şube Stoğu</span>
+            <span className="p-2 rounded-xl bg-emerald-100/80 text-emerald-800">
               <Truck className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Salı ve Cuma günleri şubeye teslim edilen güncel stok</p>
-        </div>
-
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-purple-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Yedpa Normal Şube Stoğu</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-purple-700 font-mono">{stats.totalYedpaStock} ADET</span>
-            <span className="p-2.5 rounded-2xl bg-purple-50 text-purple-700">
-              <Store className="w-5 h-5" />
-            </span>
+          <div className="flex items-baseline gap-2">
+            <span className="text-3xl sm:text-4xl font-black text-emerald-700 font-mono">{stats.totalSaliCumaStock}</span>
+            <span className="text-xs font-bold text-emerald-800 uppercase">ADET MEVCUT</span>
           </div>
-          <p className="text-[11px] text-slate-400">Yedpa ana şubesinde bulunan ayrı müstakil stok</p>
+          <p className="text-[11px] text-slate-500 font-medium">Yalnızca bu şubeye gelen ve teslim alınan güncel parça adedi</p>
         </div>
 
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-blue-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">HKN Merkez Depo Stoğu</span>
+        {/* Toplam Sevkiyat Girişleri */}
+        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-blue-600 space-y-1 shadow-sm bg-gradient-to-br from-blue-50/40 to-white">
           <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-blue-700 font-mono">{stats.totalHknStock} ADET</span>
-            <span className="p-2.5 rounded-2xl bg-blue-50 text-blue-700">
-              <Package className="w-5 h-5" />
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400">Merkez ana depoda bulunan fiziksel stok</p>
-        </div>
-
-        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-indigo-600 space-y-1 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Toplam Sevkiyat Girişleri</span>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl sm:text-3xl font-black text-indigo-700 font-mono">+{stats.tuesdayShipmentCount + stats.fridayShipmentCount} Adet</span>
-            <span className="p-2.5 rounded-2xl bg-indigo-50 text-indigo-700">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Gelen Sevkiyatlar</span>
+            <span className="p-2 rounded-xl bg-blue-100/80 text-blue-800">
               <CheckCircle2 className="w-5 h-5" />
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Salı ({stats.tuesdayShipmentCount}) + Cuma ({stats.fridayShipmentCount}) teslimatları</p>
+          <div className="flex items-baseline gap-2">
+            <span className="text-3xl sm:text-4xl font-black text-blue-700 font-mono">+{stats.tuesdayShipmentCount + stats.fridayShipmentCount}</span>
+            <span className="text-xs font-bold text-blue-800 uppercase">ADET GİRİŞ</span>
+          </div>
+          <p className="text-[11px] text-slate-500 font-medium">Salı: {stats.tuesdayShipmentCount} Adet | Cuma: {stats.fridayShipmentCount} Adet teslimatı</p>
+        </div>
+
+        {/* Salı-Cuma Çeşit Sayısı */}
+        <div className="p-5 rounded-3xl liquid-glass-card border-l-4 border-indigo-600 space-y-1 shadow-sm bg-gradient-to-br from-indigo-50/40 to-white">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Stoklu Parça Çeşidi</span>
+            <span className="p-2 rounded-xl bg-indigo-100/80 text-indigo-800">
+              <Package className="w-5 h-5" />
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-3xl sm:text-4xl font-black text-indigo-700 font-mono">{stats.activeItems}</span>
+            <span className="text-xs font-bold text-indigo-800 uppercase">ÇEŞİT PARÇA</span>
+          </div>
+          <p className="text-[11px] text-slate-500 font-medium">Şubede fiilen bulunan farklı yedek parça sayısı</p>
         </div>
       </div>
 
@@ -1310,28 +1312,49 @@ export default function YedpaDaysPage() {
         {/* Depo ve Stok Durumu Filtreleri (Yalnızca Stok Sekmesinde) */}
         {activeTab === "STOCK" && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
-            {/* Depo / Lokasyon Filtresi (HKN / Yedpa / Salı-Cuma Ayrı) */}
+            {/* Depo / Lokasyon Filtresi (Sadece Salı-Cuma Odaklı) */}
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-bold text-slate-500 mr-1">Depo Filtresi:</span>
-              {[
-                { id: "SALI_CUMA", label: "🚚 Salı - Cuma Stoğu" },
-                { id: "YEDPA", label: "🏪 Yedpa Şube Stoğu" },
-                { id: "HKN", label: "🏢 Merkez (HKN) Stoğu" },
-                { id: "ALL", label: "🌐 Tüm Depolar & Şubeler" },
-              ].map((loc) => (
-                <button
-                  key={loc.id}
-                  type="button"
-                  onClick={() => setLocationFilter(loc.id as any)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    locationFilter === loc.id
-                      ? "bg-emerald-700 text-white shadow-sm"
-                      : "bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200"
-                  }`}
-                >
-                  {loc.label}
-                </button>
-              ))}
+              <span className="text-[11px] font-bold text-slate-500 mr-1">Aktif Şube:</span>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-700 text-white shadow-sm">
+                <span>🚚 Salı - Cuma Şube Stoğu</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              </div>
+
+              {/* Diğer Şube Stoklarını Göster / Gizle Butonu */}
+              <button
+                type="button"
+                onClick={() => setShowOtherBranches(!showOtherBranches)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+                  showOtherBranches
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-slate-50 text-slate-500 hover:text-slate-800 hover:bg-slate-100 border-slate-200"
+                }`}
+              >
+                {showOtherBranches ? "✕ Diğer Şubeleri Gizle" : "+ Diğer Şube Stoklarını Göster"}
+              </button>
+
+              {showOtherBranches && (
+                <div className="flex items-center gap-1 animate-in fade-in-50">
+                  {[
+                    { id: "YEDPA", label: "🏪 Yedpa Ana Şube" },
+                    { id: "HKN", label: "🏢 Merkez (HKN)" },
+                    { id: "ALL", label: "🌐 Tüm Depolar" },
+                  ].map((loc) => (
+                    <button
+                      key={loc.id}
+                      type="button"
+                      onClick={() => setLocationFilter(loc.id as any)}
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                        locationFilter === loc.id
+                          ? "bg-blue-600 text-white shadow-sm"
+                          : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                      }`}
+                    >
+                      {loc.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Stok Durum Butonları */}
@@ -1371,7 +1394,7 @@ export default function YedpaDaysPage() {
                   <th className="px-5 py-3.5">Parça Bilgisi & Marka</th>
                   <th className="px-5 py-3.5">OEM / Barkod</th>
                   <th className="px-5 py-3.5">Kategori</th>
-                  <th className="px-5 py-3.5">Salı-Cuma Stoğu & Lokasyon Dağılımı</th>
+                  <th className="px-5 py-3.5">Salı-Cuma Şube Stoğu</th>
                   <th className="px-5 py-3.5">Satış Fiyatı</th>
                   <th className="px-5 py-3.5">Son Sevkiyat</th>
                   <th className="px-5 py-3.5 text-right">Salı-Cuma Stok İşlemleri</th>
@@ -1419,7 +1442,7 @@ export default function YedpaDaysPage() {
                           {part.category || "Genel / Diğer"}
                         </td>
 
-                        {/* Ayrı Stok Dağılımı (Salı-Cuma / Yedpa / HKN) */}
+                        {/* Yalnızca Salı-Cuma Şube Stoğu (Diğer Şubeler Gizli, Sade Görünüm) */}
                         <td className="px-5 py-3.5 font-mono">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
@@ -1438,17 +1461,18 @@ export default function YedpaDaysPage() {
                                 Salı-Cuma
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
-                              <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                                HKN Merkez: {locStocks.hkn}
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
-                                Yedpa Şube: {locStocks.yedpa}
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                                Toplam: {locStocks.total}
-                              </span>
-                            </div>
+
+                            {/* Sadece kullanıcı özellikle talep ederse diğer şubeler görünür */}
+                            {showOtherBranches && (
+                              <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold pt-1 border-t border-slate-100">
+                                <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                  Merkez: {locStocks.hkn}
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                  Yedpa Ana: {locStocks.yedpa}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </td>
 

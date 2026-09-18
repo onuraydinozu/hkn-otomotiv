@@ -24,8 +24,22 @@ import {
   PlusCircle,
   Link2,
   AlertCircle,
-  Check
+  Check,
+  Store,
+  Building2,
+  CalendarDays,
+  HelpCircle,
+  X,
 } from "lucide-react";
+import {
+  HKN_STORAGE_KEY,
+  YEDPA_STORAGE_KEY,
+  SALI_CUMA_STORAGE_KEY,
+  StockLocationType,
+  readStorageMap,
+  getPartLocationStocks,
+  updateLocationStock,
+} from "@/lib/stock-locations";
 
 interface LogEntry {
   id: string;
@@ -34,6 +48,7 @@ interface LogEntry {
   sku: string;
   action: "GİRİŞ" | "ÇIKIŞ" | "KARANTİNA";
   qty: number;
+  branchName?: string;
 }
 
 export default function StaffScannerPage() {
@@ -49,6 +64,7 @@ export default function StaffScannerPage() {
     shelf: string;
     initialQty: number | string;
     salePrice: number | string;
+    targetBranch: "HKN" | "YEDPA" | "SALI_CUMA";
   }>({
     name: "",
     brand: "",
@@ -56,11 +72,17 @@ export default function StaffScannerPage() {
     shelf: "",
     initialQty: 1,
     salePrice: 500,
+    targetBranch: "HKN",
   });
   const [selectedExistingId, setSelectedExistingId] = useState<string>("");
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionQty, setActionQty] = useState<number>(1);
   const [recentLogs, setRecentLogs] = useState<LogEntry[]>([]);
+
+  // Şube Seçim Uyarısı / Modalı State'leri
+  const [isBranchSelectModalOpen, setIsBranchSelectModalOpen] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState<"HKN" | "YEDPA" | "SALI_CUMA">("HKN");
+  const [pendingActionType, setPendingActionType] = useState<"IN" | null>(null);
 
   // Canlı Supabase Verilerini Çek
   const loadLiveParts = async () => {
@@ -164,10 +186,15 @@ export default function StaffScannerPage() {
       created.total_stock = res.data.stock_quantity ?? initQty;
     }
 
+    // Seçilen şubeye stok yaz
+    updateLocationStock(created.id, newCardForm.targetBranch, initQty);
+
+    const targetBranchLabel = getBranchLabel(newCardForm.targetBranch);
+
     setCatalog((prev) => [created, ...prev]);
     setActivePart(created);
     setUnknownScannedCode(null);
-    setActionMessage(`Yeni parça kartı açıldı ve envantere işlendi! (Barkod: ${unknownScannedCode}, Raf: ${shelfCode})`);
+    setActionMessage(`Yeni parça kartı açıldı ve [${targetBranchLabel}] stoğuna işlendi! (Barkod: ${unknownScannedCode}, Raf: ${shelfCode}, Miktar: ${initQty})`);
   };
 
   // 2. Mevcut Parçaya Ek Barkod Olarak Bağla
@@ -203,10 +230,82 @@ export default function StaffScannerPage() {
     }
   };
 
+  // Şube İsimleri Yardımcısı
+  const getBranchLabel = (branch: "HKN" | "YEDPA" | "SALI_CUMA") => {
+    switch (branch) {
+      case "HKN":
+        return "HKN Merkez Depo";
+      case "YEDPA":
+        return "Yedpa Şubesi";
+      case "SALI_CUMA":
+        return "Salı - Cuma Şubesi";
+    }
+  };
+
+  // Stok Girişini Seçilen Şubeye İşle
+  const executeStockIn = async (branch: "HKN" | "YEDPA" | "SALI_CUMA") => {
+    if (!activePart || actionQty <= 0) return;
+
+    const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const branchLabel = getBranchLabel(branch);
+
+    // 1. Şubeye özel local storage ve kanalı güncelle
+    const locStocks = getPartLocationStocks(activePart);
+    const currentLocQty = branch === "HKN" ? locStocks.hkn : branch === "YEDPA" ? locStocks.yedpa : locStocks.sali_cuma;
+    const newLocQty = currentLocQty + actionQty;
+    const updatedStocks = updateLocationStock(activePart.id, branch, newLocQty);
+
+    // 2. Supabase genel hareketi kaydet
+    const res = await createCounterTransaction({
+      part_id: activePart.id,
+      type: "GIRIS",
+      payment_method: "TEDARIKCI_FATURA",
+      quantity: actionQty,
+      unit_price: activePart.cost_price || 0,
+      total_price: (activePart.cost_price || 0) * actionQty,
+      shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
+      notes: `Barkod Girişi [${branchLabel}]`,
+    });
+
+    const newQty = res.newStock !== undefined ? res.newStock : (activePart.available_stock + actionQty);
+    const updated = {
+      ...activePart,
+      available_stock: updatedStocks.total > 0 ? updatedStocks.total : newQty,
+      total_stock: updatedStocks.total > 0 ? updatedStocks.total : newQty,
+      stock_quantity: updatedStocks.total > 0 ? updatedStocks.total : newQty,
+    };
+
+    setActivePart(updated);
+    setCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
+
+    setRecentLogs((prev) => [
+      {
+        id: `log-${Date.now()}`,
+        time: now,
+        partName: activePart.name,
+        sku: activePart.sku || activePart.hkn_sku || "",
+        action: "GİRİŞ",
+        qty: actionQty,
+        branchName: branchLabel,
+      },
+      ...prev,
+    ]);
+
+    setIsBranchSelectModalOpen(false);
+    setActionMessage(`Başarılı: +${actionQty} ${activePart.unit} "${activePart.name}" ${branchLabel} stoğuna başarıyla eklendi!`);
+  };
+
   const handleStockAction = async (type: "IN" | "OUT" | "QUARANTINE") => {
     if (!activePart || actionQty <= 0) return;
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+    if (type === "IN") {
+      // Kullanıcı isteği: Stok girişi yaparken uyarı/modal çıksın ve şube seçilsin
+      setPendingActionType("IN");
+      setIsBranchSelectModalOpen(true);
+      return;
+    }
 
     if (type === "OUT") {
       if (activePart.available_stock < actionQty) {
@@ -254,47 +353,6 @@ export default function StaffScannerPage() {
         ...prev,
       ]);
       setActionMessage(`Başarılı: ${actionQty} ${activePart.unit} ${activePart.name} çıkışı yapıldı. Kalan stok: ${newQty}`);
-    } else if (type === "IN") {
-      // Supabase kaydet
-      const res = await createCounterTransaction({
-        part_id: activePart.id,
-        type: "GIRIS",
-        payment_method: "TEDARIKCI_FATURA",
-        quantity: actionQty,
-        unit_price: activePart.cost_price || 0,
-        total_price: (activePart.cost_price || 0) * actionQty,
-        shelf_code: activePart.locations[0]?.location_code ?? "GENEL",
-        notes: "Barkod Terminali Hızlı Stok Girişi",
-      });
-
-      if (!res.success) {
-        setActionMessage(`Giriş hatası: ${(res as any).error || "İşlem tamamlanamadı"}`);
-        return;
-      }
-
-      const newQty = res.newStock !== undefined ? res.newStock : (activePart.available_stock + actionQty);
-      const updated = {
-        ...activePart,
-        available_stock: newQty,
-        total_stock: newQty,
-        stock_quantity: newQty,
-      };
-
-      setActivePart(updated);
-      setCatalog((prev) => prev.map((p) => (p.id === activePart.id ? updated : p)));
-
-      setRecentLogs((prev) => [
-        {
-          id: `log-${Date.now()}`,
-          time: now,
-          partName: activePart.name,
-          sku: activePart.sku || activePart.hkn_sku || "",
-          action: "GİRİŞ",
-          qty: actionQty,
-        },
-        ...prev,
-      ]);
-      setActionMessage(`Başarılı: +${actionQty} ${activePart.unit} ${activePart.name} stoğa alındı. Yeni stok: ${newQty}`);
     } else if (type === "QUARANTINE") {
       if (activePart.available_stock < actionQty) {
         setActionMessage("Karantinaya alınacak serbest stok yetersiz!");
@@ -323,6 +381,8 @@ export default function StaffScannerPage() {
       setActionMessage(`${actionQty} ${activePart.unit} incelenmek üzere KARANTİNA rafına ayrıldı.`);
     }
   };
+
+  const activePartLocStocks = activePart ? getPartLocationStocks(activePart) : null;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
@@ -431,7 +491,7 @@ export default function StaffScannerPage() {
               {/* Stok Miktarları */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-2xl bg-white/90 border border-slate-200 shadow-sm text-center">
-                  <span className="text-xs text-slate-500 block font-bold">Mevcut Stok</span>
+                  <span className="text-xs text-slate-500 block font-bold">Mevcut Toplam</span>
                   <span className="text-2xl font-black font-mono text-emerald-700">
                     {activePart.available_stock} <span className="text-xs font-normal text-slate-500">{activePart.unit}</span>
                   </span>
@@ -451,6 +511,52 @@ export default function StaffScannerPage() {
                   </span>
                 </div>
               </div>
+
+              {/* Şube Bazlı Stok Dağılımı */}
+              {activePartLocStocks && (
+                <div className="p-3.5 rounded-2xl bg-white/90 border border-slate-200/90 shadow-sm space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-slate-500" />
+                      Şube Bazlı Stok Durumu:
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      Toplam: {activePartLocStocks.total} {activePart.unit}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                      <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-slate-600 uppercase">
+                        <Building2 className="w-3 h-3 text-slate-500" />
+                        <span>HKN Merkez</span>
+                      </div>
+                      <span className="text-base font-black font-mono text-slate-800 mt-0.5 block">
+                        {activePartLocStocks.hkn} <span className="text-[10px] font-normal text-slate-400">{activePart.unit}</span>
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200/70 text-center">
+                      <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-blue-700 uppercase">
+                        <Store className="w-3 h-3 text-blue-600" />
+                        <span>Yedpa Şube</span>
+                      </div>
+                      <span className="text-base font-black font-mono text-blue-900 mt-0.5 block">
+                        {activePartLocStocks.yedpa} <span className="text-[10px] font-normal text-blue-400">{activePart.unit}</span>
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200/70 text-center">
+                      <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-purple-700 uppercase">
+                        <CalendarDays className="w-3 h-3 text-purple-600" />
+                        <span>Salı - Cuma</span>
+                      </div>
+                      <span className="text-base font-black font-mono text-purple-900 mt-0.5 block">
+                        {activePartLocStocks.sali_cuma} <span className="text-[10px] font-normal text-purple-400">{activePart.unit}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Miktar Belirleme (+ / -) */}
               <div className="flex items-center justify-between p-3 rounded-2xl bg-white/70 border border-slate-200/80">
@@ -655,6 +761,49 @@ export default function StaffScannerPage() {
                     </div>
                   </div>
 
+                  {/* Giriş Yapılacak Şube Seçimi */}
+                  <div className="space-y-1.5 p-3 rounded-xl bg-slate-100/70 border border-slate-200/80">
+                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-slate-600" />
+                      Stoğun Ekleneceği Şube:
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNewCardForm({ ...newCardForm, targetBranch: "HKN" })}
+                        className={`py-2 px-2 rounded-lg text-xs font-bold transition-all border ${
+                          newCardForm.targetBranch === "HKN"
+                            ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        🏢 HKN Merkez
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewCardForm({ ...newCardForm, targetBranch: "YEDPA" })}
+                        className={`py-2 px-2 rounded-lg text-xs font-bold transition-all border ${
+                          newCardForm.targetBranch === "YEDPA"
+                            ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        🏪 Yedpa Şube
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewCardForm({ ...newCardForm, targetBranch: "SALI_CUMA" })}
+                        className={`py-2 px-2 rounded-lg text-xs font-bold transition-all border ${
+                          newCardForm.targetBranch === "SALI_CUMA"
+                            ? "bg-purple-600 text-white border-purple-600 shadow-xs"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        🚚 Salı - Cuma
+                      </button>
+                    </div>
+                  </div>
+
                   <Button
                     type="submit"
                     className="w-full h-12 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm shadow-md gap-2 transition-all active:scale-[0.99]"
@@ -734,6 +883,135 @@ export default function StaffScannerPage() {
           </div>
         </div>
       </div>
+
+      {/* Şube Seçim Uyarısı ve Onay Modalı */}
+      {isBranchSelectModalOpen && activePart && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95 duration-150">
+            {/* Modal Başlık */}
+            <div className="flex items-start justify-between">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                  <span>ŞUBE SEÇİMİ ZORUNLUDUR</span>
+                </div>
+                <h3 className="text-xl font-black text-slate-900 mt-1">Stok Girişi Yapılacak Şubeyi Seçiniz</h3>
+                <p className="text-xs text-slate-500">
+                  <strong>+{actionQty} {activePart.unit} "{activePart.name}"</strong> girişi yapılacak. Bu stoğun hangi şubenin envanterine kaydedileceğini seçiniz:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBranchSelectModalOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Şube Seçim Kartları */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setSelectedBranch("HKN")}
+                className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${
+                  selectedBranch === "HKN"
+                    ? "border-emerald-600 bg-emerald-50/50 shadow-sm"
+                    : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`p-2.5 rounded-xl ${selectedBranch === "HKN" ? "bg-emerald-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}>
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">🏢 HKN Merkez Ana Depo</div>
+                    <div className="text-xs text-slate-500">Merkez depolama ve toptan sevkiyat</div>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs text-slate-400 block font-medium">Mevcut</span>
+                  <span className="text-sm font-black font-mono text-slate-800">
+                    {getPartLocationStocks(activePart).hkn} {activePart.unit}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedBranch("YEDPA")}
+                className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${
+                  selectedBranch === "YEDPA"
+                    ? "border-blue-600 bg-blue-50/50 shadow-sm"
+                    : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`p-2.5 rounded-xl ${selectedBranch === "YEDPA" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}>
+                    <Store className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">🏪 Yedpa Şubesi</div>
+                    <div className="text-xs text-slate-500">Yedpa Ticaret Merkezi şube stoğu</div>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs text-slate-400 block font-medium">Mevcut</span>
+                  <span className="text-sm font-black font-mono text-blue-900">
+                    {getPartLocationStocks(activePart).yedpa} {activePart.unit}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedBranch("SALI_CUMA")}
+                className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${
+                  selectedBranch === "SALI_CUMA"
+                    ? "border-purple-600 bg-purple-50/50 shadow-sm"
+                    : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`p-2.5 rounded-xl ${selectedBranch === "SALI_CUMA" ? "bg-purple-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}>
+                    <CalendarDays className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">🚚 Salı - Cuma Şubesi</div>
+                    <div className="text-xs text-slate-500">Salı ve Cuma günleri özel sevkiyat envanteri</div>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs text-slate-400 block font-medium">Mevcut</span>
+                  <span className="text-sm font-black font-mono text-purple-900">
+                    {getPartLocationStocks(activePart).sali_cuma} {activePart.unit}
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {/* Aksiyon Butonları */}
+            <div className="flex items-center gap-3 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsBranchSelectModalOpen(false)}
+                className="flex-1 h-12 rounded-xl text-slate-600 font-semibold"
+              >
+                Vazgeç
+              </Button>
+              <Button
+                type="button"
+                onClick={() => executeStockIn(selectedBranch)}
+                className="flex-1 h-12 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-sm shadow-md gap-2"
+              >
+                <Check className="w-4 h-4 stroke-[3]" />
+                <span>+{actionQty} {getBranchLabel(selectedBranch)}'ye Ekle</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
