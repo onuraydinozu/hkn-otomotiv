@@ -54,6 +54,7 @@ import {
   TwoFactorSettings,
   DEFAULT_DELETE_PIN,
   DEFAULT_2FA_SECRET,
+  DEFAULT_2FA_ACCOUNT,
   generateNewBase32Secret,
 } from "@/lib/security-service";
 import { SystemTutorialModal } from "@/components/tutorial/system-tutorial-modal";
@@ -61,7 +62,6 @@ import { SystemTutorialModal } from "@/components/tutorial/system-tutorial-modal
 export default function SettingsProfilePage() {
   const [activeUser, setActiveUser] = useState<SystemUser | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-
   // Form states
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -89,7 +89,7 @@ export default function SettingsProfilePage() {
   const [twoFactorConfig, setTwoFactorConfig] = useState<TwoFactorSettings>({
     isEnabled: false,
     secret: DEFAULT_2FA_SECRET,
-    accountName: "admin@hknotomotiv.com",
+    accountName: DEFAULT_2FA_ACCOUNT,
     issuer: "HKN Otomotiv",
   });
   const [testTotpInput, setTestTotpInput] = useState("");
@@ -1042,10 +1042,14 @@ export default function SettingsProfilePage() {
                 </span>
                 <div className="w-48 h-48 mx-auto bg-white p-2.5 rounded-2xl shadow-md border border-slate-200 flex items-center justify-center">
                   <img
-                    src={getTotpQrCodeUrl(twoFactorConfig.secret, activeUser?.email || "admin@hknotomotiv.com")}
+                    src={getTotpQrCodeUrl(twoFactorConfig.secret, twoFactorConfig.accountName || DEFAULT_2FA_ACCOUNT)}
                     alt="Microsoft Authenticator QR Code"
                     className="w-full h-full object-contain"
                   />
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-200 text-[11px] font-mono font-medium">
+                  <Mail className="w-3.5 h-3.5 text-sky-600" />
+                  <span>{twoFactorConfig.accountName || DEFAULT_2FA_ACCOUNT}</span>
                 </div>
                 <p className="text-[11px] text-slate-400">
                   Microsoft Authenticator uygulamasından &quot;+&quot; butonuna basıp QR kodu kameranızla okutun.

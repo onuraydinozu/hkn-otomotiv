@@ -52,6 +52,7 @@ export function verifyDeleteSecurityPin(inputPin: string): boolean {
 const TWO_FACTOR_STORAGE_KEY = "hkn_2fa_settings";
 // RFC 4648 Base32: Yalnızca A-Z ve 2-7 karakterleri geçerlidir (0, 1, 8, 9 içermez)
 export const DEFAULT_2FA_SECRET = "HKNOTOMOTIVADMIN"; 
+export const DEFAULT_2FA_ACCOUNT = "onuuraydin@gmail.com";
 
 export interface TwoFactorSettings {
   isEnabled: boolean;
@@ -98,7 +99,7 @@ export function get2FASettings(): TwoFactorSettings {
   const defaultSettings: TwoFactorSettings = {
     isEnabled: false,
     secret: DEFAULT_2FA_SECRET,
-    accountName: "admin@hknotomotiv.com",
+    accountName: DEFAULT_2FA_ACCOUNT,
     issuer: "HKN Otomotiv",
   };
 
@@ -113,19 +114,23 @@ export function get2FASettings(): TwoFactorSettings {
       // Eğer eski veya geçersiz karakterler içeriyorsa (örneğin '0' veya '2026') düzelt
       if (!isValidBase32(secret)) {
         secret = DEFAULT_2FA_SECRET;
-        const fixed = {
-          ...parsed,
-          secret,
-        };
-        localStorage.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(fixed));
       }
 
-      return {
+      // Kullanıcının isteği doğrultusunda varsayılan e-posta: onuuraydin@gmail.com
+      let accountName = parsed.accountName;
+      if (!accountName || accountName === "admin@hknotomotiv.com") {
+        accountName = DEFAULT_2FA_ACCOUNT;
+      }
+
+      const fixed: TwoFactorSettings = {
         isEnabled: Boolean(parsed.isEnabled),
         secret,
-        accountName: parsed.accountName || defaultSettings.accountName,
+        accountName,
         issuer: parsed.issuer || defaultSettings.issuer,
       };
+      localStorage.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(fixed));
+
+      return fixed;
     }
   } catch {}
 
@@ -155,7 +160,7 @@ export function set2FASettings(settings: Partial<TwoFactorSettings>): void {
 /**
  * Microsoft Authenticator için standart otpauth:// formatında URI üretir.
  */
-export function getTotpAuthUri(secret: string, accountName: string = "admin@hknotomotiv.com", issuer: string = "HKN Otomotiv"): string {
+export function getTotpAuthUri(secret: string, accountName: string = DEFAULT_2FA_ACCOUNT, issuer: string = "HKN Otomotiv"): string {
   const cleanSecret = secret.replace(/[\s-]/g, "").toUpperCase();
   const encAccount = encodeURIComponent(accountName);
   const encIssuer = encodeURIComponent(issuer);
@@ -165,7 +170,7 @@ export function getTotpAuthUri(secret: string, accountName: string = "admin@hkno
 /**
  * Microsoft Authenticator için taranabilir QR Kod görseli URL'si döner.
  */
-export function getTotpQrCodeUrl(secret: string, accountName: string = "admin@hknotomotiv.com", issuer: string = "HKN Otomotiv"): string {
+export function getTotpQrCodeUrl(secret: string, accountName: string = DEFAULT_2FA_ACCOUNT, issuer: string = "HKN Otomotiv"): string {
   const otpAuth = getTotpAuthUri(secret, accountName, issuer);
   return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(otpAuth)}&margin=10`;
 }
