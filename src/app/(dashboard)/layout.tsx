@@ -26,10 +26,12 @@ import {
   Settings,
   AlertTriangle,
   RotateCcw,
+  AlertCircle,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
 import { getSystemUsers } from "@/lib/app-state";
+import { pingSupabaseDatabase, DatabasePingResult } from "@/lib/supabase/db-service";
 
 // Tüm menü öğelerinin tanımı (izin anahtarıyla birlikte)
 const ALL_NAV_ITEMS = [
@@ -203,6 +205,63 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, [pathname]);
 
+  // ─── SUPABASE / VERİTABANI CANLILIK & PİNG TAKİBİ ─────────────────────────
+  const [dbHealth, setDbHealth] = useState<DatabasePingResult>({
+    isOnline: true,
+    latencyMs: null,
+    statusText: "Terminal: Bağlanıyor...",
+    lastChecked: "",
+  });
+  const [isPinging, setIsPinging] = useState(false);
+
+  const runDatabasePing = async () => {
+    setIsPinging(true);
+    try {
+      const result = await pingSupabaseDatabase();
+      setDbHealth(result);
+    } catch {
+      setDbHealth({
+        isOnline: false,
+        latencyMs: null,
+        statusText: "Terminal: Veritabanı Hatası",
+        lastChecked: new Date().toLocaleTimeString("tr-TR"),
+        error: "Bağlantı sağlanamadı",
+      });
+    } finally {
+      setIsPinging(false);
+    }
+  };
+
+  useEffect(() => {
+    // Sayfa açıldığında ilk ping
+    runDatabasePing();
+
+    // 15 saniyede bir periyodik ping atıp yanıt süresini (ms) ölç
+    const interval = setInterval(runDatabasePing, 15000);
+
+    const handleOnline = () => runDatabasePing();
+    const handleOffline = () => {
+      setDbHealth({
+        isOnline: false,
+        latencyMs: null,
+        statusText: "Terminal: Veritabanı Hatası",
+        lastChecked: new Date().toLocaleTimeString("tr-TR"),
+        error: "İnternet bağlantısı kesildi",
+      });
+    };
+
+    window.addEventListener("focus", handleOnline);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", handleOnline);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
   // İzin kontrolü: admin her şeyi görebilir, diğerleri sadece izinli sayfaları (adminOnly hariç)
   const visibleNavItems = ALL_NAV_ITEMS.filter((item) => {
     if (userRole === "admin") return true;
@@ -299,12 +358,44 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
 
         <div className="p-4 border-t border-slate-200/50 bg-white/40 space-y-3 flex-shrink-0">
-          <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-slate-200/60 shadow-sm text-xs">
-            <div className="flex items-center gap-2 text-emerald-600 font-bold">
-              <Radio className="w-3.5 h-3.5 animate-pulse" />
-              <span className="text-[11px]">Terminal: Hazır</span>
+          {/* Supabase Bulut Veritabanı Canlılık & Ping Göstergesi */}
+          <div
+            onClick={runDatabasePing}
+            title={
+              dbHealth.isOnline
+                ? `Supabase Bulut Veritabanı: Çevrimiçi\nYanıt Süresi: ${dbHealth.latencyMs} ms\nSon Kontrol: ${dbHealth.lastChecked}\n(Yeniden test etmek için tıklayın)`
+                : `Supabase Bulut Veritabanı: BAĞLANTI HATASI!\n${dbHealth.error || "Sunucuya ulaşılamıyor"}\n(Tekrar denemek için tıklayın)`
+            }
+            className={`flex items-center justify-between p-3 rounded-xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
+              dbHealth.isOnline
+                ? "bg-white border-slate-200/60 hover:border-slate-300 hover:bg-slate-50/50"
+                : "bg-rose-50 border-rose-200 hover:bg-rose-100/60"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {dbHealth.isOnline ? (
+                <Radio className={`w-3.5 h-3.5 flex-shrink-0 ${isPinging ? "text-blue-500 animate-spin" : "text-emerald-600 animate-pulse"}`} />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 animate-bounce flex-shrink-0" />
+              )}
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className={`text-[11px] font-bold truncate ${dbHealth.isOnline ? "text-emerald-700" : "text-rose-700 font-extrabold"}`}>
+                  {dbHealth.isOnline ? "Terminal: Hazır" : "Terminal: Veritabanı Hatası"}
+                </span>
+                {dbHealth.isOnline && dbHealth.latencyMs !== null && (
+                  <span className="text-[10px] font-mono text-slate-400 font-medium">
+                    ({dbHealth.latencyMs} ms)
+                  </span>
+                )}
+              </div>
             </div>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]" />
+            <span
+              className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                dbHealth.isOnline
+                  ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
+                  : "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.6)] animate-ping"
+              }`}
+            />
           </div>
 
           <button
@@ -385,7 +476,42 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 })}
               </div>
 
-              <div className="p-4 border-t border-slate-100 bg-slate-50/50">
+              <div className="p-4 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
+                {/* Supabase Bulut Veritabanı Canlılık & Ping Göstergesi (Mobil) */}
+                <div
+                  onClick={runDatabasePing}
+                  className={`flex items-center justify-between p-3 rounded-xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
+                    dbHealth.isOnline
+                      ? "bg-white border-slate-200/60"
+                      : "bg-rose-50 border-rose-200"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {dbHealth.isOnline ? (
+                      <Radio className={`w-3.5 h-3.5 flex-shrink-0 ${isPinging ? "text-blue-500 animate-spin" : "text-emerald-600 animate-pulse"}`} />
+                    ) : (
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 animate-bounce flex-shrink-0" />
+                    )}
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                      <span className={`text-[11px] font-bold truncate ${dbHealth.isOnline ? "text-emerald-700" : "text-rose-700 font-extrabold"}`}>
+                        {dbHealth.isOnline ? "Terminal: Hazır" : "Terminal: Veritabanı Hatası"}
+                      </span>
+                      {dbHealth.isOnline && dbHealth.latencyMs !== null && (
+                        <span className="text-[10px] font-mono text-slate-400 font-medium">
+                          ({dbHealth.latencyMs} ms)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span
+                    className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                      dbHealth.isOnline
+                        ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
+                        : "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.6)] animate-ping"
+                    }`}
+                  />
+                </div>
+
                 <button
                   type="button"
                   onClick={handleLogout}

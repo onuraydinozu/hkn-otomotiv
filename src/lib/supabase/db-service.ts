@@ -1427,3 +1427,58 @@ export async function getTransactionHistory(limit = 100): Promise<TransactionHis
     return [];
   }
 }
+
+// ─── SUPABASE VERİTABANI CANLILIK & PİNG KONTROLÜ ─────────────────────────────
+export interface DatabasePingResult {
+  isOnline: boolean;
+  latencyMs: number | null;
+  statusText: string;
+  lastChecked: string;
+  error?: string;
+}
+
+export async function pingSupabaseDatabase(): Promise<DatabasePingResult> {
+  const start = performance.now();
+  try {
+    const supabase = createClient();
+
+    const queryPromise = supabase
+      .from("parts")
+      .select("id")
+      .limit(1);
+
+    const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => {
+      setTimeout(() => resolve({ data: null, error: { message: "Zaman aşımı (4000ms)" } }), 4000);
+    });
+
+    const res: any = await Promise.race([queryPromise, timeoutPromise]);
+    const latency = Math.max(1, Math.round(performance.now() - start));
+
+    if (res?.error) {
+      console.warn("Supabase ping hatası:", res.error.message);
+      return {
+        isOnline: false,
+        latencyMs: null,
+        statusText: "Terminal: Veritabanı Hatası",
+        lastChecked: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        error: res.error.message,
+      };
+    }
+
+    return {
+      isOnline: true,
+      latencyMs: latency,
+      statusText: `Terminal: Hazır (${latency} ms)`,
+      lastChecked: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+    };
+  } catch (err: any) {
+    return {
+      isOnline: false,
+      latencyMs: null,
+      statusText: "Terminal: Veritabanı Hatası",
+      lastChecked: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      error: err?.message || "Bağlantı kurulamadı",
+    };
+  }
+}
+
