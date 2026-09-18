@@ -35,10 +35,9 @@ import { pingSupabaseDatabase, DatabasePingResult } from "@/lib/supabase/db-serv
 
 // Tüm menü öğelerinin tanımı (izin anahtarıyla birlikte)
 const ALL_NAV_ITEMS = [
-  { title: "Tezgâh (Yeni Faz 3)",      href: "/pos",            icon: Store,          permKey: "counter" as keyof UserPermissions },
+  { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter",   icon: Store,          permKey: "counter" as keyof UserPermissions },
   { title: "Personel QR & Selfie",     href: "/staff/attendance", icon: Fingerprint,  permKey: "counter" as keyof UserPermissions },
   { title: "Canlı Yoklama (Yönetici)", href: "/admin/attendance", icon: Clock,        permKey: "users" as keyof UserPermissions },
-  { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter",   icon: Store,          permKey: "counter" as keyof UserPermissions },
   { title: "Kasa & Cari İşlemleri",    href: "/staff/cash-desk",icon: Wallet,         permKey: "counter" as keyof UserPermissions },
   { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa",    icon: Store,          permKey: "yedpa" as keyof UserPermissions },
   { title: "Yedpa Şube (Salı - Cuma)", href: "/staff/yedpa-days", icon: CalendarDays, permKey: "yedpa" as keyof UserPermissions },

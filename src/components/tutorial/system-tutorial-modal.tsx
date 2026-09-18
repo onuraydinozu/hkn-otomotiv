@@ -65,8 +65,8 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
   {
-    id: "pos",
-    title: "Tezgâh Satış Sistemi (Yeni Faz 3)",
+    id: "counter",
+    title: "Hızlı Satış & Stok Sorgu",
     category: "Satış & Kasa",
     badge: "Hızlı Satış",
     badgeColor: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
@@ -84,8 +84,8 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       "Ürün ararken çoklu kelime yazabilirsiniz (Örn: 'fren balatası clio'). Sistem anında filtreler.",
       "Stokta tükenmiş parçalar için sistem sizi kırmızı uyarıyla anında ikaz eder.",
     ],
-    linkHref: "/pos",
-    linkText: "Tezgâh Satış Sayfasına Git",
+    linkHref: "/staff/counter",
+    linkText: "Hızlı Satış Sayfasına Git",
   },
   {
     id: "attendance-staff",
