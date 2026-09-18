@@ -21,6 +21,16 @@ import {
   Calendar,
   BookOpen,
   HelpCircle,
+  Lock,
+  Key,
+  QrCode,
+  Copy,
+  Smartphone,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  ToggleLeft,
+  ToggleRight,
 } from "lucide-react";
 import {
   SystemUser,
@@ -33,6 +43,17 @@ import {
   rejectProfileChangeRequest,
   cancelProfileChangeRequest,
 } from "@/lib/app-state";
+import {
+  getDeleteSecurityPin,
+  setDeleteSecurityPin,
+  verifyDeleteSecurityPin,
+  get2FASettings,
+  set2FASettings,
+  getTotpQrCodeUrl,
+  verifyTotpCode,
+  TwoFactorSettings,
+  DEFAULT_DELETE_PIN,
+} from "@/lib/security-service";
 import { SystemTutorialModal } from "@/components/tutorial/system-tutorial-modal";
 
 export default function SettingsProfilePage() {
@@ -51,8 +72,130 @@ export default function SettingsProfilePage() {
   // UI status
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<"profile" | "requests">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "requests" | "security">("profile");
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
+
+  // Silme Şifresi Stateleri (Default 5858)
+  const [currentPin, setCurrentPin] = useState(DEFAULT_DELETE_PIN);
+  const [showCurrentPin, setShowCurrentPin] = useState(false);
+  const [oldPinInput, setOldPinInput] = useState("");
+  const [newPinInput, setNewPinInput] = useState("");
+  const [confirmPinInput, setConfirmPinInput] = useState("");
+  const [pinChangeMsg, setPinChangeMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // 2FA Microsoft Authenticator Stateleri
+  const [twoFactorConfig, setTwoFactorConfig] = useState<TwoFactorSettings>({
+    isEnabled: false,
+    secret: "HKNOTOMOTIVADMIN2026",
+    accountName: "admin@hknotomotiv.com",
+    issuer: "HKN Otomotiv",
+  });
+  const [testTotpInput, setTestTotpInput] = useState("");
+  const [testTotpResult, setTestTotpResult] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  // Başlangıçta güvenlik ayarlarını yükle
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setCurrentPin(getDeleteSecurityPin());
+      setTwoFactorConfig(get2FASettings());
+
+      const handlePinUpdate = (e: any) => {
+        if (e?.detail) setCurrentPin(e.detail);
+      };
+      const handle2FAUpdate = (e: any) => {
+        if (e?.detail) setTwoFactorConfig(e.detail);
+      };
+
+      window.addEventListener("hkn_security_pin_updated", handlePinUpdate);
+      window.addEventListener("hkn_2fa_settings_updated", handle2FAUpdate);
+      return () => {
+        window.removeEventListener("hkn_security_pin_updated", handlePinUpdate);
+        window.removeEventListener("hkn_2fa_settings_updated", handle2FAUpdate);
+      };
+    }
+  }, []);
+
+  // Silme Şifresini Güncelleme
+  const handleUpdateDeletePin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinChangeMsg(null);
+
+    if (oldPinInput.trim() !== currentPin) {
+      setPinChangeMsg({ type: "error", text: "Mevcut silme güvenlik şifresini hatalı girdiniz!" });
+      return;
+    }
+
+    if (newPinInput.trim().length < 3) {
+      setPinChangeMsg({ type: "error", text: "Yeni şifre en az 3 karakter olmalıdır." });
+      return;
+    }
+
+    if (newPinInput.trim() !== confirmPinInput.trim()) {
+      setPinChangeMsg({ type: "error", text: "Yeni şifre ile şifre tekrarı uyuşmuyor!" });
+      return;
+    }
+
+    const success = setDeleteSecurityPin(newPinInput.trim());
+    if (success) {
+      setCurrentPin(newPinInput.trim());
+      setOldPinInput("");
+      setNewPinInput("");
+      setConfirmPinInput("");
+      setPinChangeMsg({
+        type: "success",
+        text: `Silme güvenlik şifresi başarıyla güncellendi! Yeni Şifre: ${newPinInput.trim()}`,
+      });
+    } else {
+      setPinChangeMsg({ type: "error", text: "Şifre kaydedilirken bir hata oluştu." });
+    }
+  };
+
+  // 2FA Aç / Kapa
+  const handleToggle2FA = () => {
+    const nextState = !twoFactorConfig.isEnabled;
+    set2FASettings({ isEnabled: nextState });
+    setTwoFactorConfig((prev) => ({ ...prev, isEnabled: nextState }));
+    setTestTotpResult(null);
+    setMessage({
+      type: "info",
+      text: nextState
+        ? "Microsoft Authenticator (2FA) doğrulaması AÇILDI. Yönetici girişlerinde 6 haneli kod istenecek."
+        : "Microsoft Authenticator (2FA) doğrulaması KAPATILDI. Yönetici girişlerinde 6 haneli kod istenmeyecek.",
+    });
+  };
+
+  // 2FA Kod Testi
+  const handleTestTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTestTotpResult(null);
+    if (!testTotpInput.trim() || testTotpInput.trim().length !== 6) {
+      setTestTotpResult({ type: "error", text: "Lütfen 6 haneli doğrulama kodunu giriniz." });
+      return;
+    }
+
+    const isValid = await verifyTotpCode(twoFactorConfig.secret, testTotpInput);
+    if (isValid) {
+      setTestTotpResult({
+        type: "success",
+        text: "Tebrikler! Kod başarıyla doğrulandı. Microsoft Authenticator uygulamanız eşleşti.",
+      });
+    } else {
+      setTestTotpResult({
+        type: "error",
+        text: "Geçersiz veya süresi dolmuş kod! Lütfen telefonunuzdaki Microsoft Authenticator uygulamasındaki anlık kodu giriniz.",
+      });
+    }
+  };
+
+  // Gizli Anahtarı Kopyala
+  const handleCopySecret = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(twoFactorConfig.secret);
+      setCopiedSecret(true);
+      setTimeout(() => setCopiedSecret(false), 2500);
+    }
+  };
 
   // Load current user and requests
   const loadData = async () => {
@@ -308,6 +451,20 @@ export default function SettingsProfilePage() {
                   <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] flex items-center justify-center font-bold animate-pulse">
                     {pendingRequests.length}
                   </span>
+                )}
+              </button>
+              <button
+                onClick={() => setActiveTab("security")}
+                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                  activeTab === "security"
+                    ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Güvenlik & 2FA</span>
+                {twoFactorConfig.isEnabled && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" title="2FA Aktif" />
                 )}
               </button>
             </div>
@@ -688,6 +845,290 @@ export default function SettingsProfilePage() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* 3. TAB: GÜVENLİK & SİLME ŞİFRESİ & 2FA */}
+      {isAdmin && activeTab === "security" && (
+        <div className="space-y-6 animate-in fade-in duration-300">
+          {/* 1. KART: SİLME GÜVENLİK ŞİFRESİ (DELETE PIN) */}
+          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 sm:p-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <Lock className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                      Kritik İşlem & Silme Güvenlik Şifresi
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                      Tüm Silmelerde Zorunlu
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Personel silme, giriş-çıkış (mesai) kayıtlarını silme, cari hesap kartı ve hareket silme işlemlerinde istenen güvenlik şifresi.
+                  </p>
+                </div>
+              </div>
+
+              {/* Mevcut Şifre Gösterici */}
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <span className="text-xs font-semibold text-slate-500">Mevcut Şifre:</span>
+                <span className="font-mono font-black text-slate-900 dark:text-slate-100 text-sm">
+                  {showCurrentPin ? currentPin : "••••"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPin(!showCurrentPin)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  title={showCurrentPin ? "Şifreyi Gizle" : "Şifreyi Göster"}
+                >
+                  {showCurrentPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Bilgilendirme Kutusu */}
+            <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
+              <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <strong>Güvenlik İlkesi:</strong> İlk kurulumda sistem varsayılan silme şifresi <strong>5858</strong> olarak ayarlanmıştır. Personellerin veya yetkisiz kişilerin yanlışlıkla veya kasti kayıt silmesini engellemek için bu şifreyi periyodik olarak buradan değiştirebilirsiniz.
+              </div>
+            </div>
+
+            {/* Şifre Değiştirme Formu */}
+            <form onSubmit={handleUpdateDeletePin} className="space-y-4 max-w-xl">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Şifreyi Güncelle</h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Mevcut Şifre</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Eski şifre..."
+                    value={oldPinInput}
+                    onChange={(e) => setOldPinInput(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Yeni Şifre</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Yeni şifre..."
+                    value={newPinInput}
+                    onChange={(e) => setNewPinInput(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Yeni Şifre Tekrar</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Tekrar girin..."
+                    value={confirmPinInput}
+                    onChange={(e) => setConfirmPinInput(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+              </div>
+
+              {pinChangeMsg && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+                    pinChangeMsg.type === "success"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300"
+                      : "bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-300"
+                  }`}
+                >
+                  {pinChangeMsg.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  )}
+                  <span>{pinChangeMsg.text}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-2"
+              >
+                <Save className="w-4 h-4" />
+                <span>Silme Şifresini Kaydet</span>
+              </button>
+            </form>
+          </div>
+
+          {/* 2. KART: MICROSOFT AUTHENTICATOR (2FA TOTP) */}
+          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 sm:p-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                  <Smartphone className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                      Microsoft Authenticator (2FA İki Adımlı Doğrulama)
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        twoFactorConfig.isEnabled
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                      }`}
+                    >
+                      {twoFactorConfig.isEnabled ? "AKTİF KORUMA" : "KAPALI"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Yönetici (Admin) girişlerinde Microsoft Authenticator veya Google Authenticator ile 6 haneli doğrulama kodu istenir.
+                  </p>
+                </div>
+              </div>
+
+              {/* Aç / Kapa Butonu */}
+              <button
+                type="button"
+                onClick={handleToggle2FA}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2 transition-all shadow-sm active:scale-95 ${
+                  twoFactorConfig.isEnabled
+                    ? "bg-rose-600 hover:bg-rose-700 text-white"
+                    : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                }`}
+              >
+                {twoFactorConfig.isEnabled ? (
+                  <>
+                    <ToggleRight className="w-5 h-5" />
+                    <span>2FA Korumasını Kapat</span>
+                  </>
+                ) : (
+                  <>
+                    <ToggleLeft className="w-5 h-5" />
+                    <span>2FA Korumasını Aç</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Authenticator Eşleştirme ve QR Kod Alanı */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+              {/* Sol: QR Kod */}
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center space-y-3">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                  Telefon ile QR Kodu Tarayın
+                </span>
+                <div className="w-48 h-48 mx-auto bg-white p-2.5 rounded-2xl shadow-md border border-slate-200 flex items-center justify-center">
+                  <img
+                    src={getTotpQrCodeUrl(twoFactorConfig.secret, activeUser?.email || "admin@hknotomotiv.com")}
+                    alt="Microsoft Authenticator QR Code"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Microsoft Authenticator uygulamasından &quot;+&quot; butonuna basıp QR kodu kameranızla okutun.
+                </p>
+              </div>
+
+              {/* Sağ: Adım Adım Kurulum ve Manuel Kod */}
+              <div className="md:col-span-2 space-y-4">
+                <div className="p-4 rounded-2xl bg-sky-50/80 dark:bg-sky-950/20 border border-sky-200/80 dark:border-sky-900/40 text-xs text-sky-900 dark:text-sky-200 space-y-2">
+                  <h4 className="font-bold flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    <span>Kurulum Adımları</span>
+                  </h4>
+                  <ol className="list-decimal list-inside space-y-1 text-[11px] text-sky-800 dark:text-sky-300">
+                    <li>Akıllı telefonunuza <strong>Microsoft Authenticator</strong> uygulamasını indirin.</li>
+                    <li>Uygulamayı açıp <strong>Hesap Ekle (+)</strong> &gt; <strong>Diğer Hesap</strong> seçeneğini seçin.</li>
+                    <li>Soldaki QR kodu kamerayla tarayın veya aşağıdaki gizli anahtarı manuel girin.</li>
+                    <li>Aşağıdaki test alanından uygulamanın ürettiği 6 haneli kodu test edin.</li>
+                  </ol>
+                </div>
+
+                {/* Manuel Gizli Anahtar */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Manuel Kurulum Gizli Anahtarı (Secret Key)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={twoFactorConfig.secret}
+                      className="flex-1 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-xs font-mono font-bold text-slate-800 dark:text-slate-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopySecret}
+                      className="h-11 px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
+                    >
+                      {copiedSecret ? (
+                        <>
+                          <Check className="w-4 h-4 text-emerald-600" />
+                          <span>Kopyalandı</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-4 h-4" />
+                          <span>Kopyala</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Kod Doğrulama Testi */}
+                <form onSubmit={handleTestTotp} className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Uygulamadaki 6 Haneli Kodu Test Edin
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="Örn: 123456"
+                      value={testTotpInput}
+                      onChange={(e) => setTestTotpInput(e.target.value.replace(/\D/g, ""))}
+                      className="w-40 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-mono font-bold text-center tracking-widest focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                    />
+                    <button
+                      type="submit"
+                      disabled={testTotpInput.length !== 6}
+                      className="h-11 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Kodu Doğrula</span>
+                    </button>
+                  </div>
+
+                  {testTotpResult && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 animate-in fade-in duration-200 ${
+                        testTotpResult.type === "success"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300"
+                          : "bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-300"
+                      }`}
+                    >
+                      {testTotpResult.type === "success" ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                      )}
+                      <span>{testTotpResult.text}</span>
+                    </div>
+                  )}
+                </form>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

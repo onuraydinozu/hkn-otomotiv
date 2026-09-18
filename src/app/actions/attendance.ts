@@ -179,3 +179,22 @@ export async function getAttendanceHistory(days = 365) {
   if (error) return { success: false, data: [] };
   return { success: true, data };
 }
+
+export async function deleteAttendanceRecord(recordId: string) {
+  const supabase = await createClient();
+  try {
+    const { error } = await (supabase as any)
+      .from("attendance")
+      .delete()
+      .eq("id", recordId);
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    revalidatePath("/admin/attendance");
+    revalidatePath("/staff/attendance");
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Kayıt silinirken bir hata oluştu" };
+  }
+}

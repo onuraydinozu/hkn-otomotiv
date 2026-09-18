@@ -15,6 +15,7 @@ import {
 } from "@/lib/app-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import {
   UserPlus,
   Users,
@@ -32,6 +33,7 @@ import {
   ToggleLeft,
   ToggleRight,
   Eye,
+  AlertTriangle,
 } from "lucide-react";
 
 // İzin tanımları — türkçe etiket + açıklama
@@ -90,6 +92,12 @@ export default function AdminUsersPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewingUser, setViewingUser] = useState<SystemUser | null>(null);
+
+  // Silme Güvenlik Stateleri
+  const [deleteTargetUser, setDeleteTargetUser] = useState<SystemUser | null>(null);
+  const [deleteUserPinInput, setDeleteUserPinInput] = useState("");
+  const [deleteUserPinError, setDeleteUserPinError] = useState<string | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
 
   const [formData, setFormData] = useState<any>({
     fullName: "",
@@ -173,11 +181,30 @@ export default function AdminUsersPage() {
     });
   };
 
-  const handleDelete = async (userId: string, name: string) => {
-    if (confirm(`"${name}" adlı personeli silmek istediğinize emin misiniz?`)) {
-      await deleteSystemUser(userId);
-      showToast(`"${name}" sistemden silindi.`);
+  const handleDelete = (user: SystemUser) => {
+    setDeleteTargetUser(user);
+    setDeleteUserPinInput("");
+    setDeleteUserPinError(null);
+  };
+
+  const handleDeleteUserConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTargetUser) return;
+    if (!verifyDeleteSecurityPin(deleteUserPinInput)) {
+      setDeleteUserPinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli silme şifresini giriniz (Varsayılan: 5858).");
+      return;
     }
+
+    setIsDeletingUser(true);
+    setDeleteUserPinError(null);
+    await deleteSystemUser(deleteTargetUser.id);
+    setIsDeletingUser(false);
+
+    showToast(`"${deleteTargetUser.fullName}" adlı personel sistemden kalıcı olarak silindi.`);
+    setDeleteTargetUser(null);
+    setDeleteUserPinInput("");
+    setDeleteUserPinError(null);
+    loadUsers();
   };
 
   const toggleGroup = (g: string) =>
@@ -374,8 +401,9 @@ export default function AdminUsersPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleDelete(u.id, u.fullName)}
+                            onClick={() => handleDelete(u)}
                             className="h-8 px-2.5 text-xs text-rose-600 hover:bg-rose-50 border-rose-200"
+                            title="Personeli Şifreyle Sil"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>
@@ -540,6 +568,108 @@ export default function AdminUsersPage() {
                 </Button>
                 <Button type="submit" className="w-1/2 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
                   Hesabı Aç & Kaydet
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PERSONEL SİLME GÜVENLİK MODALI */}
+      {deleteTargetUser && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 border border-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Personel Hesabını Sil</h3>
+                  <p className="text-xs text-slate-500">Kritik Silme Güvenlik Onayı</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTargetUser(null);
+                  setDeleteUserPinInput("");
+                  setDeleteUserPinError(null);
+                }}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Personel Adı:</span>
+                <span className="font-bold text-slate-900">{deleteTargetUser.fullName}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Kullanıcı Adı / E-Posta:</span>
+                <span className="font-semibold text-slate-800">{deleteTargetUser.email}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Görevi / Rolü:</span>
+                <span className="font-semibold text-slate-700">{deleteTargetUser.roleName || deleteTargetUser.role}</span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <span>Bu personelin hesabı ve cihaz kilidi kalıcı olarak silinecektir. Devam etmek için yönetici silme güvenlik şifresini giriniz.</span>
+            </div>
+
+            <form onSubmit={handleDeleteUserConfirm} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Silme Güvenlik Şifresi *</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Varsayılan: 5858</span>
+                </label>
+                <Input
+                  autoFocus
+                  required
+                  type="password"
+                  placeholder="Silme şifresini giriniz..."
+                  value={deleteUserPinInput}
+                  onChange={(e) => {
+                    setDeleteUserPinInput(e.target.value);
+                    if (deleteUserPinError) setDeleteUserPinError(null);
+                  }}
+                  className="h-11 rounded-xl text-xs font-mono font-bold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
+                />
+              </div>
+
+              {deleteUserPinError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+                  {deleteUserPinError}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setDeleteTargetUser(null);
+                    setDeleteUserPinInput("");
+                    setDeleteUserPinError(null);
+                  }}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isDeletingUser || !deleteUserPinInput.trim()}
+                  className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {isDeletingUser ? "Siliniyor..." : "Personeli Onayla ve Sil"}
                 </Button>
               </div>
             </form>

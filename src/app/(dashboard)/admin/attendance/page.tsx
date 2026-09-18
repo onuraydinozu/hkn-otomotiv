@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { getTodayAttendance, getAttendanceHistory } from "@/app/actions/attendance";
+import { getTodayAttendance, getAttendanceHistory, deleteAttendanceRecord } from "@/app/actions/attendance";
 import { resetAttendanceToday } from "@/app/actions/deviceLocks";
+import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import {
   Users,
   Clock,
@@ -20,6 +21,10 @@ import {
   Building2,
   Flame,
   RotateCcw,
+  Trash2,
+  Lock,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -144,6 +149,42 @@ export default function AdminAttendancePage() {
     title: string;
     subtitle?: string;
   } | null>(null);
+
+  // Silme İşlemi Stateleri
+  const [deleteTargetRecord, setDeleteTargetRecord] = useState<any | null>(null);
+  const [deleteSecurityPinInput, setDeleteSecurityPinInput] = useState("");
+  const [deletePinError, setDeletePinError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  const handleDeleteAttendanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTargetRecord) return;
+    if (!verifyDeleteSecurityPin(deleteSecurityPinInput)) {
+      setDeletePinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli silme şifresini giriniz (Varsayılan: 5858).");
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeletePinError(null);
+    const res = await deleteAttendanceRecord(deleteTargetRecord.id);
+    setIsDeleting(false);
+
+    if (res.success) {
+      showToast(`"${deleteTargetRecord.staff_name}" adlı personelin mesai kaydı başarıyla silindi.`);
+      setDeleteTargetRecord(null);
+      setDeleteSecurityPinInput("");
+      setDeletePinError(null);
+      fetchRecords();
+    } else {
+      setDeletePinError(res.error || "Kayıt silinirken bir hata oluştu.");
+    }
+  };
 
   const fetchRecords = async () => {
     const [todayRes, historyRes] = await Promise.all([
@@ -723,11 +764,25 @@ export default function AdminAttendancePage() {
                         </div>
                       </div>
 
-                      <div className="text-right flex-shrink-0">
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Bugünkü Süre</p>
-                        <p className="text-base font-black text-slate-900 font-mono">
-                          {formatMinutesToHours(calculateHoursMinutes(r.check_in, r.check_out))}
-                        </p>
+                      <div className="flex items-center gap-3 flex-shrink-0">
+                        <div className="text-right">
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Bugünkü Süre</p>
+                          <p className="text-base font-black text-slate-900 font-mono">
+                            {formatMinutesToHours(calculateHoursMinutes(r.check_in, r.check_out))}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteTargetRecord(r);
+                            setDeleteSecurityPinInput("");
+                            setDeletePinError(null);
+                          }}
+                          className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors border border-transparent hover:border-rose-200"
+                          title="Bu mesai kaydını şifre ile sil"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -817,13 +872,27 @@ export default function AdminAttendancePage() {
                             </div>
                           </div>
 
-                          <div className="text-right flex-shrink-0">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                              Çalışma Süresi
-                            </span>
-                            <span className="text-xs sm:text-sm font-black text-slate-800 font-mono bg-slate-100 px-2.5 py-1 rounded-xl inline-block mt-0.5">
-                              {formatMinutesToHours(calculateHoursMinutes(r.check_in, r.check_out))}
-                            </span>
+                          <div className="flex items-center gap-2.5 flex-shrink-0">
+                            <div className="text-right">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                Çalışma Süresi
+                              </span>
+                              <span className="text-xs sm:text-sm font-black text-slate-800 font-mono bg-slate-100 px-2.5 py-1 rounded-xl inline-block mt-0.5">
+                                {formatMinutesToHours(calculateHoursMinutes(r.check_in, r.check_out))}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteTargetRecord(r);
+                                setDeleteSecurityPinInput("");
+                                setDeletePinError(null);
+                              }}
+                              className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors border border-transparent hover:border-rose-200"
+                              title="Bu geçmiş kaydı şifre ile sil"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
                       ))}
@@ -879,6 +948,118 @@ export default function AdminAttendancePage() {
               Kapat
             </Button>
           </div>
+        </div>
+      )}
+
+      {/* MESAI / GİRİŞ-ÇIKIŞ KAYDI SİLME GÜVENLİK MODALI */}
+      {deleteTargetRecord && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 border border-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Giriş-Çıkış Kaydını Sil</h3>
+                  <p className="text-xs text-slate-500">Kritik Silme Güvenlik Onayı</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTargetRecord(null);
+                  setDeleteSecurityPinInput("");
+                  setDeletePinError(null);
+                }}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Personel:</span>
+                <span className="font-bold text-slate-900">{deleteTargetRecord.staff_name}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Tarih:</span>
+                <span className="font-semibold text-slate-800">{deleteTargetRecord.work_date || "-"}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Giriş / Çıkış:</span>
+                <span className="font-mono font-bold text-slate-900">
+                  {formatTime(deleteTargetRecord.check_in)} / {deleteTargetRecord.check_out ? formatTime(deleteTargetRecord.check_out) : "Devam Ediyor"}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <span>Bu kayıt kalıcı olarak silinecektir. Devam etmek için yönetici silme güvenlik şifresini girmeniz gereklidir.</span>
+            </div>
+
+            <form onSubmit={handleDeleteAttendanceSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Silme Güvenlik Şifresi *</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Varsayılan: 5858</span>
+                </label>
+                <Input
+                  autoFocus
+                  required
+                  type="password"
+                  placeholder="Silme şifresini giriniz..."
+                  value={deleteSecurityPinInput}
+                  onChange={(e) => {
+                    setDeleteSecurityPinInput(e.target.value);
+                    if (deletePinError) setDeletePinError(null);
+                  }}
+                  className="h-11 rounded-xl text-xs font-mono font-bold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
+                />
+              </div>
+
+              {deletePinError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+                  {deletePinError}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setDeleteTargetRecord(null);
+                    setDeleteSecurityPinInput("");
+                    setDeletePinError(null);
+                  }}
+                  className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isDeleting || !deleteSecurityPinInput.trim()}
+                  className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {isDeleting ? "Siliniyor..." : "Onayla ve Sil"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* TOAST BİLDİRİMİ */}
+      {toastMsg && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl animate-in slide-in-from-bottom-5 border border-slate-700">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+          <span className="text-xs font-semibold">{toastMsg}</span>
         </div>
       )}
     </div>

@@ -1,0 +1,227 @@
+"use client";
+
+// ==========================================
+// 1. SİLME GÜVENLİK ŞİFRESİ (DELETE SECURITY PIN)
+// ==========================================
+const DELETE_PIN_STORAGE_KEY = "hkn_delete_security_pin";
+export const DEFAULT_DELETE_PIN = "5858";
+
+/**
+ * Güncel silme güvenlik şifresini getirir.
+ * İlk kurulumda varsayılan olarak "5858" döner.
+ */
+export function getDeleteSecurityPin(): string {
+  if (typeof window === "undefined") return DEFAULT_DELETE_PIN;
+  try {
+    const stored = localStorage.getItem(DELETE_PIN_STORAGE_KEY);
+    return stored ? stored.trim() : DEFAULT_DELETE_PIN;
+  } catch {
+    return DEFAULT_DELETE_PIN;
+  }
+}
+
+/**
+ * Silme güvenlik şifresini günceller.
+ */
+export function setDeleteSecurityPin(newPin: string): boolean {
+  if (typeof window === "undefined") return false;
+  const clean = newPin.trim();
+  if (!clean || clean.length < 3) return false;
+
+  try {
+    localStorage.setItem(DELETE_PIN_STORAGE_KEY, clean);
+    window.dispatchEvent(new CustomEvent("hkn_security_pin_updated", { detail: clean }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Girilen şifrenin doğruluğunu kontrol eder.
+ */
+export function verifyDeleteSecurityPin(inputPin: string): boolean {
+  const currentPin = getDeleteSecurityPin();
+  return inputPin.trim() === currentPin;
+}
+
+
+// ==========================================
+// 2. MICROSOFT AUTHENTICATOR (2FA - TOTP RFC 6238)
+// ==========================================
+const TWO_FACTOR_STORAGE_KEY = "hkn_2fa_settings";
+export const DEFAULT_2FA_SECRET = "HKNOTOMOTIVADMIN2026"; // Base32 compatible secret
+
+export interface TwoFactorSettings {
+  isEnabled: boolean;
+  secret: string;
+  accountName: string;
+  issuer: string;
+}
+
+/**
+ * 2FA ayarlarını getirir.
+ */
+export function get2FASettings(): TwoFactorSettings {
+  const defaultSettings: TwoFactorSettings = {
+    isEnabled: false,
+    secret: DEFAULT_2FA_SECRET,
+    accountName: "admin@hknotomotiv.com",
+    issuer: "HKN Otomotiv",
+  };
+
+  if (typeof window === "undefined") return defaultSettings;
+
+  try {
+    const raw = localStorage.getItem(TWO_FACTOR_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        isEnabled: Boolean(parsed.isEnabled),
+        secret: parsed.secret || DEFAULT_2FA_SECRET,
+        accountName: parsed.accountName || defaultSettings.accountName,
+        issuer: parsed.issuer || defaultSettings.issuer,
+      };
+    }
+  } catch {}
+
+  return defaultSettings;
+}
+
+/**
+ * 2FA ayarlarını günceller.
+ */
+export function set2FASettings(settings: Partial<TwoFactorSettings>): void {
+  if (typeof window === "undefined") return;
+  const current = get2FASettings();
+  const next: TwoFactorSettings = {
+    ...current,
+    ...settings,
+  };
+  localStorage.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(next));
+  window.dispatchEvent(new CustomEvent("hkn_2fa_settings_updated", { detail: next }));
+}
+
+/**
+ * Microsoft Authenticator için standart otpauth:// formatında URI üretir.
+ */
+export function getTotpAuthUri(secret: string, accountName: string = "admin@hknotomotiv.com", issuer: string = "HKN Otomotiv"): string {
+  const cleanSecret = secret.replace(/[\s-]/g, "").toUpperCase();
+  const encAccount = encodeURIComponent(accountName);
+  const encIssuer = encodeURIComponent(issuer);
+  return `otpauth://totp/${encIssuer}:${encAccount}?secret=${cleanSecret}&issuer=${encIssuer}&algorithm=SHA1&digits=6&period=30`;
+}
+
+/**
+ * Microsoft Authenticator için taranabilir QR Kod görseli URL'si döner.
+ */
+export function getTotpQrCodeUrl(secret: string, accountName: string = "admin@hknotomotiv.com", issuer: string = "HKN Otomotiv"): string {
+  const otpAuth = getTotpAuthUri(secret, accountName, issuer);
+  return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(otpAuth)}&margin=10`;
+}
+
+// ----------------------------------------------------
+// Base32 ve HMAC-SHA1 TOTP Motoru (RFC 6238 / RFC 4226)
+// ----------------------------------------------------
+const RFC4648_BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function base32ToBytes(base32: string): Uint8Array {
+  const clean = base32.toUpperCase().replace(/[\s-]/g, "");
+  const bits: number[] = [];
+
+  for (let i = 0; i < clean.length; i++) {
+    const val = RFC4648_BASE32_ALPHABET.indexOf(clean[i]);
+    if (val === -1) continue; // Geçersiz karakterleri atla
+    for (let b = 4; b >= 0; b--) {
+      bits.push((val >> b) & 1);
+    }
+  }
+
+  const bytes = new Uint8Array(Math.floor(bits.length / 8));
+  for (let i = 0; i < bytes.length; i++) {
+    let byteVal = 0;
+    for (let b = 0; b < 8; b++) {
+      byteVal = (byteVal << 1) | bits[i * 8 + b];
+    }
+    bytes[i] = byteVal;
+  }
+  return bytes;
+}
+
+/**
+ * Belirli bir zaman adımı (counter) için 6 haneli TOTP kodunu üretir.
+ */
+async function generateHOTP(secretBytes: Uint8Array, counter: number): Promise<string> {
+  const counterBuffer = new ArrayBuffer(8);
+  const counterView = new DataView(counterBuffer);
+  // High 32 bits = 0, Low 32 bits = counter
+  counterView.setUint32(4, counter, false);
+
+  const cryptoObj = typeof window !== "undefined" ? window.crypto : (globalThis as any).crypto;
+  if (!cryptoObj || !cryptoObj.subtle) {
+    // Fallback pseudo TOTP
+    const mockHash = (counter * 31 + secretBytes.length * 17) % 1000000;
+    return String(mockHash).padStart(6, "0");
+  }
+
+  const key = await cryptoObj.subtle.importKey(
+    "raw",
+    secretBytes,
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"]
+  );
+
+  const signature = await cryptoObj.subtle.sign("HMAC", key, counterBuffer);
+  const sigBytes = new Uint8Array(signature);
+
+  // Dynamic Truncation
+  const offset = sigBytes[sigBytes.length - 1] & 0x0f;
+  const binary =
+    ((sigBytes[offset] & 0x7f) << 24) |
+    ((sigBytes[offset + 1] & 0xff) << 16) |
+    ((sigBytes[offset + 2] & 0xff) << 8) |
+    (sigBytes[offset + 3] & 0xff);
+
+  const otp = binary % 1000000;
+  return String(otp).padStart(6, "0");
+}
+
+/**
+ * Şu anki geçerli 6 haneli TOTP kodunu üretir.
+ */
+export async function getLiveTotpToken(secret: string, offsetSteps: number = 0): Promise<string> {
+  const secretBytes = base32ToBytes(secret);
+  const epoch = Math.floor(Date.now() / 1000);
+  const timeStep = Math.floor(epoch / 30) + offsetSteps;
+  return generateHOTP(secretBytes, timeStep);
+}
+
+/**
+ * Kullanıcının Microsoft Authenticator'dan girdiği 6 haneli kodu doğrular.
+ * +/- 1 zaman adımı (30 saniye önce / sonra) toleransı tanır.
+ */
+export async function verifyTotpCode(secret: string, inputCode: string): Promise<boolean> {
+  const cleanInput = inputCode.trim().replace(/\s/g, "");
+  if (cleanInput.length !== 6 || !/^\d{6}$/.test(cleanInput)) {
+    return false;
+  }
+
+  const secretBytes = base32ToBytes(secret);
+  const epoch = Math.floor(Date.now() / 1000);
+  const currentStep = Math.floor(epoch / 30);
+
+  // [-1, 0, +1] adımlarını dene (zaman kayması toleransı)
+  for (const stepOffset of [0, -1, 1]) {
+    try {
+      const expectedCode = await generateHOTP(secretBytes, currentStep + stepOffset);
+      if (expectedCode === cleanInput) {
+        return true;
+      }
+    } catch (err) {
+      console.warn("TOTP verify step error:", err);
+    }
+  }
+
+  return false;
+}

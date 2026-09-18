@@ -27,6 +27,7 @@ import {
 } from "@/lib/account-ledger-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import {
   Users,
   Search,
@@ -56,7 +57,8 @@ import {
   TrendingDown,
   Layers,
   CalendarDays,
-  Trash2
+  Trash2,
+  Lock,
 } from "lucide-react";
 
 interface AccountItem {
@@ -155,8 +157,13 @@ export default function AdminAccountsPage() {
   const [calendarModalAccount, setCalendarModalAccount] = useState<AccountItem | null>(null);
   const [deleteModalTx, setDeleteModalTx] = useState<LedgerTransaction | null>(null);
   const [deleteAuthorizedName, setDeleteAuthorizedName] = useState<string>("");
+  const [deleteTxPin, setDeleteTxPin] = useState<string>("");
+  const [deleteTxPinError, setDeleteTxPinError] = useState<string | null>(null);
+
   const [deleteAccountTarget, setDeleteAccountTarget] = useState<AccountItem | null>(null);
   const [deleteAccountAuthName, setDeleteAccountAuthName] = useState<string>("");
+  const [deleteAccountPin, setDeleteAccountPin] = useState<string>("");
+  const [deleteAccountPinError, setDeleteAccountPinError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Silinenler geçmişini senkronize et
@@ -440,13 +447,18 @@ export default function AdminAccountsPage() {
     setResetNote("");
   };
 
-  // 4.1 Cari Hareketi Silme (Yetkili İsim Soyisim Onaylı)
+  // 4.1 Cari Hareketi Silme (Yetkili İsim Soyisim Onaylı + Güvenlik Şifresi)
   const handleDeleteTransactionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deleteModalTx || !calendarModalAccount) return;
     const authName = deleteAuthorizedName.trim();
     if (authName.length < 3) {
       showToast("Lütfen silme işlemini onaylamak için geçerli bir Yetkili Adı Soyadı girin.");
+      return;
+    }
+
+    if (!verifyDeleteSecurityPin(deleteTxPin)) {
+      setDeleteTxPinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli şifreyi giriniz (Varsayılan: 5858).");
       return;
     }
 
@@ -484,9 +496,11 @@ export default function AdminAccountsPage() {
     showToast(`"${tx.documentNo}" no'lu hareket yetkili [${authName}] tarafından silindi.`);
     setDeleteModalTx(null);
     setDeleteAuthorizedName("");
+    setDeleteTxPin("");
+    setDeleteTxPinError(null);
   };
 
-  // 4.2 Cari Hesabı Komple Silme (Yetkili İsim Soyisim Onaylı)
+  // 4.2 Cari Hesabı Komple Silme (Yetkili İsim Soyisim Onaylı + Güvenlik Şifresi)
   const handleDeleteAccountSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deleteAccountTarget) return;
@@ -496,16 +510,23 @@ export default function AdminAccountsPage() {
       return;
     }
 
+    if (!verifyDeleteSecurityPin(deleteAccountPin)) {
+      setDeleteAccountPinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli şifreyi giriniz (Varsayılan: 5858).");
+      return;
+    }
+
     const targetId = deleteAccountTarget.id;
     const targetName = deleteAccountTarget.name;
 
-    await deleteAccountFromDb(targetId, authName, "Yönetici onayı ile silindi");
+    await deleteAccountFromDb(targetId, authName, "Yönetici onayı ve silme şifresi ile silindi");
 
     setAccounts((prev) => prev.filter((a) => a.id !== targetId));
     setDeletedLogs(getDeletedAccountsLog());
     showToast(`"${targetName}" cari kartı yetkili [${authName}] tarafından silindi ve geçmişe kaydedildi.`);
     setDeleteAccountTarget(null);
     setDeleteAccountAuthName("");
+    setDeleteAccountPin("");
+    setDeleteAccountPinError(null);
   };
 
   // 4.3 Silinen Cariyi Geri Yükle / Kurtar
@@ -1885,10 +1906,37 @@ export default function AdminAccountsPage() {
                   onChange={(e) => setDeleteAuthorizedName(e.target.value)}
                   className="h-11 rounded-xl text-xs font-semibold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Silme Güvenlik Şifresi *</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Varsayılan: 5858</span>
+                </label>
+                <Input
+                  required
+                  type="password"
+                  placeholder="Silme şifresini giriniz..."
+                  value={deleteTxPin}
+                  onChange={(e) => {
+                    setDeleteTxPin(e.target.value);
+                    if (deleteTxPinError) setDeleteTxPinError(null);
+                  }}
+                  className="h-11 rounded-xl text-xs font-mono font-bold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
+                />
                 <p className="text-[10px] text-slate-500">
                   Bu hareket silindiğinde ilgili tutar cari bakiyesine otomatik olarak yansıtılacak ve işlem günlüğüne kaydedilecektir.
                 </p>
               </div>
+
+              {deleteTxPinError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+                  {deleteTxPinError}
+                </div>
+              )}
 
               <div className="flex gap-2 pt-2 border-t border-slate-100">
                 <Button
@@ -1897,6 +1945,8 @@ export default function AdminAccountsPage() {
                   onClick={() => {
                     setDeleteModalTx(null);
                     setDeleteAuthorizedName("");
+                    setDeleteTxPin("");
+                    setDeleteTxPinError(null);
                   }}
                   className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
                 >
@@ -1904,7 +1954,7 @@ export default function AdminAccountsPage() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={deleteAuthorizedName.trim().length < 3}
+                  disabled={deleteAuthorizedName.trim().length < 3 || !deleteTxPin.trim()}
                   className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
                 >
                   Hareketi Onayla ve Sil
@@ -1981,6 +2031,33 @@ export default function AdminAccountsPage() {
                 />
               </div>
 
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Silme Güvenlik Şifresi *</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Varsayılan: 5858</span>
+                </label>
+                <Input
+                  required
+                  type="password"
+                  placeholder="Silme şifresini giriniz..."
+                  value={deleteAccountPin}
+                  onChange={(e) => {
+                    setDeleteAccountPin(e.target.value);
+                    if (deleteAccountPinError) setDeleteAccountPinError(null);
+                  }}
+                  className="h-11 rounded-xl text-xs font-mono font-bold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
+                />
+              </div>
+
+              {deleteAccountPinError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+                  {deleteAccountPinError}
+                </div>
+              )}
+
               <div className="flex gap-2 pt-2 border-t border-slate-100">
                 <Button
                   type="button"
@@ -1988,6 +2065,8 @@ export default function AdminAccountsPage() {
                   onClick={() => {
                     setDeleteAccountTarget(null);
                     setDeleteAccountAuthName("");
+                    setDeleteAccountPin("");
+                    setDeleteAccountPinError(null);
                   }}
                   className="w-1/2 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold"
                 >
@@ -1995,7 +2074,7 @@ export default function AdminAccountsPage() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={deleteAccountAuthName.trim().length < 3}
+                  disabled={deleteAccountAuthName.trim().length < 3 || !deleteAccountPin.trim()}
                   className="w-1/2 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
                 >
                   Cariyi Onayla ve Sil
