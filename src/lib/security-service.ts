@@ -50,7 +50,8 @@ export function verifyDeleteSecurityPin(inputPin: string): boolean {
 // 2. MICROSOFT AUTHENTICATOR (2FA - TOTP RFC 6238)
 // ==========================================
 const TWO_FACTOR_STORAGE_KEY = "hkn_2fa_settings";
-export const DEFAULT_2FA_SECRET = "HKNOTOMOTIVADMIN2026"; // Base32 compatible secret
+// RFC 4648 Base32: Yalnızca A-Z ve 2-7 karakterleri geçerlidir (0, 1, 8, 9 içermez)
+export const DEFAULT_2FA_SECRET = "HKNOTOMOTIVADMIN"; 
 
 export interface TwoFactorSettings {
   isEnabled: boolean;
@@ -60,7 +61,38 @@ export interface TwoFactorSettings {
 }
 
 /**
+ * Bir metnin geçerli bir Base32 dizisi olup olmadığını denetler (RFC 4648).
+ */
+export function isValidBase32(str: string): boolean {
+  if (!str) return false;
+  const clean = str.replace(/[\s-]/g, "").toUpperCase();
+  return /^[A-Z2-7]{8,}$/.test(clean);
+}
+
+/**
+ * Yalnızca geçerli Base32 (A-Z ve 2-7) karakterlerinden oluşan rastgele bir gizli anahtar üretir.
+ */
+export function generateNewBase32Secret(length: number = 16): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let res = "";
+  const cryptoObj = typeof window !== "undefined" ? window.crypto : (globalThis as any).crypto;
+  if (cryptoObj && cryptoObj.getRandomValues) {
+    const randomBytes = new Uint8Array(length);
+    cryptoObj.getRandomValues(randomBytes);
+    for (let i = 0; i < length; i++) {
+      res += alphabet[randomBytes[i] % alphabet.length];
+    }
+  } else {
+    for (let i = 0; i < length; i++) {
+      res += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+  }
+  return res;
+}
+
+/**
  * 2FA ayarlarını getirir.
+ * Eğer tarayıcıda önceden geçersiz bir anahtar (örn: 0, 8, 9 içeren) saklanmışsa otomatik olarak temizler.
  */
 export function get2FASettings(): TwoFactorSettings {
   const defaultSettings: TwoFactorSettings = {
@@ -76,9 +108,21 @@ export function get2FASettings(): TwoFactorSettings {
     const raw = localStorage.getItem(TWO_FACTOR_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      let secret = parsed.secret ? parsed.secret.replace(/[\s-]/g, "").toUpperCase() : DEFAULT_2FA_SECRET;
+
+      // Eğer eski veya geçersiz karakterler içeriyorsa (örneğin '0' veya '2026') düzelt
+      if (!isValidBase32(secret)) {
+        secret = DEFAULT_2FA_SECRET;
+        const fixed = {
+          ...parsed,
+          secret,
+        };
+        localStorage.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(fixed));
+      }
+
       return {
         isEnabled: Boolean(parsed.isEnabled),
-        secret: parsed.secret || DEFAULT_2FA_SECRET,
+        secret,
         accountName: parsed.accountName || defaultSettings.accountName,
         issuer: parsed.issuer || defaultSettings.issuer,
       };
@@ -94,9 +138,15 @@ export function get2FASettings(): TwoFactorSettings {
 export function set2FASettings(settings: Partial<TwoFactorSettings>): void {
   if (typeof window === "undefined") return;
   const current = get2FASettings();
+  let secret = settings.secret ? settings.secret.replace(/[\s-]/g, "").toUpperCase() : current.secret;
+  if (!isValidBase32(secret)) {
+    secret = DEFAULT_2FA_SECRET;
+  }
+
   const next: TwoFactorSettings = {
     ...current,
     ...settings,
+    secret,
   };
   localStorage.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(next));
   window.dispatchEvent(new CustomEvent("hkn_2fa_settings_updated", { detail: next }));

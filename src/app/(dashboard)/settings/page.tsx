@@ -53,6 +53,8 @@ import {
   verifyTotpCode,
   TwoFactorSettings,
   DEFAULT_DELETE_PIN,
+  DEFAULT_2FA_SECRET,
+  generateNewBase32Secret,
 } from "@/lib/security-service";
 import { SystemTutorialModal } from "@/components/tutorial/system-tutorial-modal";
 
@@ -86,7 +88,7 @@ export default function SettingsProfilePage() {
   // 2FA Microsoft Authenticator Stateleri
   const [twoFactorConfig, setTwoFactorConfig] = useState<TwoFactorSettings>({
     isEnabled: false,
-    secret: "HKNOTOMOTIVADMIN2026",
+    secret: DEFAULT_2FA_SECRET,
     accountName: "admin@hknotomotiv.com",
     issuer: "HKN Otomotiv",
   });
@@ -195,6 +197,18 @@ export default function SettingsProfilePage() {
       setCopiedSecret(true);
       setTimeout(() => setCopiedSecret(false), 2500);
     }
+  };
+
+  // Yeni Base32 Anahtar Üret (RFC 4648 Uyumlu)
+  const handleGenerateNewSecret = () => {
+    const newSecret = generateNewBase32Secret(16);
+    set2FASettings({ secret: newSecret });
+    setTwoFactorConfig((prev) => ({ ...prev, secret: newSecret }));
+    setTestTotpResult(null);
+    setMessage({
+      type: "success",
+      text: "Yeni RFC 4648 Base32 uyumlu gizli anahtar üretildi! Lütfen Microsoft Authenticator ile yeni QR kodu okutun.",
+    });
   };
 
   // Load current user and requests
@@ -1055,20 +1069,25 @@ export default function SettingsProfilePage() {
 
                 {/* Manuel Gizli Anahtar */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Manuel Kurulum Gizli Anahtarı (Secret Key)
-                  </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Manuel Kurulum Gizli Anahtarı (Base32)
+                    </label>
+                    <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 rounded-md">
+                      Microsoft Authenticator Uyumlu
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                     <input
                       type="text"
                       readOnly
                       value={twoFactorConfig.secret}
-                      className="flex-1 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-xs font-mono font-bold text-slate-800 dark:text-slate-200"
+                      className="flex-1 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-xs font-mono font-bold tracking-wider text-slate-800 dark:text-slate-200"
                     />
                     <button
                       type="button"
                       onClick={handleCopySecret}
-                      className="h-11 px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
+                      className="h-11 px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
                     >
                       {copiedSecret ? (
                         <>
@@ -1082,7 +1101,19 @@ export default function SettingsProfilePage() {
                         </>
                       )}
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleGenerateNewSecret}
+                      title="Yeni Geçerli Base32 Anahtar Üret"
+                      className="h-11 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Yeni Anahtar</span>
+                    </button>
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Microsoft Authenticator Base32 standardı gereği sadece A-Z ve 2-7 karakterlerini kabul eder (0, 1, 8, 9 içermez).
+                  </p>
                 </div>
 
                 {/* Kod Doğrulama Testi */}
