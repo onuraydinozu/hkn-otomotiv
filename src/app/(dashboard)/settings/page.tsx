@@ -19,6 +19,8 @@ import {
   X,
   Building2,
   Calendar,
+  BookOpen,
+  HelpCircle,
 } from "lucide-react";
 import {
   SystemUser,
@@ -31,6 +33,7 @@ import {
   rejectProfileChangeRequest,
   cancelProfileChangeRequest,
 } from "@/lib/app-state";
+import { SystemTutorialModal } from "@/components/tutorial/system-tutorial-modal";
 
 export default function SettingsProfilePage() {
   const [activeUser, setActiveUser] = useState<SystemUser | null>(null);
@@ -49,6 +52,7 @@ export default function SettingsProfilePage() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
   const [activeTab, setActiveTab] = useState<"profile" | "requests">("profile");
+  const [isTutorialOpen, setIsTutorialOpen] = useState(false);
 
   // Load current user and requests
   const loadData = async () => {
@@ -262,36 +266,53 @@ export default function SettingsProfilePage() {
           </div>
         </div>
 
-        {/* Admin Pending Requests Badge / Tab Switcher */}
-        {isAdmin && (
-          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <button
-              onClick={() => setActiveTab("profile")}
-              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === "profile"
-                  ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
-              }`}
-            >
-              Profilim
-            </button>
-            <button
-              onClick={() => setActiveTab("requests")}
-              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 ${
-                activeTab === "requests"
-                  ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
-              }`}
-            >
-              <span>Onay Talepleri</span>
-              {pendingRequests.length > 0 && (
-                <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center font-bold animate-pulse">
-                  {pendingRequests.length}
-                </span>
-              )}
-            </button>
-          </div>
-        )}
+        {/* Header Right Actions: Tutorial Button + Admin Tabs */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Web Sitesi Kullanıcı Öğretici Butonu (Hem Personel Hem Yönetici İçin) */}
+          <button
+            type="button"
+            onClick={() => setIsTutorialOpen(true)}
+            className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:to-pink-600 text-white font-bold text-xs sm:text-sm shadow-md shadow-indigo-500/20 hover:shadow-lg transition-all flex items-center gap-2 active:scale-95"
+            title="Web sitesinde nerede ne nasıl yapılır adım adım öğrenin"
+          >
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>Kullanıcı Öğretici Rehberi</span>
+            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded-md bg-white/20 text-[10px] font-extrabold uppercase">
+              Nasıl Yapılır?
+            </span>
+          </button>
+
+          {/* Admin Pending Requests Badge / Tab Switcher */}
+          {isAdmin && (
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+              <button
+                onClick={() => setActiveTab("profile")}
+                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  activeTab === "profile"
+                    ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                }`}
+              >
+                Profilim
+              </button>
+              <button
+                onClick={() => setActiveTab("requests")}
+                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                  activeTab === "requests"
+                    ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                }`}
+              >
+                <span>Onay Talepleri</span>
+                {pendingRequests.length > 0 && (
+                  <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] flex items-center justify-center font-bold animate-pulse">
+                    {pendingRequests.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Global Message Alert */}
@@ -380,6 +401,34 @@ export default function SettingsProfilePage() {
                 </div>
               </div>
             )}
+
+            {/* Interactive Tutorial Promo Card */}
+            <div className="bg-gradient-to-br from-indigo-500/10 via-purple-500/10 to-pink-500/10 border border-indigo-500/20 rounded-[28px] p-5 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                    Sistem Öğretici
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Nerede ne nasıl yapılır?
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Stok ekleme, hızlı satış, yoklama alma, şube transferi ve profil ayarlarını adım adım öğrenin.
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsTutorialOpen(true)}
+                className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800/60 hover:border-indigo-400 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 hover:bg-indigo-50/50"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Öğreticiyi Başlat</span>
+              </button>
+            </div>
           </div>
 
           {/* Edit Form */}
@@ -641,6 +690,12 @@ export default function SettingsProfilePage() {
           )}
         </div>
       )}
+
+      {/* System Tutorial Interactive Modal */}
+      <SystemTutorialModal
+        isOpen={isTutorialOpen}
+        onClose={() => setIsTutorialOpen(false)}
+      />
     </div>
   );
 }
