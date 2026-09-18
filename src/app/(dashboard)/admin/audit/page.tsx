@@ -35,19 +35,7 @@ interface AuditComparison {
 
 export default function AdminAuditVariancePage() {
   const [auditActive, setAuditActive] = useState(true);
-
-  useEffect(() => {
-    setAuditActive(isBlindAuditActive());
-    const handleSync = () => setAuditActive(isBlindAuditActive());
-    window.addEventListener("hkn_blind_audit_changed", handleSync);
-    window.addEventListener("storage", handleSync);
-    return () => {
-      window.removeEventListener("hkn_blind_audit_changed", handleSync);
-      window.removeEventListener("storage", handleSync);
-    };
-  }, []);
   const [comparisons, setComparisons] = useState<AuditComparison[]>([]);
-
   const [isApproved, setIsApproved] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -55,6 +43,70 @@ export default function AdminAuditVariancePage() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  const loadAuditComparisons = async () => {
+    try {
+      const liveParts = await getPartsWithInventory(true);
+      let submittedAudits: any[] = [];
+      try {
+        submittedAudits = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
+      } catch {}
+
+      if (!submittedAudits || submittedAudits.length === 0) {
+        setComparisons([]);
+        return;
+      }
+
+      const latestAudit = submittedAudits[0];
+      const items = latestAudit?.items || [];
+
+      const compList: AuditComparison[] = [];
+      for (const it of items) {
+        const matchedPart = liveParts.find(
+          (p) => p.id === it.partId || p.sku === it.sku || p.oem_number === it.oem
+        );
+        const systemStock = matchedPart ? matchedPart.available_stock : 0;
+        const countedStock = Number(it.countedQty) || 0;
+        const variance = countedStock - systemStock;
+        const unitPrice = matchedPart ? (matchedPart.sale_price_try || matchedPart.sale_price || 0) : 0;
+        const financialImpact = variance * unitPrice;
+
+        compList.push({
+          id: matchedPart?.id || it.partId,
+          sku: it.sku || matchedPart?.sku || "-",
+          name: it.name || matchedPart?.name || "Bilinmeyen Parça",
+          oem: it.oem || matchedPart?.oem_number || "-",
+          shelf: it.shelf || latestAudit.shelf || "GENEL",
+          systemStock,
+          countedStock,
+          variance,
+          unitPrice,
+          financialImpact,
+        });
+      }
+
+      setComparisons(compList);
+    } catch (err) {
+      console.error("loadAuditComparisons error:", err);
+    }
+  };
+
+  useEffect(() => {
+    setAuditActive(isBlindAuditActive());
+    loadAuditComparisons();
+
+    const handleSync = () => {
+      setAuditActive(isBlindAuditActive());
+      loadAuditComparisons();
+    };
+
+    window.addEventListener("hkn_blind_audit_changed", handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener("hkn_blind_audit_changed", handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
+  }, []);
 
   // Toplam Mali Fark Hesabı
   const totalVarianceCost = comparisons.reduce((acc, c) => acc + c.financialImpact, 0);
@@ -92,11 +144,12 @@ export default function AdminAuditVariancePage() {
   const handleApproveAudit = async () => {
     setIsApproved(true);
 
-    // Varyansı olan her parça için düzeltme hareketi gönder
     for (const c of comparisons) {
       if (c.variance !== 0) {
         await createCounterTransaction({
           part_id: c.id,
+          sku: c.sku,
+          oem_number: c.oem,
           type: c.variance > 0 ? "GIRIS" : "SATIS",
           payment_method: "NAKIT_KART",
           quantity: Math.abs(c.variance),
@@ -104,11 +157,17 @@ export default function AdminAuditVariancePage() {
           total_price: Math.abs(c.financialImpact) || 0,
           shelf_code: c.shelf || "GENEL",
           notes: `Kör Sayım Düzeltmesi (Fark: ${c.variance > 0 ? "+" : ""}${c.variance} Adet)`,
+          target_stock: c.countedStock,
         });
       }
     }
 
+    try {
+      localStorage.removeItem("hkn_submitted_audits");
+    } catch {}
+
     showToast("Kör sayım onaylandı! Sistem stokları sayım sonuçlarına göre otomatik eşitlendi (Supabase Senkronize Edildi).");
+    loadAuditComparisons();
   };
 
   return (
