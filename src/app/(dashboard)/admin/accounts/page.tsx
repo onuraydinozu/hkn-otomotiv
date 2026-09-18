@@ -9,6 +9,9 @@ import {
   resetAccountBalance,
   deductAccountBalance,
   deleteAccountFromDb,
+  getDeletedAccountsLog,
+  restoreDeletedAccount,
+  DeletedAccountRecord,
 } from "@/lib/supabase/db-service";
 import { 
   recordBalanceDeduction, 
@@ -143,6 +146,8 @@ export default function AdminAccountsPage() {
 
   // Modallar
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [deletedLogs, setDeletedLogs] = useState<DeletedAccountRecord[]>([]);
   const [paymentModalAccount, setPaymentModalAccount] = useState<AccountItem | null>(null);
   const [editModalAccount, setEditModalAccount] = useState<AccountItem | null>(null);
   const [deductModalAccount, setDeductModalAccount] = useState<AccountItem | null>(null);
@@ -153,6 +158,18 @@ export default function AdminAccountsPage() {
   const [deleteAccountTarget, setDeleteAccountTarget] = useState<AccountItem | null>(null);
   const [deleteAccountAuthName, setDeleteAccountAuthName] = useState<string>("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Silinenler geçmişini senkronize et
+  useEffect(() => {
+    setDeletedLogs(getDeletedAccountsLog());
+    const handleDeletedUpdate = () => {
+      setDeletedLogs(getDeletedAccountsLog());
+    };
+    window.addEventListener("hkn_accounts_deleted_updated", handleDeletedUpdate);
+    return () => {
+      window.removeEventListener("hkn_accounts_deleted_updated", handleDeletedUpdate);
+    };
+  }, []);
 
   // Form stateleri
   const [newAcc, setNewAcc] = useState({
@@ -482,12 +499,21 @@ export default function AdminAccountsPage() {
     const targetId = deleteAccountTarget.id;
     const targetName = deleteAccountTarget.name;
 
-    await deleteAccountFromDb(targetId);
+    await deleteAccountFromDb(targetId, authName, "Yönetici onayı ile silindi");
 
     setAccounts((prev) => prev.filter((a) => a.id !== targetId));
-    showToast(`"${targetName}" cari kartı yetkili [${authName}] tarafından kalıcı olarak silindi.`);
+    setDeletedLogs(getDeletedAccountsLog());
+    showToast(`"${targetName}" cari kartı yetkili [${authName}] tarafından silindi ve geçmişe kaydedildi.`);
     setDeleteAccountTarget(null);
     setDeleteAccountAuthName("");
+  };
+
+  // 4.3 Silinen Cariyi Geri Yükle / Kurtar
+  const handleRestoreAccount = async (record: DeletedAccountRecord) => {
+    restoreDeletedAccount(record.id);
+    await loadLiveAccounts();
+    setDeletedLogs(getDeletedAccountsLog());
+    showToast(`"${record.name}" cari kartı başarıyla geri yüklendi ve aktif listeye alındı.`);
   };
 
   // 5. Cari Ekstre İndir (Excel / CSV)
@@ -647,6 +673,21 @@ export default function AdminAccountsPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsHistoryModalOpen(true)}
+            className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm relative"
+          >
+            <History className="w-4 h-4 text-amber-600" />
+            <span>İşlem & Silme Geçmişi</span>
+            {deletedLogs.length > 0 && (
+              <span className="ml-1 px-2 py-0.5 text-[10px] font-black bg-rose-500 text-white rounded-full">
+                {deletedLogs.length}
+              </span>
+            )}
+          </Button>
+
           <Button
             type="button"
             variant="outline"
@@ -1961,6 +2002,157 @@ export default function AdminAccountsPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 8. CARİ İŞLEM & SİLME GEÇMİŞİ MODALI */}
+      {isHistoryModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-3xl shadow-2xl space-y-4 border border-slate-100 max-h-[88vh] flex flex-col">
+            {/* Modal Başlık */}
+            <div className="flex justify-between items-start border-b border-slate-100 pb-3 flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600">
+                  <History className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                    <span>Cari İşlem & Silme Geçmişi</span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
+                      {deletedLogs.length} Kayıt
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Sistemden silinen cari hesaplar, işlemi yapan yetkili, tarih/saat ve son bakiye denetim kayıtları.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsHistoryModalOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Bilgilendirme Bannerı */}
+            <div className="p-3 bg-amber-50/80 border border-amber-200/80 rounded-2xl text-[11px] text-amber-900 flex items-start gap-2.5 flex-shrink-0">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <strong>Güvenli Arşiv & Kurtarma:</strong> Silinen cari hesaplar listenizden ve sayfa yenilemelerinde kalıcı olarak gizlenir. Dilediğiniz zaman aşağıdaki <strong>&quot;Geri Al (Kurtar)&quot;</strong> butonuna basarak cariyi eski bakiyesi ve hareketleriyle tekrar aktif edebilirsiniz.
+              </div>
+            </div>
+
+            {/* Silinen Cariler Listesi */}
+            <div className="flex-1 overflow-y-auto pr-1 space-y-2.5 min-h-[220px]">
+              {deletedLogs.length === 0 ? (
+                <div className="py-14 text-center space-y-3">
+                  <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <History className="w-7 h-7" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-800">Henüz Silinmiş Cari Hesap Yok</h4>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Sistemden silinen cari kartlar silen yetkilinin adı, tarihi ve bakiyesi ile birlikte burada arşivlenir.
+                  </p>
+                </div>
+              ) : (
+                deletedLogs.map((item) => {
+                  const dateStr = item.deletedAt
+                    ? new Date(item.deletedAt).toLocaleString("tr-TR", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "-";
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-4 rounded-2xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/90 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+                    >
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-slate-900 text-sm truncate">
+                            {item.name}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700 font-mono text-[10px] font-bold">
+                            {item.code || "KODSUZ"}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-extrabold">
+                            SİLİNDİ
+                          </span>
+                          {item.type && (
+                            <span className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 text-[10px] font-semibold">
+                              {item.type === "TEDARIKCI" || item.type === "SUPPLIER" ? "Tedarikçi" : "Müşteri / Servis"}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                          <span className="flex items-center gap-1">
+                            <Users className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Silen Yetkili: <strong className="text-slate-900 font-bold">{item.deletedBy || "Yönetici"}</strong></span>
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{dateStr}</span>
+                          </span>
+                          <span className="flex items-center gap-1 font-mono">
+                            <span>Silindiğindeki Bakiye:</span>
+                            <strong
+                              className={`font-black ${
+                                (item.balance || 0) > 0
+                                  ? "text-emerald-700"
+                                  : (item.balance || 0) < 0
+                                  ? "text-rose-600"
+                                  : "text-slate-700"
+                              }`}
+                            >
+                              {(item.balance || 0) > 0 ? "+" : ""}
+                              {(item.balance || 0).toLocaleString("tr-TR")} ₺
+                            </strong>
+                          </span>
+                        </div>
+
+                        {item.reason && (
+                          <div className="text-[11px] text-slate-400">
+                            Açıklama: {item.reason}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200">
+                        <Button
+                          type="button"
+                          onClick={() => handleRestoreAccount(item)}
+                          className="gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-all"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Geri Al (Kurtar)</span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Modal Alt Kısım */}
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between flex-shrink-0">
+              <span className="text-[11px] text-slate-400">
+                Tüm silme işlemleri KVKK ve şirket denetim standartlarına uygun olarak kayıt altında tutulur.
+              </span>
+              <Button
+                type="button"
+                onClick={() => setIsHistoryModalOpen(false)}
+                className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+              >
+                Kapat
+              </Button>
+            </div>
           </div>
         </div>
       )}

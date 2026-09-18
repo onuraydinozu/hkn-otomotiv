@@ -378,7 +378,106 @@ export async function getPartsWithInventory(forceRefresh = false): Promise<PartW
 
 // ─── BELLEK VE LOCALSTORAGE İÇİ CARİ HESAP ÖNBELLEĞİ ─────────────────────────
 const ACCOUNTS_STORAGE_KEY = "hkn_accounts_cache";
+export const DELETED_ACCOUNTS_KEY = "hkn_deleted_account_ids";
 let _memoryAccountsCache: AccountRecord[] | null = null;
+
+export interface DeletedAccountRecord {
+  id: string;
+  code: string;
+  name: string;
+  deletedAt: string;
+  deletedBy: string;
+  balance: number;
+  type?: string;
+  phone?: string;
+  taxNo?: string;
+  reason?: string;
+}
+
+export function getDeletedAccountIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(DELETED_ACCOUNTS_KEY);
+    if (raw) {
+      const parsed: (string | DeletedAccountRecord)[] = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(
+          parsed.flatMap((item) =>
+            typeof item === "string" ? [item] : [item.id, item.code, item.name].filter(Boolean)
+          )
+        );
+      }
+    }
+  } catch {}
+  return new Set();
+}
+
+export function getDeletedAccountsLog(): DeletedAccountRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(DELETED_ACCOUNTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item: any) => {
+          if (typeof item === "string") {
+            return {
+              id: item,
+              code: "-",
+              name: "Silinen Cari",
+              deletedAt: new Date().toISOString(),
+              deletedBy: "Yetkili",
+              balance: 0,
+            };
+          }
+          return item;
+        });
+      }
+    }
+  } catch {}
+  return [];
+}
+
+export function saveDeletedAccount(record: DeletedAccountRecord) {
+  if (typeof window === "undefined") return;
+  try {
+    const current = getDeletedAccountsLog();
+    const next = [record, ...current.filter((c) => c.id !== record.id && c.code !== record.code)];
+    localStorage.setItem(DELETED_ACCOUNTS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+    window.dispatchEvent(new CustomEvent("hkn_accounts_deleted_updated"));
+  } catch {}
+}
+
+export function restoreDeletedAccount(accountId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const current = getDeletedAccountsLog();
+    const restoredItem = current.find((c) => c.id === accountId || c.code === accountId);
+    const next = current.filter((c) => c.id !== accountId && c.code !== accountId);
+    localStorage.setItem(DELETED_ACCOUNTS_KEY, JSON.stringify(next));
+
+    // Önbelleğe geri ekle
+    if (restoredItem) {
+      const accounts = getStoredAccountsCache() || [];
+      const restoredAcc: AccountRecord = {
+        id: restoredItem.id,
+        code: restoredItem.code,
+        name: restoredItem.name,
+        type: restoredItem.type === "TEDARIKCI" || restoredItem.type === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER",
+        phone: restoredItem.phone || null,
+        city: "İstanbul",
+        tax_number: restoredItem.taxNo || null,
+        balance: restoredItem.balance || 0,
+        last_movement_at: new Date().toISOString().slice(0, 10),
+        created_at: new Date().toISOString().slice(0, 10),
+      };
+      saveAccountsToLocalCache([...accounts.filter((a) => a.id !== restoredAcc.id), restoredAcc]);
+    }
+    window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+    window.dispatchEvent(new CustomEvent("hkn_accounts_deleted_updated"));
+  } catch {}
+}
 
 export const DEFAULT_MOCK_ACCOUNTS: AccountRecord[] = [
   {
@@ -435,11 +534,15 @@ function getStoredAccountsCache(): AccountRecord[] | null {
   if (typeof window === "undefined") return _memoryAccountsCache;
   try {
     const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        _memoryAccountsCache = parsed;
-        return parsed;
+      if (Array.isArray(parsed)) {
+        const deletedIds = getDeletedAccountIds();
+        const filtered = parsed.filter(
+          (a) => !deletedIds.has(a.id) && !deletedIds.has(a.code) && !deletedIds.has(a.name)
+        );
+        _memoryAccountsCache = filtered;
+        return filtered;
       }
     }
   } catch {}
@@ -447,17 +550,22 @@ function getStoredAccountsCache(): AccountRecord[] | null {
 }
 
 function saveAccountsToLocalCache(accounts: AccountRecord[]) {
-  _memoryAccountsCache = accounts;
+  const deletedIds = getDeletedAccountIds();
+  const safeAccounts = accounts.filter(
+    (a) => !deletedIds.has(a.id) && !deletedIds.has(a.code) && !deletedIds.has(a.name)
+  );
+  _memoryAccountsCache = safeAccounts;
   if (typeof window !== "undefined") {
     try {
-      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
-      window.dispatchEvent(new CustomEvent("hkn_accounts_updated", { detail: accounts }));
+      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(safeAccounts));
+      window.dispatchEvent(new CustomEvent("hkn_accounts_updated", { detail: safeAccounts }));
     } catch {}
   }
 }
 
-// 2. TÜM CARİ HESAPLARI GETİR
+// 2. TÜM CARİ HESAPLARI GETİR (Silinenler Asla Gelmez)
 export async function getAccounts(): Promise<AccountRecord[]> {
+  const deletedIds = getDeletedAccountIds();
   const cached = getStoredAccountsCache();
 
   const supabase = createClient();
@@ -468,23 +576,41 @@ export async function getAccounts(): Promise<AccountRecord[]> {
       .order("name", { ascending: true });
 
     if (error || !data || data.length === 0) {
-      // Supabase boş/hata → önbellekten dön (hiç mock dönme, customers yoksa boş liste)
-      if (cached && cached.length > 0) return cached;
-      // Sadece hiç cache de yoksa mock'a düş
-      saveAccountsToLocalCache(DEFAULT_MOCK_ACCOUNTS);
-      return DEFAULT_MOCK_ACCOUNTS;
+      // Supabase boş veya hata → önbellekten dön (boşsa boş kalır, silinmişler filtrelenir)
+      if (cached !== null) {
+        return cached.filter(
+          (a) => !deletedIds.has(a.id) && !deletedIds.has(a.code) && !deletedIds.has(a.name)
+        );
+      }
+      // Sadece hiç önbellek yoksa mock'ları silinenler hariç dön
+      const initial = DEFAULT_MOCK_ACCOUNTS.filter(
+        (a) => !deletedIds.has(a.id) && !deletedIds.has(a.code) && !deletedIds.has(a.name)
+      );
+      saveAccountsToLocalCache(initial);
+      return initial;
     }
 
-    const mapped: AccountRecord[] = data.map((acc: any) => ({
-      ...acc,
-      balance: Number(acc.balance) || 0,
-    }));
+    const mapped: AccountRecord[] = data
+      .map((acc: any) => ({
+        ...acc,
+        balance: Number(acc.balance) || 0,
+      }))
+      .filter(
+        (acc: any) => !deletedIds.has(acc.id) && !deletedIds.has(acc.code) && !deletedIds.has(acc.name)
+      );
 
     saveAccountsToLocalCache(mapped);
     return mapped;
   } catch {
-    if (cached && cached.length > 0) return cached;
-    return DEFAULT_MOCK_ACCOUNTS;
+    if (cached !== null) {
+      return cached.filter(
+        (a) => !deletedIds.has(a.id) && !deletedIds.has(a.code) && !deletedIds.has(a.name)
+      );
+    }
+    const initial = DEFAULT_MOCK_ACCOUNTS.filter(
+      (a) => !deletedIds.has(a.id) && !deletedIds.has(a.code) && !deletedIds.has(a.name)
+    );
+    return initial;
   }
 }
 
@@ -1305,11 +1431,30 @@ export async function deductAccountBalance(accountId: string, amount: number) {
 }
 
 // 7.5 CARİ HESAP SİL (Önbellek + Supabase)
-export async function deleteAccountFromDb(accountId: string): Promise<{ success: boolean; error?: string }> {
+export async function deleteAccountFromDb(
+  accountId: string,
+  deletedBy: string = "Yönetici",
+  reason: string = "Kullanıcı talebiyle silindi"
+): Promise<{ success: boolean; error?: string }> {
   // Önbellekten anında kaldır
   const currentList = getStoredAccountsCache() || [];
-  const targetAcc = currentList.find((a) => a.id === accountId);
-  const nextList = currentList.filter((a) => a.id !== accountId);
+  const targetAcc = currentList.find((a) => a.id === accountId || a.code === accountId);
+
+  // Silinenler geçmişine kaydet & blacklist'e al (asla tekrar çıkmasın)
+  saveDeletedAccount({
+    id: accountId,
+    code: targetAcc?.code || accountId,
+    name: targetAcc?.name || "Silinen Cari",
+    deletedAt: new Date().toISOString(),
+    deletedBy: deletedBy.trim() || "Yönetici",
+    balance: targetAcc?.balance || 0,
+    type: targetAcc?.type,
+    phone: targetAcc?.phone || undefined,
+    taxNo: targetAcc?.tax_number || undefined,
+    reason,
+  });
+
+  const nextList = currentList.filter((a) => a.id !== accountId && a.code !== accountId);
   saveAccountsToLocalCache(nextList);
 
   const supabase = createClient();
