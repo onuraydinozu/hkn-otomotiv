@@ -314,7 +314,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Sol Sidebar (Desktop) - Sticky / Fixed */}
       <aside className="hidden lg:flex flex-col w-[260px] bg-white/70 backdrop-blur-2xl border-r border-slate-200/60 z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] sticky top-0 h-screen">
         <div className="flex h-[76px] items-center gap-4 px-6 border-b border-slate-200/50 bg-white/40 flex-shrink-0">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
+          <div className="flex h-11 w-11 items-center justify-center rounded-[20px] bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
             <Wrench className="h-5 w-5 stroke-[2.2]" />
           </div>
           <div>
@@ -336,13 +336,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3.5 px-3 py-3 rounded-xl text-sm font-bold transition-all duration-200 ${
+                className={`flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all duration-200 ${
                   isActive
-                    ? "bg-white shadow-sm shadow-slate-200/50 border border-slate-100 text-slate-900"
-                    : "text-slate-500 hover:text-slate-800 hover:bg-white/60"
+                    ? "bg-white shadow-sm shadow-slate-200/60 border border-slate-200/70 text-slate-900"
+                    : "text-slate-500 hover:text-slate-800 hover:bg-white/80 rounded-2xl"
                 }`}
               >
-                <div className={`flex items-center justify-center w-8 h-8 rounded-lg ${isActive ? 'bg-gradient-to-br from-orange-100 to-rose-50 text-orange-600 border border-orange-200/50 shadow-inner' : 'bg-slate-100/80 text-slate-400 border border-slate-200/50 group-hover:bg-slate-200/50 group-hover:text-slate-600'}`}>
+                <div className={`flex items-center justify-center w-9 h-9 rounded-xl ${isActive ? 'bg-gradient-to-br from-orange-100 to-rose-50 text-orange-600 border border-orange-200/60 shadow-xs' : 'bg-slate-100/80 text-slate-400 border border-slate-200/50 group-hover:bg-slate-200/50 group-hover:text-slate-600'}`}>
                   <Icon className="w-4 h-4 stroke-[2.2]" />
                 </div>
                 <span>{item.title}</span>
@@ -365,9 +365,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 ? `Supabase Bulut Veritabanı: Çevrimiçi\nYanıt Süresi: ${dbHealth.latencyMs} ms\nSon Kontrol: ${dbHealth.lastChecked}\n(Yeniden test etmek için tıklayın)`
                 : `Supabase Bulut Veritabanı: BAĞLANTI HATASI!\n${dbHealth.error || "Sunucuya ulaşılamıyor"}\n(Tekrar denemek için tıklayın)`
             }
-            className={`flex items-center justify-between p-3 rounded-xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
+            className={`flex items-center justify-between p-3.5 rounded-2xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
               dbHealth.isOnline
-                ? "bg-white border-slate-200/60 hover:border-slate-300 hover:bg-slate-50/50"
+                ? "bg-white border-slate-200/70 hover:border-slate-300 hover:bg-slate-50/50"
                 : "bg-rose-50 border-rose-200 hover:bg-rose-100/60"
             }`}
           >
@@ -400,7 +400,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center justify-center gap-2 w-full py-3 px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200/80 bg-white hover:border-rose-200 transition-colors shadow-sm"
+            className="flex items-center justify-center gap-2 w-full py-3.5 px-3 rounded-2xl text-xs font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200/80 bg-white hover:border-rose-200 transition-all shadow-sm active:scale-[0.98]"
           >
             <LogOut className="w-4 h-4" />
             <span>Sistemden Çıkış Yap</span>
@@ -455,13 +455,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       key={item.href}
                       href={item.href}
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-3.5 px-3 py-3 rounded-xl text-sm font-bold transition-all duration-200 ${
+                      className={`flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all duration-200 ${
                         isActive
-                          ? "bg-slate-50 shadow-sm border border-slate-100 text-slate-900"
-                          : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+                          ? "bg-slate-50 shadow-sm border border-slate-200/70 text-slate-900"
+                          : "text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-2xl"
                       }`}
                     >
-                      <div className={`flex items-center justify-center w-8 h-8 rounded-lg ${isActive ? 'bg-gradient-to-br from-orange-100 to-rose-50 text-orange-600 border border-orange-200/50' : 'bg-slate-100/80 text-slate-400 border border-slate-200/50'}`}>
+                      <div className={`flex items-center justify-center w-9 h-9 rounded-xl ${isActive ? 'bg-gradient-to-br from-orange-100 to-rose-50 text-orange-600 border border-orange-200/60' : 'bg-slate-100/80 text-slate-400 border border-slate-200/50'}`}>
                         <Icon className="w-4 h-4 stroke-[2.2]" />
                       </div>
                       <span>{item.title}</span>
@@ -479,9 +479,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 {/* Supabase Bulut Veritabanı Canlılık & Ping Göstergesi (Mobil) */}
                 <div
                   onClick={runDatabasePing}
-                  className={`flex items-center justify-between p-3 rounded-xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
+                  className={`flex items-center justify-between p-3.5 rounded-2xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
                     dbHealth.isOnline
-                      ? "bg-white border-slate-200/60"
+                      ? "bg-white border-slate-200/70"
                       : "bg-rose-50 border-rose-200"
                   }`}
                 >
@@ -514,7 +514,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex items-center justify-center gap-2 w-full py-3 rounded-xl text-sm font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 bg-white transition-colors shadow-sm"
+                  className="flex items-center justify-center gap-2 w-full py-3.5 px-3 rounded-2xl text-sm font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 bg-white transition-all shadow-sm active:scale-[0.98]"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Sistemden Çıkış Yap</span>
