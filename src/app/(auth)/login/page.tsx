@@ -8,6 +8,8 @@ import {
   Eye,
   EyeOff,
   Lock,
+  User,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +30,6 @@ export default function LoginPage() {
     // Dinamik kullanıcı doğrulaması
     const authResult = await authenticateUser(email, password);
 
-    
     if (!authResult) {
       setTimeout(() => {
         setLoading(false);
@@ -44,7 +45,6 @@ export default function LoginPage() {
       }, 300);
       return;
     }
-
 
     // Role göre çerez ata
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
@@ -73,66 +73,71 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen liquid-mesh flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Yumuşak Liquid Işık Çemberi */}
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[350px] bg-gradient-to-tr from-orange-400/15 via-blue-400/10 to-transparent blur-[90px] pointer-events-none rounded-full" />
+      {/* Yumuşak Liquid Işık Efektleri */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[400px] bg-gradient-to-tr from-orange-500/15 via-amber-400/10 to-transparent blur-[100px] pointer-events-none rounded-full" />
+      <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[300px] bg-gradient-to-bl from-blue-500/10 via-indigo-500/5 to-transparent blur-[80px] pointer-events-none rounded-full" />
 
-      <div className="w-full max-w-md relative z-10 space-y-6">
+      <div className="w-full max-w-md relative z-10 space-y-7">
         {/* Logo ve Başlık */}
-        <div className="flex flex-col items-center text-center space-y-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-lg shadow-slate-900/15">
-            <Wrench className="h-6 w-6 stroke-[2.2]" />
+        <div className="flex flex-col items-center text-center space-y-3">
+          <div className="flex h-14 w-14 items-center justify-center rounded-[22px] bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-xl shadow-slate-900/20 ring-4 ring-orange-500/10 transition-transform hover:scale-105 duration-200">
+            <Wrench className="h-7 w-7 stroke-[2.2] text-orange-400" />
           </div>
 
-          <div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900">
+          <div className="space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
               HKN <span className="text-orange-600">OTOMOTİV</span>
             </h1>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500 font-medium">
               Yedek Parça & Depo Yönetim Portalı
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 border border-slate-200/80 text-[11px] font-semibold text-slate-600 shadow-sm backdrop-blur-md">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-slate-200/80 text-[11px] font-semibold text-slate-600 shadow-xs backdrop-blur-md">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span>Yetkili Personel ve Yönetici Girişi</span>
           </div>
         </div>
 
-        {/* Liquid Glass Giriş Kartı */}
-        <div className="rounded-3xl liquid-glass-card p-6 sm:p-8 space-y-6">
+        {/* Modern Rounded Giriş Kartı */}
+        <div className="rounded-[32px] bg-white/85 backdrop-blur-2xl border border-white/80 p-7 sm:p-9 space-y-6 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.07),0_0_1px_1px_rgba(255,255,255,0.9)]">
           {/* Form */}
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} className="space-y-4.5">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">E-Posta Adresi / Kullanıcı Adı</label>
-              <Input
-                type="text"
-                placeholder="Kullanıcı adı veya e-posta (Örn: onur)"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="h-11 liquid-glass-input text-slate-900 text-sm rounded-xl font-mono"
-                required
-                autoComplete="username"
-              />
+              <label className="text-xs font-bold text-slate-700 pl-1">E-Posta Adresi / Kullanıcı Adı</label>
+              <div className="relative flex items-center">
+                <User className="absolute left-4 w-4 h-4 text-slate-400 pointer-events-none" />
+                <Input
+                  type="text"
+                  placeholder="Kullanıcı adı veya e-posta (Örn: onur)"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="h-12 pl-11 pr-4 rounded-2xl bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200/90 focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 text-slate-900 text-sm font-semibold transition-all duration-200 shadow-xs placeholder:text-slate-400 placeholder:font-normal"
+                  required
+                  autoComplete="username"
+                  autoFocus
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-700">Parola</label>
-              </div>
-              <div className="relative">
+              <label className="text-xs font-bold text-slate-700 pl-1">Parola</label>
+              <div className="relative flex items-center">
+                <Lock className="absolute left-4 w-4 h-4 text-slate-400 pointer-events-none" />
                 <Input
                   type={showPassword ? "text" : "password"}
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="h-11 liquid-glass-input text-slate-900 text-sm pr-10 rounded-xl font-mono"
+                  className="h-12 pl-11 pr-12 rounded-2xl bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200/90 focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 text-slate-900 text-sm font-semibold transition-all duration-200 shadow-xs placeholder:text-slate-400 placeholder:font-normal font-mono"
                   required
                   autoComplete="current-password"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 transition-colors"
+                  className="absolute right-3 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                  title={showPassword ? "Parolayı Gizle" : "Parolayı Göster"}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -140,33 +145,36 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <div className="flex items-center gap-2 text-xs text-rose-700 bg-rose-50 p-3 rounded-xl border border-rose-200">
+              <div className="flex items-center gap-2.5 text-xs text-rose-700 bg-rose-50/90 p-3.5 rounded-2xl border border-rose-200/80 shadow-xs animate-in fade-in-50">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
+                <span className="font-medium">{error}</span>
               </div>
             )}
 
             <Button
               type="submit"
               disabled={loading}
-              className="w-full h-12 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl shadow-md shadow-slate-900/15 transition-all duration-200 gap-2 mt-2 active:scale-[0.98]"
+              className="w-full h-13 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 hover:from-slate-800 hover:to-slate-700 text-white font-bold text-sm rounded-2xl shadow-xl shadow-slate-900/20 hover:shadow-slate-900/30 transition-all duration-200 gap-2.5 mt-3 active:scale-[0.98]"
             >
               {loading ? (
-                <span>Giriş Yapılıyor...</span>
+                <div className="flex items-center gap-2">
+                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span>Giriş Yapılıyor...</span>
+                </div>
               ) : (
                 <>
-                  <Lock className="w-4 h-4" />
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
                   <span>Sisteme Giriş Yap</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
                 </>
               )}
             </Button>
           </form>
 
           {/* Alt Bilgi */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-medium">
             <span>Yönetici & Personel Entegre Girişi</span>
-            <span className="font-mono">Güvenli Oturum</span>
+            <span className="font-mono text-slate-500">Güvenli Oturum</span>
           </div>
         </div>
       </div>
