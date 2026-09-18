@@ -44,7 +44,7 @@ export default function RedListPage() {
   const fetchLiveRedList = useCallback(async (isManual = false) => {
     setLoading(true);
     try {
-      const liveParts = await getPartsWithInventory();
+      const liveParts = await getPartsWithInventory(true);
       if (liveParts && liveParts.length > 0) {
         setRawParts(liveParts);
       }

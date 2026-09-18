@@ -208,7 +208,7 @@ export default function AdminAccountsPage() {
   };
 
   // 1. Yeni Cari Ekleme
-  const handleAddAccountSubmit = (e: React.FormEvent) => {
+  const handleAddAccountSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAcc.name) return;
 
@@ -223,7 +223,7 @@ export default function AdminAccountsPage() {
       lastMovement: new Date().toISOString().slice(0, 10),
     };
 
-    createAccountInDb({
+    const res = await createAccountInDb({
       code: created.code,
       name: created.name,
       type: created.type === "TEDARIKCI" ? "SUPPLIER" : "CUSTOMER",
@@ -232,7 +232,11 @@ export default function AdminAccountsPage() {
       balance: created.balance,
     });
 
-    setAccounts([created, ...accounts]);
+    if (res?.data?.id) {
+      created.id = res.data.id;
+    }
+
+    await loadLiveAccounts();
     setIsAddModalOpen(false);
     setNewAcc({
       name: "",
@@ -286,7 +290,7 @@ export default function AdminAccountsPage() {
     e.preventDefault();
     if (!paymentModalAccount || paymentAmount === "" || paymentAmount <= 0) return;
 
-    processAccountPayment(paymentModalAccount.id, paymentAmount, paymentType);
+    await processAccountPayment(paymentModalAccount.id, paymentAmount, paymentType);
 
     const change = paymentType === "TAHSILAT" ? -paymentAmount : paymentAmount;
     const newBal = paymentModalAccount.balance + change;

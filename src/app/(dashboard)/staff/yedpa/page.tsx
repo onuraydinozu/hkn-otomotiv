@@ -232,8 +232,10 @@ export default function YedpaBranchPage() {
       const curStock = getYedpaStock(part);
       if (curStock > 0) {
         try {
-          createCounterTransaction({
+          await createCounterTransaction({
             part_id: part.id,
+            sku: part.sku || part.hkn_sku,
+            oem_number: part.oem_number,
             type: "SATIS",
             payment_method: "NAKIT_KART",
             quantity: curStock,
@@ -241,6 +243,7 @@ export default function YedpaBranchPage() {
             total_price: (part.sale_price || 0) * curStock,
             shelf_code: "YEDPA",
             notes: `Yedpa Şubesi Stoğu Sıfırlandı (-${curStock})`,
+            target_stock: 0,
           });
         } catch (err) {}
       }
