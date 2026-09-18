@@ -71,8 +71,10 @@ export function PublicFooter() {
 
         <div className="border-t border-border/50 mt-10 pt-6 flex flex-col sm:flex-row items-center justify-between text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} HKN Otomotiv San. ve Tic. Ltd. Şti. Tüm hakları saklıdır.</p>
-          <div className="flex gap-4 mt-4 sm:mt-0 font-mono text-[11px]">
-            <span>Sistem Versiyonu: v2.4.0-prod</span>
+          <div className="flex items-center gap-3 mt-4 sm:mt-0 text-[11px]">
+            <span>Powered by <strong className="font-bold text-foreground">Onur Aydın</strong></span>
+            <span>•</span>
+            <span className="font-mono text-muted-foreground/80">v2.4.0-prod</span>
           </div>
         </div>
       </div>

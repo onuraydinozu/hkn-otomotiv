@@ -548,6 +548,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* İçerik — doğal sayfa scroll (overflow yok, tam yükseklik içeriği göster) */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+
+        {/* Alt Bilgi Footer */}
+        <footer className="py-4 px-6 border-t border-slate-200/70 bg-white/50 backdrop-blur-xs flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+          <div>
+            © {new Date().getFullYear()} HKN Otomotiv. Tüm hakları saklıdır.
+          </div>
+          <div className="inline-flex items-center gap-1.5 text-xs text-slate-500 font-medium">
+            <span>Powered by</span>
+            <span className="font-bold text-slate-800 dark:text-slate-200 tracking-wide">Onur Aydın</span>
+          </div>
+        </footer>
       </div>
     </div>
   );

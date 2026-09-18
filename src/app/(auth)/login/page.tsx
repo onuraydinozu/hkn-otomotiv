@@ -309,6 +309,13 @@ export default function LoginPage() {
             <span className="font-mono text-slate-500">Güvenli Oturum</span>
           </div>
         </div>
+
+        {/* Powered by Onur Aydın */}
+        <div className="text-center">
+          <p className="text-xs text-slate-400 font-medium tracking-wide">
+            Powered by <strong className="font-bold text-slate-700">Onur Aydın</strong>
+          </p>
+        </div>
       </div>
     </div>
   );
