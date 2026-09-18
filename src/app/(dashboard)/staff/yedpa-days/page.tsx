@@ -56,6 +56,17 @@ import {
 
 const YEDPA_DAYS_SHIPMENTS_KEY = "hkn_yedpa_days_shipments";
 
+// Günün otomatik olarak Salı veya Cuma sevkiyatına göre algılanması
+const getAutoDetectedShipmentDay = (): "SALI" | "CUMA" => {
+  const dayIndex = new Date().getDay(); // 0: Pazar, 1: Pazartesi, 2: Salı, 3: Çarşamba, 4: Perşembe, 5: Cuma, 6: Cumartesi
+  if (dayIndex === 5) return "CUMA"; // Bugün Cuma
+  if (dayIndex === 2) return "SALI"; // Bugün Salı
+  // Salı gününü geçtikten sonra (Çarşamba, Perşembe) sıradaki sevkiyat Cuma'dır
+  if (dayIndex === 3 || dayIndex === 4) return "CUMA";
+  // Cuma gününü geçtikten sonra (Cumartesi, Pazar, Pazartesi) sıradaki sevkiyat Salı'dır
+  return "SALI";
+};
+
 export interface YedpaShipmentLog {
   id: string;
   date: string; // YYYY-MM-DD
@@ -108,29 +119,34 @@ export default function YedpaDaysPage() {
 
   useEffect(() => {
     if (typeof document !== "undefined") {
-      const match = document.cookie.match(/hkn_user=([^;]+)/);
-      if (match) {
-        setCurrentUserName(decodeURIComponent(match[1]));
+      const savedUser = localStorage.getItem("hkn_active_user");
+      if (savedUser) {
+        try {
+          const parsed = JSON.parse(savedUser);
+          if (parsed?.name) setCurrentUserName(parsed.name);
+        } catch {
+          setCurrentUserName(savedUser);
+        }
       }
     }
   }, []);
 
-  // Modallar
+  // Modal State'leri
   const [isArrivalModalOpen, setIsArrivalModalOpen] = useState(false);
   const [isAddPartModalOpen, setIsAddPartModalOpen] = useState(false);
 
-  // Gelen Ürün Formu
+  // Gelen Ürün Formu (Otomatik Gün Algılama ile)
   const [arrivalForm, setArrivalForm] = useState({
     partId: "",
     quantity: 1 as number | "",
-    dayType: "SALI" as "SALI" | "CUMA",
+    dayType: getAutoDetectedShipmentDay(),
     date: new Date().toISOString().slice(0, 10),
     documentNo: "",
     notes: "",
     receiver: "",
   });
 
-  // Yeni Ürün Tanımlama Formu
+  // Yeni Ürün Tanımlama Formu (Otomatik Gün Algılama ile)
   const [newPartForm, setNewPartForm] = useState({
     name: "",
     brand: "",
@@ -138,7 +154,7 @@ export default function YedpaDaysPage() {
     category: "Genel / Diğer",
     salePrice: "" as number | "",
     initialQty: 5 as number | "",
-    shipmentDay: "SALI" as "SALI" | "CUMA",
+    shipmentDay: getAutoDetectedShipmentDay(),
   });
 
   const activePartRowRef = useRef<HTMLTableRowElement | null>(null);
@@ -551,7 +567,7 @@ export default function YedpaDaysPage() {
       setArrivalForm({
         partId: "",
         quantity: 1,
-        dayType: "SALI",
+        dayType: getAutoDetectedShipmentDay(),
         date: new Date().toISOString().slice(0, 10),
         documentNo: "",
         notes: "",
@@ -642,7 +658,7 @@ export default function YedpaDaysPage() {
         category: "Genel / Diğer",
         salePrice: "",
         initialQty: 5,
-        shipmentDay: "SALI",
+        shipmentDay: getAutoDetectedShipmentDay(),
       });
 
       playBeep();
@@ -1077,8 +1093,7 @@ export default function YedpaDaysPage() {
           <Button
             type="button"
             onClick={() => {
-              const todayDayIndex = new Date().getDay();
-              const defaultDay = todayDayIndex === 5 ? "CUMA" : "SALI";
+              const defaultDay = getAutoDetectedShipmentDay();
               setArrivalForm((prev) => ({
                 ...prev,
                 dayType: defaultDay,
@@ -1095,7 +1110,13 @@ export default function YedpaDaysPage() {
 
           <Button
             type="button"
-            onClick={() => setIsAddPartModalOpen(true)}
+            onClick={() => {
+              setNewPartForm((prev) => ({
+                ...prev,
+                shipmentDay: getAutoDetectedShipmentDay(),
+              }));
+              setIsAddPartModalOpen(true);
+            }}
             variant="outline"
             className="gap-2 text-xs font-bold h-10 px-3.5 rounded-xl bg-white border-slate-200 hover:bg-slate-50 text-slate-800 shadow-sm"
           >
@@ -1267,8 +1288,8 @@ export default function YedpaDaysPage() {
             <span className="text-[11px] font-bold text-slate-400 mr-1">Sevkiyat Günü:</span>
             {[
               { id: "ALL", label: "Tüm Günler" },
-              { id: "SALI", label: "Salı Sevkiyatı" },
-              { id: "CUMA", label: "Cuma Sevkiyatı" },
+              { id: "SALI", label: `Salı Sevkiyatı ${new Date().getDay() === 2 ? "• (Bugün)" : ""}` },
+              { id: "CUMA", label: `Cuma Sevkiyatı ${new Date().getDay() === 5 ? "• (Bugün)" : ""}` },
             ].map((d) => (
               <button
                 key={d.id}
@@ -1491,8 +1512,7 @@ export default function YedpaDaysPage() {
                               type="button"
                               onClick={() => {
                                 setActivePart(part);
-                                const todayDayIndex = new Date().getDay();
-                                const defaultDay = todayDayIndex === 5 ? "CUMA" : "SALI";
+                                const defaultDay = getAutoDetectedShipmentDay();
                                 setArrivalForm({
                                   partId: part.id,
                                   quantity: 5,
@@ -1691,7 +1711,13 @@ export default function YedpaDaysPage() {
               {/* Gün ve Miktar */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Sevkiyat Günü *</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Sevkiyat Günü *</label>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/80 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      Otomatik: {arrivalForm.dayType === "CUMA" ? "Cuma" : "Salı"}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1702,7 +1728,7 @@ export default function YedpaDaysPage() {
                           : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                       }`}
                     >
-                      Salı
+                      Salı {new Date().getDay() === 2 && "• (Bugün)"}
                     </button>
                     <button
                       type="button"
@@ -1713,7 +1739,7 @@ export default function YedpaDaysPage() {
                           : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                       }`}
                     >
-                      Cuma
+                      Cuma {new Date().getDay() === 5 && "• (Bugün)"}
                     </button>
                   </div>
                 </div>
@@ -1903,14 +1929,24 @@ export default function YedpaDaysPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Sevkiyat Günü</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Sevkiyat Günü</label>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/80 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      Otomatik Algılandı: {newPartForm.shipmentDay === "CUMA" ? "Cuma" : "Salı"}
+                    </span>
+                  </div>
                   <select
                     value={newPartForm.shipmentDay}
                     onChange={(e) => setNewPartForm({ ...newPartForm, shipmentDay: e.target.value as any })}
-                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-xs bg-white text-slate-900 font-semibold focus:outline-none"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-xs bg-white text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
                   >
-                    <option value="SALI">Salı Sevkiyatı</option>
-                    <option value="CUMA">Cuma Sevkiyatı</option>
+                    <option value="SALI">
+                      Salı Sevkiyatı {new Date().getDay() === 2 ? "• (Bugün Salı)" : ""}
+                    </option>
+                    <option value="CUMA">
+                      Cuma Sevkiyatı {new Date().getDay() === 5 ? "• (Bugün Cuma)" : ""}
+                    </option>
                   </select>
                 </div>
               </div>
