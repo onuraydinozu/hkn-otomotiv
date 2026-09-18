@@ -24,6 +24,8 @@ import {
   Wallet,
   CalendarDays,
   Settings,
+  AlertTriangle,
+  RotateCcw,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
@@ -166,6 +168,41 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => window.removeEventListener("hkn_users_updated", syncUser);
   }, []);
 
+  const [hasAuditRejection, setHasAuditRejection] = useState(false);
+
+  useEffect(() => {
+    const checkRejection = () => {
+      try {
+        const stored = localStorage.getItem("hkn_audit_rejection_notice");
+        setHasAuditRejection(!!stored);
+      } catch {
+        setHasAuditRejection(false);
+      }
+    };
+    checkRejection();
+
+    window.addEventListener("hkn_audit_rejected", checkRejection);
+    window.addEventListener("storage", checkRejection);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("hkn_audit_channel");
+        bc.onmessage = (event) => {
+          if (event.data?.type === "AUDIT_REJECTED") {
+            setHasAuditRejection(true);
+          }
+        };
+      } catch {}
+    }
+
+    return () => {
+      window.removeEventListener("hkn_audit_rejected", checkRejection);
+      window.removeEventListener("storage", checkRejection);
+      if (bc) bc.close();
+    };
+  }, [pathname]);
+
   // İzin kontrolü: admin her şeyi görebilir, diğerleri sadece izinli sayfaları (adminOnly hariç)
   const visibleNavItems = ALL_NAV_ITEMS.filter((item) => {
     if (userRole === "admin") return true;
@@ -251,6 +288,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <Icon className="w-4 h-4 stroke-[2.2]" />
                 </div>
                 <span>{item.title}</span>
+                {item.href === "/staff/audit" && hasAuditRejection && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-sm">
+                    Yeniden Say!
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -333,6 +375,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         <Icon className="w-4 h-4 stroke-[2.2]" />
                       </div>
                       <span>{item.title}</span>
+                      {item.href === "/staff/audit" && hasAuditRejection && (
+                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-sm">
+                          Yeniden Say!
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -349,6 +396,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Personel için Genel Yeniden Sayım Acil Uyarı Bandı */}
+        {hasAuditRejection && pathname !== "/staff/audit" && (
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-top-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-rose-600 text-white shadow-sm flex-shrink-0 animate-bounce">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="text-xs">
+                <strong className="text-rose-950 font-black text-sm block">Yönetici Sayımı Reddetti & Yeniden Sayım İstedi!</strong>
+                <span className="text-rose-800 font-medium">Depo sayımında yüksek tutarsızlık/fark tespit edildi. Lütfen ilgili rafı baştan sayınız.</span>
+              </div>
+            </div>
+            <Link
+              href="/staff/audit"
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs transition-all shadow-sm flex items-center justify-center gap-1.5 flex-shrink-0 self-end sm:self-auto"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Sayım Ekranına Git →</span>
+            </Link>
           </div>
         )}
 

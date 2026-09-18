@@ -22,7 +22,9 @@ import {
   Search,
   ShieldAlert,
   Info,
-  Lock
+  Lock,
+  AlertTriangle,
+  RotateCcw,
 } from "lucide-react";
 
 interface AuditItem {
@@ -37,14 +39,72 @@ interface AuditItem {
 export default function StaffBlindAuditPage() {
   const [isAuditOpen, setIsAuditOpen] = useState(true);
 
+  // Yönetici Sayım Reddi ve Yeniden Sayım Talebi Bildirimi
+  const [rejectionNotice, setRejectionNotice] = useState<{
+    id?: string;
+    rejectedAt?: string;
+    adminName?: string;
+    shelf?: string;
+    reason?: string;
+    itemCount?: number;
+    totalVariance?: number;
+  } | null>(null);
+
+  const checkRejectionNotice = () => {
+    try {
+      const stored = localStorage.getItem("hkn_audit_rejection_notice");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        setRejectionNotice(parsed);
+        setSubmitted(false);
+      } else {
+        setRejectionNotice(null);
+      }
+    } catch {
+      setRejectionNotice(null);
+    }
+  };
+
   useEffect(() => {
     setIsAuditOpen(isBlindAuditActive());
-    const handleSync = () => setIsAuditOpen(isBlindAuditActive());
+    checkRejectionNotice();
+
+    const handleSync = () => {
+      setIsAuditOpen(isBlindAuditActive());
+      checkRejectionNotice();
+    };
+
+    const handleAuditRejected = (e: any) => {
+      if (e?.detail) {
+        setRejectionNotice(e.detail);
+        setSubmitted(false);
+      } else {
+        checkRejectionNotice();
+      }
+    };
+
     window.addEventListener("hkn_blind_audit_changed", handleSync);
+    window.addEventListener("hkn_audit_rejected", handleAuditRejected);
     window.addEventListener("storage", handleSync);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("hkn_audit_channel");
+        bc.onmessage = (event) => {
+          if (event.data?.type === "AUDIT_REJECTED") {
+            setRejectionNotice(event.data.payload);
+            setSubmitted(false);
+          }
+        };
+      } catch {}
+    }
+
     return () => {
       window.removeEventListener("hkn_blind_audit_changed", handleSync);
+      window.removeEventListener("hkn_audit_rejected", handleAuditRejected);
       window.removeEventListener("storage", handleSync);
+      if (bc) bc.close();
     };
   }, []);
 
@@ -56,6 +116,16 @@ export default function StaffBlindAuditPage() {
   const [auditList, setAuditList] = useState<AuditItem[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+
+  const handleDismissRejectionAndRecount = () => {
+    try {
+      localStorage.removeItem("hkn_audit_rejection_notice");
+    } catch {}
+    setRejectionNotice(null);
+    setSubmitted(false);
+    setAuditList([]);
+    setNotification("Yeniden sayım oturumu başlatıldı. Lütfen raftaki parçaları dikkatle tekrar okutunuz.");
+  };
 
   useEffect(() => {
     async function loadCatalog() {
@@ -178,6 +248,60 @@ export default function StaffBlindAuditPage() {
           </select>
         </div>
       </div>
+
+      {/* YÖNETİCİ SAYIM REDDİ & YENİDEN SAYIM UYARISI */}
+      {rejectionNotice && (
+        <div className="p-5 rounded-3xl bg-rose-50 border-2 border-rose-300 text-rose-900 shadow-xl space-y-3 animate-in slide-in-from-top-4 duration-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-rose-200 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-rose-600 text-white shadow-md animate-pulse">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 block">
+                  ACİL TALİMAT
+                </span>
+                <h3 className="text-base font-black text-rose-950">
+                  Yönetici Sayımı Reddetti & Yeniden Sayım İstedi!
+                </h3>
+              </div>
+            </div>
+            {rejectionNotice.rejectedAt && (
+              <span className="text-xs font-mono text-rose-700 font-bold bg-white/90 px-3 py-1 rounded-xl border border-rose-200 self-start sm:self-auto shadow-xs">
+                Saat: {new Date(rejectionNotice.rejectedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            )}
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white/90 border border-rose-200 text-xs space-y-1 shadow-sm">
+            <span className="font-bold text-rose-900 block">
+              Yönetici Notu ve Red Gerekçesi:
+            </span>
+            <p className="text-slate-800 text-sm font-semibold italic">
+              "{rejectionNotice.reason || "Sayım adetlerinde tutarsızlık var, lütfen tekrar sayınız."}"
+            </p>
+            {rejectionNotice.shelf && (
+              <p className="text-[11px] text-slate-500 font-mono mt-1">
+                İlgili Raf: <strong>{rejectionNotice.shelf}</strong>
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-rose-700 font-medium">
+              Önceki sayım iptal edilmiştir. Lütfen raftaki ürünleri baştan sayarak doğru adetleri tekrar giriniz.
+            </p>
+            <Button
+              type="button"
+              onClick={handleDismissRejectionAndRecount}
+              className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs gap-2 shadow-md transition-all active:scale-[0.98]"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Anladım, Yeniden Sayıma Başla</span>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Kör Sayım Uyarısı */}
       <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-900 flex items-start gap-3">

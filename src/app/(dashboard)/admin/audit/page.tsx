@@ -15,7 +15,11 @@ import {
   MapPin,
   TrendingDown,
   TrendingUp,
-  RefreshCw
+  RefreshCw,
+  RotateCcw,
+  X,
+  XCircle,
+  MessageSquare,
 } from "lucide-react";
 
 import { isBlindAuditActive, setBlindAuditActive } from "@/lib/app-state";
@@ -38,6 +42,10 @@ export default function AdminAuditVariancePage() {
   const [comparisons, setComparisons] = useState<AuditComparison[]>([]);
   const [isApproved, setIsApproved] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Sayımı Reddet ve Yeniden Sayım Talep Etme Modalı
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState("");
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -170,6 +178,47 @@ export default function AdminAuditVariancePage() {
     loadAuditComparisons();
   };
 
+  // 3. Sayımı Reddet ve Yeniden Sayım Talep Et
+  const handleRejectAudit = () => {
+    const reasonText =
+      rejectionReason.trim() ||
+      "Yönetici sayım sonuçlarında yüksek tutarsızlık/varyans tespit etti. Lütfen bu rafı baştan sayınız.";
+    const rejectedShelf = comparisons[0]?.shelf || "D1-A-04-02";
+
+    const payload = {
+      id: `rej-${Date.now()}`,
+      rejectedAt: new Date().toISOString(),
+      adminName: "Yönetici",
+      shelf: rejectedShelf,
+      reason: reasonText,
+      itemCount: comparisons.length,
+      totalVariance: comparisons.reduce((acc, c) => acc + c.variance, 0),
+    };
+
+    try {
+      localStorage.setItem("hkn_audit_rejection_notice", JSON.stringify(payload));
+      localStorage.removeItem("hkn_submitted_audits");
+    } catch {}
+
+    // Event ve broadcast yayını (Personel ekranına anlık uyarı gitsin)
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("hkn_audit_rejected", { detail: payload }));
+      window.dispatchEvent(new CustomEvent("hkn_notification_received", { detail: payload }));
+      if (typeof BroadcastChannel !== "undefined") {
+        try {
+          const bc = new BroadcastChannel("hkn_audit_channel");
+          bc.postMessage({ type: "AUDIT_REJECTED", payload });
+          bc.close();
+        } catch {}
+      }
+    }
+
+    setIsRejectModalOpen(false);
+    setRejectionReason("");
+    showToast("Sayım reddedildi! Personele acil yeniden sayım talimatı iletildi.");
+    loadAuditComparisons();
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-12">
       {/* Toast Bildirim */}
@@ -195,7 +244,7 @@ export default function AdminAuditVariancePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
             variant="outline"
@@ -206,10 +255,22 @@ export default function AdminAuditVariancePage() {
             <span>Fark Raporunu İndir</span>
           </Button>
 
+          {/* Sayımı Reddet ve Yeniden Sayım Talep Et Butonu */}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsRejectModalOpen(true)}
+            disabled={isApproved || comparisons.length === 0}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 shadow-sm transition-all active:scale-[0.98] disabled:opacity-50"
+          >
+            <RotateCcw className="w-4 h-4 text-rose-600" />
+            <span>Sayımı Reddet ve Yeniden Sayım Talep Et</span>
+          </Button>
+
           <Button
             type="button"
             onClick={handleApproveAudit}
-            disabled={isApproved}
+            disabled={isApproved || comparisons.length === 0}
             className="gap-2 text-xs font-bold h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white shadow-md disabled:opacity-60"
           >
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -397,6 +458,77 @@ export default function AdminAuditVariancePage() {
           </table>
         </div>
       </div>
+
+      {/* Sayımı Reddet ve Yeniden Sayım İste Modalı */}
+      {isRejectModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95 duration-150">
+            <div className="flex items-start justify-between">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-900 text-xs font-bold border border-rose-200">
+                  <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                  <span>SAYIM İPTALİ & YENİDEN SAYIM EMRİ</span>
+                </div>
+                <h3 className="text-xl font-black text-slate-900 mt-1">Sayımı Reddet ve Yeniden Sayım İste</h3>
+                <p className="text-xs text-slate-500">
+                  Mevcut sayım sonuçları personele iade edilecek ve personelin ekranında kırmızı acil uyarı çıkacaktır.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRejectModalOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                <span>Tespit Edilen Sayım Özeti:</span>
+              </div>
+              <div className="pl-5 text-slate-700">
+                • İncelenen Parça Sayısı: <strong>{comparisons.length} Kalem</strong><br />
+                • Sayılan Raf: <strong>{comparisons[0]?.shelf || "Genel"}</strong><br />
+                • Toplam Mali Tutarsızlık: <strong>{totalVarianceCost.toLocaleString("tr-TR")} ₺</strong>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Personele İletilecek Reddetme Notu & Talimat:
+              </label>
+              <textarea
+                rows={3}
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                placeholder="Örn: Raf D1-A-04-02 sayımında yüksek tutarsızlık tespit edildi. Lütfen kutu içlerini ve üst rafları kontrol ederek baştan sayınız."
+                className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition-all resize-none font-medium"
+              />
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsRejectModalOpen(false)}
+                className="flex-1 h-12 rounded-xl text-slate-600 font-semibold"
+              >
+                Vazgeç
+              </Button>
+              <Button
+                type="button"
+                onClick={handleRejectAudit}
+                className="flex-1 h-12 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow-md gap-2 transition-all"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Sayımı Reddet ve Personele İlet</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
