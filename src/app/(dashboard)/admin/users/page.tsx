@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { verifyDeleteSecurityPin } from "@/lib/security-service";
+import { saveDeletedUser, getDeletedUsersLog, DeletedUserLog } from "@/lib/audit-service";
 import {
   UserPlus,
   Users,
@@ -115,8 +116,11 @@ export default function AdminUsersPage() {
 
   const [deviceLocks, setDeviceLocks] = useState<Record<string, string>>({});
 
+  const [deletedLogs, setDeletedLogs] = useState<DeletedUserLog[]>([]);
+
   const loadUsers = async () => {
     setUsers(await getSystemUsers());
+    setDeletedLogs(getDeletedUsersLog());
     const locksRes = await getAllDeviceLocks();
     if (locksRes.success && locksRes.data) {
       const map: Record<string, string> = {};
@@ -129,8 +133,13 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     loadUsers();
+    const handleDeletedUpdate = () => setDeletedLogs(getDeletedUsersLog());
     window.addEventListener("hkn_users_updated", loadUsers);
-    return () => window.removeEventListener("hkn_users_updated", loadUsers);
+    window.addEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
+    return () => {
+      window.removeEventListener("hkn_users_updated", loadUsers);
+      window.removeEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
+    };
   }, []);
 
   const showToast = (msg: string) => {
@@ -197,6 +206,16 @@ export default function AdminUsersPage() {
 
     setIsDeletingUser(true);
     setDeleteUserPinError(null);
+    
+    // Log deletion to history
+    saveDeletedUser({
+      id: deleteTargetUser.id,
+      fullName: deleteTargetUser.fullName,
+      role: deleteTargetUser.roleName || deleteTargetUser.role,
+      deletedAt: new Date().toISOString(),
+      deletedBy: "Yönetici"
+    });
+
     await deleteSystemUser(deleteTargetUser.id);
     setIsDeletingUser(false);
 
@@ -417,6 +436,54 @@ export default function AdminUsersPage() {
           </table>
         </div>
       </div>
+
+      {/* SİLİNEN PERSONELLER GEÇMİŞİ */}
+      {deletedLogs.length > 0 && (
+        <div className="bg-white/70 dark:bg-slate-900/50 backdrop-blur-md border border-rose-200/50 dark:border-rose-900/30 rounded-3xl p-6 sm:p-8">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex flex-col">
+              <h2 className="text-xl font-black text-rose-900 dark:text-rose-100 flex items-center gap-2">
+                <Trash2 className="w-5 h-5 text-rose-500" />
+                Silinen Personeller Geçmişi
+              </h2>
+              <p className="text-sm text-slate-500">Sistemden kalıcı olarak silinen personel hesaplarının kayıtları.</p>
+            </div>
+          </div>
+          
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b-2 border-slate-100 dark:border-slate-800">
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silinen Personel</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Rolü</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silinme Tarihi</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silen Kişi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deletedLogs.map((log) => (
+                  <tr key={log.id} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
+                    <td className="py-4 px-4 font-bold text-slate-700 dark:text-slate-300">
+                      {log.fullName}
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className="inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                        {log.role}
+                      </span>
+                    </td>
+                    <td className="py-4 px-4 text-sm text-slate-500">
+                      {new Date(log.deletedAt).toLocaleString("tr-TR")}
+                    </td>
+                    <td className="py-4 px-4 text-sm font-semibold text-rose-600 dark:text-rose-400">
+                      {log.deletedBy}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* İZİN GÖRÜNTÜLEME MODALI */}
       {viewingUser && (

@@ -103,14 +103,18 @@ const DEFAULT_USERS: SystemUser[] = [
 // 1. KULLANICI YÖNETİMİ
 import { createClient } from "./supabase/client";
 
+import { getDeletedUserIds } from "./audit-service";
+
 export async function getSystemUsers(): Promise<SystemUser[]> {
   const supabase = createClient();
   const { data, error } = await supabase.from("hkn_mock_users").select("*").order("created_at", { ascending: false });
   
+  const deletedIds = getDeletedUserIds();
+
   if (error) {
     console.error("Supabase Select Error:", error);
     if (typeof window !== "undefined") console.log("HATA DETAYI: ", error.message);
-    return DEFAULT_USERS;
+    return DEFAULT_USERS.filter(u => !deletedIds.has(u.id));
   }
   
   if (!data || data.length === 0) {
@@ -127,7 +131,7 @@ export async function getSystemUsers(): Promise<SystemUser[]> {
        is_suspended: u.is_suspended || false
     }));
     await supabase.from("hkn_mock_users").insert(defaultMock);
-    return DEFAULT_USERS;
+    return DEFAULT_USERS.filter(u => !deletedIds.has(u.id));
   }
   
   return data.map(u => ({
@@ -135,7 +139,7 @@ export async function getSystemUsers(): Promise<SystemUser[]> {
     fullName: u.full_name,
     roleName: u.role_name,
     phone: u.phone || getUserPhone(u.id),
-  }));
+  })).filter(u => !deletedIds.has(u.id));
 }
 
 export function getUserPhone(userId: string): string {

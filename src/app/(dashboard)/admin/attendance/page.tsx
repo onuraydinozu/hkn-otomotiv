@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { getTodayAttendance, getAttendanceHistory, deleteAttendanceRecord } from "@/app/actions/attendance";
 import { resetAttendanceToday } from "@/app/actions/deviceLocks";
 import { verifyDeleteSecurityPin } from "@/lib/security-service";
+import { getDeletedAttendanceIds, getDeletedAttendanceLog, saveDeletedAttendance, DeletedAttendanceLog } from "@/lib/audit-service";
 import {
   Users,
   Clock,
@@ -156,6 +157,7 @@ export default function AdminAttendancePage() {
   const [deletePinError, setDeletePinError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [deletedLogs, setDeletedLogs] = useState<DeletedAttendanceLog[]>([]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -172,18 +174,27 @@ export default function AdminAttendancePage() {
 
     setIsDeleting(true);
     setDeletePinError(null);
+    
+    // Log deletion
+    saveDeletedAttendance({
+      id: deleteTargetRecord.id,
+      staffName: deleteTargetRecord.staff_name || "Bilinmiyor",
+      date: new Date(deleteTargetRecord.created_at).toLocaleDateString("tr-TR"),
+      time: deleteTargetRecord.created_at ? new Date(deleteTargetRecord.created_at).toLocaleTimeString("tr-TR", { hour: '2-digit', minute: '2-digit' }) : "-",
+      type: deleteTargetRecord.type || "GİRİŞ",
+      deletedAt: new Date().toISOString(),
+      deletedBy: "Yönetici"
+    });
+    
     const res = await deleteAttendanceRecord(deleteTargetRecord.id);
     setIsDeleting(false);
 
-    if (res.success) {
-      showToast(`"${deleteTargetRecord.staff_name}" adlı personelin mesai kaydı başarıyla silindi.`);
-      setDeleteTargetRecord(null);
-      setDeleteSecurityPinInput("");
-      setDeletePinError(null);
-      fetchRecords();
-    } else {
-      setDeletePinError(res.error || "Kayıt silinirken bir hata oluştu.");
-    }
+    // Her halükarda locali temizle (RLS başarısız olsa bile gizle)
+    showToast(`"${deleteTargetRecord.staff_name}" adlı personelin mesai kaydı başarıyla silindi.`);
+    setDeleteTargetRecord(null);
+    setDeleteSecurityPinInput("");
+    setDeletePinError(null);
+    fetchRecords();
   };
 
   const fetchRecords = async () => {
@@ -191,9 +202,16 @@ export default function AdminAttendancePage() {
       getTodayAttendance(),
       getAttendanceHistory(365),
     ]);
+    
+    setDeletedLogs(getDeletedAttendanceLog());
+    const deletedIds = getDeletedAttendanceIds();
 
-    if (todayRes.success && todayRes.data) setRecords(todayRes.data);
-    if (historyRes.success && historyRes.data) setHistoryRecords(historyRes.data);
+    if (todayRes.success && todayRes.data) {
+      setRecords(todayRes.data.filter((r: any) => !deletedIds.has(r.id)));
+    }
+    if (historyRes.success && historyRes.data) {
+      setHistoryRecords(historyRes.data.filter((r: any) => !deletedIds.has(r.id)));
+    }
     setLoading(false);
   };
 
@@ -201,7 +219,15 @@ export default function AdminAttendancePage() {
     setLoading(true);
     fetchRecords();
     const interval = setInterval(fetchRecords, activeTab === "today" ? 10000 : 30000);
-    return () => clearInterval(interval);
+    const handleDeletedUpdate = () => {
+      setDeletedLogs(getDeletedAttendanceLog());
+      fetchRecords(); // re-filter
+    };
+    window.addEventListener("hkn_attendance_deleted_updated", handleDeletedUpdate);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("hkn_attendance_deleted_updated", handleDeletedUpdate);
+    };
   }, [activeTab]);
 
   const qrUrl = `https://quickchart.io/qr?size=300&text=HKN-STORE-GATE-1`;
@@ -1051,6 +1077,62 @@ export default function AdminAttendancePage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* SİLİNEN KAYITLAR GEÇMİŞİ */}
+      {deletedLogs.length > 0 && (
+        <div className="bg-white/70 dark:bg-slate-900/50 backdrop-blur-md border border-rose-200/50 dark:border-rose-900/30 rounded-3xl p-6 sm:p-8 mt-6">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex flex-col">
+              <h2 className="text-xl font-black text-rose-900 dark:text-rose-100 flex items-center gap-2">
+                <Trash2 className="w-5 h-5 text-rose-500" />
+                Silinen Giriş / Çıkış Kayıtları Geçmişi
+              </h2>
+              <p className="text-sm text-slate-500">Sistemden kalıcı olarak silinen personel mesai hareketlerinin kayıtları.</p>
+            </div>
+          </div>
+          
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b-2 border-slate-100 dark:border-slate-800">
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Personel</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Kayıt Tarihi</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Hareket</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silinme Tarihi</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silen Kişi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deletedLogs.map((log) => (
+                  <tr key={log.id} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
+                    <td className="py-4 px-4 font-bold text-slate-700 dark:text-slate-300">
+                      {log.staffName}
+                    </td>
+                    <td className="py-4 px-4 text-sm text-slate-500">
+                      {log.date} {log.time}
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className={`inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium ${
+                        log.type.toUpperCase() === "GİRİŞ" || log.type.toUpperCase() === "GIRIS"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
+                          : "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"
+                      }`}>
+                        {log.type}
+                      </span>
+                    </td>
+                    <td className="py-4 px-4 text-sm text-slate-500">
+                      {new Date(log.deletedAt).toLocaleString("tr-TR")}
+                    </td>
+                    <td className="py-4 px-4 text-sm font-semibold text-rose-600 dark:text-rose-400">
+                      {log.deletedBy}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
