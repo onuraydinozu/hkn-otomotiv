@@ -836,7 +836,7 @@ export default function AdminInventoryPage() {
         ),
       },
     ],
-    []
+    [locationFilter, hknStocks, yedpaStocks, saliCumaStocks]
   );
 
   const table = useReactTable({
@@ -857,9 +857,9 @@ export default function AdminInventoryPage() {
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="flex gap-0 max-w-[1600px] mx-auto pb-12 relative">
+    <div className="flex flex-col lg:flex-row gap-6 max-w-[1600px] mx-auto pb-12 relative">
       {/* ── ANA İÇERİK ────────────────────────────────────────────────────── */}
-      <div className={`flex-1 space-y-6 transition-all duration-300 ${showHistory ? "pr-0" : ""}`}>
+      <div className="flex-1 min-w-0 space-y-6 transition-all duration-300">
         {/* Toast Bildirim */}
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl animate-in slide-in-from-bottom-5 max-w-sm">
@@ -1093,8 +1093,8 @@ export default function AdminInventoryPage() {
 
       {/* ── HAREKET GEÇMİŞİ YAN PANELİ ──────────────────────────────────── */}
       {showHistory && (
-        <aside className="w-80 xl:w-96 flex-shrink-0 ml-6 animate-in slide-in-from-right-5 duration-200">
-          <div className="sticky top-24 rounded-2xl liquid-glass-card overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 7rem)" }}>
+        <aside className="w-full lg:w-80 xl:w-96 flex-shrink-0 animate-in slide-in-from-right-5 duration-200">
+          <div className="sticky top-24 rounded-2xl liquid-glass-card overflow-hidden flex flex-col max-h-[75vh] lg:max-h-[calc(100vh-7rem)]">
             {/* Panel Başlığı */}
             <div className="p-4 border-b border-slate-200/60 flex items-center justify-between flex-shrink-0">
               <div className="flex items-center gap-2">
@@ -1213,7 +1213,7 @@ export default function AdminInventoryPage() {
       {/* ── YENİ PARÇA EKLEME MODALI ──────────────────────────────────────── */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-5 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-slate-900 text-white">
@@ -1286,7 +1286,7 @@ export default function AdminInventoryPage() {
       {/* ── PARÇA DETAY MODALI ────────────────────────────────────────────── */}
       {selectedPart && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-6">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-5 sm:p-8 space-y-6">
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
               <div>
                 <span className="px-2.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-bold">{selectedPart.hkn_sku}</span>
@@ -1302,7 +1302,7 @@ export default function AdminInventoryPage() {
               const loc = getPartLocationStocks(selectedPart, hknStocks, yedpaStocks, saliCumaStocks);
               return (
                 <>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="p-2.5 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-center">
                       <span className="text-[10px] text-indigo-700 block font-bold uppercase">🏢 Merkez</span>
                       <span className="text-xl font-black font-mono text-indigo-950">{loc.hkn}</span>
@@ -1375,7 +1375,7 @@ export default function AdminInventoryPage() {
       {/* ------------------------------------------------------------- */}
       {isExportFilterModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6">
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className={`p-2.5 rounded-2xl ${
@@ -1405,7 +1405,7 @@ export default function AdminInventoryPage() {
                 Hangi Stoklar Döküme Dahil Edilsin?
               </label>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
                   { id: "ALL", label: "Tüm Stoklar (Filtresiz)", desc: "Mevcut tüm liste" },
                   { id: "EXACT_1", label: "Sadece 1 Adet Kalanlar", desc: "Stoğu tam 1 olanlar" },

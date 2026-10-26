@@ -462,7 +462,7 @@ export default function AdminAuditVariancePage() {
       {/* Sayımı Reddet ve Yeniden Sayım İste Modalı */}
       {isRejectModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg max-h-[90vh] overflow-y-auto w-full shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-900 text-xs font-bold border border-rose-200">

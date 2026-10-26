@@ -100,6 +100,10 @@
   * {
     @apply border-border;
   }
+  html,
+  body {
+    overflow-x: hidden;
+  }
   body {
     @apply bg-background text-foreground antialiased selection:bg-slate-900 selection:text-white;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -115,11 +119,11 @@
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(148, 163, 184, 0.45);
   border-radius: 10px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(100, 116, 139, 0.65);
 }
 
 /* Enhancing Liquid Mesh */

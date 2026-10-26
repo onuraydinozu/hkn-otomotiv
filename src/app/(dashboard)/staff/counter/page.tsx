@@ -19,6 +19,7 @@ import {
   subscribeToPartsUpdates,
 } from "@/lib/supabase/db-service";
 import { appendCustomLedgerTransaction } from "@/lib/account-ledger-service";
+import { recordPayment } from "@/lib/cash-service";
 import { PartWithInventory } from "@/types/inventory";
 import { BarcodeScanner } from "@/components/barcode/barcode-scanner";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
@@ -753,6 +754,13 @@ export default function CounterAndStockEntryPage() {
       setLiveAccounts((prev) =>
         prev.map((acc) => (acc.id === matchedAccount!.id ? { ...acc, balance: newBal } : acc))
       );
+    } else if (method === "CASH" && total > 0) {
+      await recordPayment({
+        accountName: `Tezgâh Satışı - ${activePart.name}`,
+        amount: total,
+        paymentMethod: "NAKIT",
+        description: `${numSaleQty} Adet × ${finalPrice.toLocaleString("tr-TR")} ₺ (${activePart.oem_number || activePart.sku || ""})`,
+      });
     }
 
     // 4. Supabase hareket tablosuna (transactions) kaydet (target_stock ile kilitli)
@@ -1016,42 +1024,42 @@ export default function CounterAndStockEntryPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           {/* HIZLI YENİ PARÇA / STOK EKLE BUTONU (HER AN GÖRÜNÜR) */}
           <Button
             type="button"
             onClick={() => setIsQuickAddOpen(true)}
-            className="h-11 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs gap-1.5 shadow-md shadow-orange-600/20"
+            className="h-11 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs gap-1.5 shadow-md shadow-orange-600/20 flex-shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>+ Yeni Parça Ekle</span>
           </Button>
 
           {/* SEKME DEĞİŞTİRİCİ */}
-          <div className="inline-flex p-1.5 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
+          <div className="inline-flex p-1.5 rounded-2xl bg-white border border-slate-200/90 shadow-sm max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab("SALES")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                 activeTab === "SALES"
                   ? "bg-slate-900 text-white shadow-md"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <ShoppingCart className="w-4 h-4" />
+              <ShoppingCart className="w-4 h-4 flex-shrink-0" />
               <span>Stok Sorgu & Satış</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("ENTRY")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                 activeTab === "ENTRY"
                   ? "bg-slate-900 text-white shadow-md"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <PackagePlus className="w-4 h-4 text-orange-500" />
+              <PackagePlus className="w-4 h-4 text-orange-500 flex-shrink-0" />
               <span>Mal Kabul (Giriş)</span>
             </button>
           </div>
@@ -1064,7 +1072,7 @@ export default function CounterAndStockEntryPage() {
       {activeTab === "SALES" && (
         <div className="space-y-6">
           {/* Depo / Şube Seçim Filtreleri */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 border border-slate-200/80 w-fit">
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 border border-slate-200/80 w-fit max-w-full">
             <span className="text-[11px] font-bold text-slate-500 uppercase px-2">Depo / Şube:</span>
             {[
               { id: "ALL", label: "🌐 Tüm Depolar", activeClass: "bg-slate-900 text-white shadow-sm" },
@@ -1101,7 +1109,7 @@ export default function CounterAndStockEntryPage() {
               }
             }}>
               <div className="p-2 rounded-2xl liquid-glass-card shadow-sm flex items-center gap-2">
-                <div className="relative flex-1 flex items-center">
+                <div className="relative flex-1 flex items-center min-w-0">
                   <Search className="absolute left-4 w-5 h-5 text-slate-400" />
                   <Input
                     id="main-search-input"
@@ -1200,7 +1208,6 @@ export default function CounterAndStockEntryPage() {
                   <div className="overflow-y-auto divide-y divide-slate-100">
                     {matchedParts.map((p, idx) => {
                       const isSelected = selectedIndex === idx;
-                      const hasStock = (p.available_stock || 0) > 0;
                       return (
                         <button
                           key={p.id}
@@ -1210,18 +1217,18 @@ export default function CounterAndStockEntryPage() {
                             selectPart(p);
                           }}
                           onClick={() => selectPart(p)}
-                          className={`w-full p-3.5 flex items-center justify-between transition-colors text-left ${
+                          className={`w-full p-3.5 flex items-start sm:items-center justify-between gap-3 transition-colors text-left ${
                             isSelected
                               ? "bg-orange-50/90 border-l-4 border-orange-500 pl-3"
                               : "hover:bg-slate-50/80"
                           }`}
                         >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white flex-shrink-0">
                                 {p.brand || "GENEL"}
                               </span>
-                              <span className="font-bold text-slate-900 text-sm">
+                              <span className="font-bold text-slate-900 text-xs sm:text-sm break-words">
                                 {p.name}
                               </span>
                               {p.category && (
@@ -1230,18 +1237,18 @@ export default function CounterAndStockEntryPage() {
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-3 text-xs font-mono text-slate-500">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs font-mono text-slate-500">
                               <span>OEM: <strong className="text-slate-700">{p.oem_number || "-"}</strong></span>
                               {p.barcode && <span>Barkod: <strong className="text-slate-700">{p.barcode}</strong></span>}
                               <span className="flex items-center gap-1 text-slate-600">
-                                <MapPin className="w-3 h-3 text-orange-500" />
+                                <MapPin className="w-3 h-3 text-orange-500 flex-shrink-0" />
                                 Raf: <strong>{formatShelfLocation(p.locations?.[0]?.location_code, p.sku, p.oem_number)}</strong>
                               </span>
                             </div>
                           </div>
 
-                          <div className="text-right flex flex-col items-end gap-1">
-                            <span className="text-base font-black font-mono text-slate-900">
+                          <div className="text-right flex flex-col items-end gap-1 flex-shrink-0">
+                            <span className="text-sm sm:text-base font-black font-mono text-slate-900 whitespace-nowrap">
                               {((p.sale_price || p.sale_price_try || 0)).toLocaleString("tr-TR")} ₺
                             </span>
                             {(() => {
@@ -1705,23 +1712,23 @@ export default function CounterAndStockEntryPage() {
                   const isInsufficient = curLocStock < (Number(saleQty) || 1);
 
                   return (
-                    <div className="flex-1 flex items-stretch h-14 rounded-2xl overflow-hidden shadow-lg shadow-emerald-900/10 border border-emerald-700 bg-emerald-600">
+                    <div className="flex-1 flex items-stretch min-h-[3.5rem] rounded-2xl overflow-hidden shadow-lg shadow-emerald-900/10 border border-emerald-700 bg-emerald-600">
                       {/* Sol Ana Buton: Nakit / Kart Satışı (Enter) */}
                       <button
                         type="button"
                         onClick={() => handleConfirmSale("CASH")}
                         disabled={isInsufficient}
-                        className="flex-1 flex items-center justify-center gap-2 px-3 sm:px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
+                        className="flex-1 flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.99] disabled:opacity-40"
                         title="Nakit veya Kart Satışı Tamamla (Ctrl+Enter)"
                       >
-                        <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5]" />
-                        <span className="leading-tight">
+                        <Banknote className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 stroke-[2.5] flex-shrink-0" />
+                        <span className="leading-tight whitespace-nowrap">
                           {isInsufficient ? "Stok Yetersiz" : "Nakit / Kart Sat"}
                         </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
+                        <span className="hidden md:inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-100 font-mono font-bold border border-emerald-500/40">
                           Ctrl+Enter
                         </span>
-                        <span className="font-mono text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-emerald-900/40 text-white font-black ml-1.5 border border-emerald-400/30">
+                        <span className="font-mono text-xs sm:text-sm px-2 py-1 rounded-lg bg-emerald-900/40 text-white font-black ml-1 border border-emerald-400/30 whitespace-nowrap">
                           {((salePriceOverride || activePart.sale_price || 0) * (Number(saleQty) || 1)).toLocaleString("tr-TR")} ₺
                         </span>
                       </button>
@@ -1733,15 +1740,15 @@ export default function CounterAndStockEntryPage() {
                         type="button"
                         onClick={() => setIsCariPopoverOpen(!isCariPopoverOpen)}
                         disabled={isInsufficient}
-                        className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40"
+                        className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors active:scale-[0.98] disabled:opacity-40 flex-shrink-0"
                         title="Cari Hesaba Yaz (F2)"
                       >
-                        <Building2 className="w-4 h-4 text-purple-400" />
-                        <span className="leading-tight">Cari Satış</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-mono font-bold border border-purple-500/40">
+                        <Building2 className="w-4 h-4 text-purple-400 flex-shrink-0" />
+                        <span className="leading-tight whitespace-nowrap">Cari Satış</span>
+                        <span className="hidden md:inline-block text-[10px] px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-mono font-bold border border-purple-500/40">
                           F2
                         </span>
-                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isCariPopoverOpen ? "rotate-180 text-orange-400" : "text-slate-400"}`} />
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform flex-shrink-0 ${isCariPopoverOpen ? "rotate-180 text-orange-400" : "text-slate-400"}`} />
                       </button>
                     </div>
                   );
@@ -1749,7 +1756,7 @@ export default function CounterAndStockEntryPage() {
 
                 {/* Gelişmiş Cari / Usta Arama & Serbest İsim Yazarak Anında Borç Yazma Popover'ı */}
                 {isCariPopoverOpen && (
-                  <div className="absolute right-0 bottom-full mb-3 w-88 sm:w-96 rounded-2xl bg-white p-4 shadow-2xl border border-slate-200 z-40 space-y-3 animate-in fade-in-50 zoom-in-95">
+                  <div className="absolute left-0 right-0 sm:left-auto sm:right-0 bottom-full mb-3 w-full sm:w-96 rounded-2xl bg-white p-4 shadow-2xl border border-slate-200 z-40 space-y-3 animate-in fade-in-50 zoom-in-95">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                       <div className="flex items-center gap-2 text-xs font-black text-slate-800">
                         <Building2 className="w-4 h-4 text-purple-600" />
@@ -2260,7 +2267,7 @@ export default function CounterAndStockEntryPage() {
       {/* HIZLI YENİ PARÇA / STOK EKLEME MODALI */}
       {isQuickAddOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="w-full max-w-lg rounded-3xl bg-white p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-5">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-5 sm:p-7 shadow-2xl border border-slate-200 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center font-black">
@@ -2281,7 +2288,7 @@ export default function CounterAndStockEntryPage() {
             </div>
 
             <form onSubmit={handleQuickAddSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">OEM / Barkod No *</label>
                   <Input
@@ -2314,7 +2321,7 @@ export default function CounterAndStockEntryPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Kategori</label>
                   <select
@@ -2392,7 +2399,7 @@ export default function CounterAndStockEntryPage() {
       {/* YETKİLİ STOK DÜZELTME MODALI (ACİL DURUM) */}
       {isStockAdjustModalOpen && activePart && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-5 sm:p-7 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2.5 rounded-2xl bg-slate-100 text-slate-800">

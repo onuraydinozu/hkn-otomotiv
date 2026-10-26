@@ -969,24 +969,24 @@ export default function AdminAccountsPage() {
       {/* 5 YILLIK GERİYE DÖNÜK TAKVİM & EKSTRE MODALI */}
       {/* ------------------------------------------------------------- */}
       {activeCalendarAccount && activeYearSummary && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in-50 overflow-y-auto">
-          <div className="relative w-full max-w-5xl rounded-3xl bg-white shadow-2xl border border-slate-200 p-4 sm:p-6 space-y-5 my-auto max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in-50">
+          <div className="relative w-full max-w-5xl rounded-3xl bg-white shadow-2xl border border-slate-200 p-4 sm:p-6 space-y-5 my-auto max-h-[92vh] overflow-y-auto flex flex-col">
             
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex-shrink-0">
                   <Calendar className="w-6 h-6" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-mono font-bold text-slate-500">{activeCalendarAccount.code}</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                       {activeCalendarAccount.type === "TEDARIKCI" ? "Tedarikçi" : "Müşteri / Servis"}
                     </span>
                   </div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900">{activeCalendarAccount.name}</h2>
-                  <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 break-words">{activeCalendarAccount.name}</h2>
+                  <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
                     <span>Vergi No: {activeCalendarAccount.taxNo}</span>
                     <span>•</span>
                     <span>Tel: {activeCalendarAccount.phone}</span>
@@ -994,7 +994,7 @@ export default function AdminAccountsPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-auto">
+              <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
                 <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-right">
                   <span className="text-[10px] font-bold text-slate-500 uppercase block">Güncel Bakiye</span>
                   <span className={`text-base font-black font-mono ${
@@ -1037,9 +1037,9 @@ export default function AdminAccountsPage() {
             </div>
 
             {/* Yıl Seçim Sekmeleri (Son 5 Yıl: 2026 - 2022) */}
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-                <span className="text-xs font-bold text-slate-500 mr-2 flex items-center gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto py-1 max-w-full">
+                <span className="text-xs font-bold text-slate-500 mr-2 flex items-center gap-1 whitespace-nowrap">
                   <History className="w-3.5 h-3.5" />
                   <span>Dönem Seçimi:</span>
                 </span>
@@ -1053,9 +1053,9 @@ export default function AdminAccountsPage() {
                         setCalendarSelectedYear(yr);
                         setCalendarSelectedMonth(null);
                       }}
-                      className={`px-4 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 whitespace-nowrap ${
                         isSelected
-                          ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20 scale-105"
+                          ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
                           : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200"
                       }`}
                     >
@@ -1118,9 +1118,9 @@ export default function AdminAccountsPage() {
 
             {/* 12 Aylık Takvim Görünümü (Grid) */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <CalendarDays className="w-4 h-4 text-indigo-600" />
+                  <CalendarDays className="w-4 h-4 text-indigo-600 flex-shrink-0" />
                   <span>{calendarSelectedYear} Yılı 12 Aylık Hareket Takvimi (Aya Tıklayarak Detayını Açın)</span>
                 </span>
                 {calendarSelectedMonth !== null && (
@@ -1190,7 +1190,7 @@ export default function AdminAccountsPage() {
             </div>
 
             {/* Detaylı Hareketler Tablosu (Scrollable) */}
-            <div className="flex-1 overflow-hidden flex flex-col space-y-2 border-t border-slate-100 pt-3">
+            <div className="flex flex-col space-y-2 border-t border-slate-100 pt-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-black text-slate-900">
@@ -1200,8 +1200,8 @@ export default function AdminAccountsPage() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="relative w-48 sm:w-60">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 sm:w-60 min-w-[160px]">
                     <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-slate-400" />
                     <Input
                       placeholder="Evrak, parça veya açıklama..."
@@ -1225,7 +1225,7 @@ export default function AdminAccountsPage() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto max-h-64 border border-slate-200 rounded-2xl">
+              <div className="overflow-x-auto overflow-y-auto max-h-64 border border-slate-200 rounded-2xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 font-bold text-slate-600">
                     <tr>
@@ -1313,7 +1313,7 @@ export default function AdminAccountsPage() {
 
             {/* Alt Kısım Hızlı Butonlar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   onClick={() => {
@@ -1372,7 +1372,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {deductModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700">
@@ -1477,7 +1477,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {resetModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700">
@@ -1563,7 +1563,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {paymentModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
               <div>
                 <span className="text-xs font-mono font-bold text-slate-500">{paymentModalAccount.code}</span>
@@ -1651,7 +1651,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {editModalAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <span className="text-xs font-mono font-bold text-slate-500">{editModalAccount.code}</span>
@@ -1678,7 +1678,7 @@ export default function AdminAccountsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Cari Tipi</label>
                   <select
@@ -1702,7 +1702,7 @@ export default function AdminAccountsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Telefon</label>
                   <Input
@@ -1749,7 +1749,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Yeni Cari Kart Aç</h3>
@@ -1776,7 +1776,7 @@ export default function AdminAccountsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Cari Tipi</label>
                   <select
@@ -1801,7 +1801,7 @@ export default function AdminAccountsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Telefon</label>
                   <Input
@@ -1849,7 +1849,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {deleteModalTx && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-rose-200 p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl border border-rose-200 p-6 sm:p-8 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">
@@ -1969,7 +1969,7 @@ export default function AdminAccountsPage() {
       {/* ------------------------------------------------------------- */}
       {deleteAccountTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl bg-white shadow-2xl border border-rose-200 p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl border border-rose-200 p-6 sm:p-8 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">

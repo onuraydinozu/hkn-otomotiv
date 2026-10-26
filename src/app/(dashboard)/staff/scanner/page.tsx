@@ -649,7 +649,7 @@ export default function StaffScannerPage() {
               </div>
 
               {/* Seçim Sekmeleri */}
-              <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
+              <div className="flex flex-col sm:flex-row rounded-xl bg-slate-100 p-1 text-xs font-bold gap-1">
                 <button
                   type="button"
                   onClick={() => setMatchMode("NEW_PART")}
@@ -767,7 +767,7 @@ export default function StaffScannerPage() {
                       <Building2 className="w-3.5 h-3.5 text-slate-600" />
                       Stoğun Ekleneceği Şube:
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => setNewCardForm({ ...newCardForm, targetBranch: "HKN" })}
@@ -887,7 +887,7 @@ export default function StaffScannerPage() {
       {/* Şube Seçim Uyarısı ve Onay Modalı */}
       {isBranchSelectModalOpen && activePart && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg max-h-[90vh] overflow-y-auto w-full shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95 duration-150">
             {/* Modal Başlık */}
             <div className="flex items-start justify-between">
               <div className="space-y-1">

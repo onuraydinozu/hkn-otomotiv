@@ -441,7 +441,7 @@ export default function SettingsProfilePage() {
 
           {/* Admin Pending Requests Badge / Tab Switcher */}
           {isAdmin && (
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
               <button
                 onClick={() => setActiveTab("profile")}
                 className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${

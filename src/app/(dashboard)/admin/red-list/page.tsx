@@ -318,7 +318,7 @@ export default function RedListPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
             <span className="text-xs font-bold text-slate-500">Kritik Eşik Seviyesi:</span>
             {[
               { val: 1, label: "Stok ≤ 1 (Acil)" },

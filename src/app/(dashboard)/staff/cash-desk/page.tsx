@@ -644,7 +644,7 @@ export default function StaffCashDeskPage() {
       {/* ───────────────────────────────────────────────────────────── */}
       {activeModal === "ODEME" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Ödeme Ekle</h3>
@@ -765,7 +765,7 @@ export default function StaffCashDeskPage() {
       {/* ───────────────────────────────────────────────────────────── */}
       {activeModal === "GUN_SONU" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Gün Sonu Ekle</h3>
@@ -791,7 +791,7 @@ export default function StaffCashDeskPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Nakit Kasa Toplamı (TL)</label>
                   <Input
@@ -860,7 +860,7 @@ export default function StaffCashDeskPage() {
       {/* ───────────────────────────────────────────────────────────── */}
       {activeModal === "BAKIYE_DUS" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Bakiye Düş</h3>
@@ -962,7 +962,7 @@ export default function StaffCashDeskPage() {
       {/* ───────────────────────────────────────────────────────────── */}
       {activeModal === "MASRAF" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
+          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Dükkan Masrafı Düş</h3>
@@ -991,7 +991,7 @@ export default function StaffCashDeskPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Masraf Kategorisi</label>
                   <select
@@ -1061,7 +1061,7 @@ export default function StaffCashDeskPage() {
       {/* ───────────────────────────────────────────────────────────── */}
       {deleteTargetMovement && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-sm rounded-3xl liquid-glass-modal p-6 space-y-5 border border-rose-200">
+          <div className="relative w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 space-y-5 border border-rose-200">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-rose-100 text-rose-700">

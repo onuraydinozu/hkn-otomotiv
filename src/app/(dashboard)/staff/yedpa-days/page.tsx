@@ -461,10 +461,20 @@ export default function YedpaDaysPage() {
       await deletePartFromDb(part.id);
       setCatalog((prev) => prev.filter((p) => p.id !== part.id));
 
-      const updatedStocks = { ...yedpaStocks };
-      delete updatedStocks[part.id];
-      setYedpaStocks(updatedStocks);
-      localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(updatedStocks));
+      const updatedHkn = { ...hknStocks };
+      delete updatedHkn[part.id];
+      setHknStocks(updatedHkn);
+      writeStorageMap(HKN_STORAGE_KEY, updatedHkn);
+
+      const updatedYedpa = { ...yedpaStocks };
+      delete updatedYedpa[part.id];
+      setYedpaStocks(updatedYedpa);
+      writeStorageMap(YEDPA_STORAGE_KEY, updatedYedpa);
+
+      const updatedSaliCuma = { ...saliCumaStocks };
+      delete updatedSaliCuma[part.id];
+      setSaliCumaStocks(updatedSaliCuma);
+      writeStorageMap(SALI_CUMA_STORAGE_KEY, updatedSaliCuma);
 
       if (activePart?.id === part.id) setActivePart(null);
 
@@ -1233,7 +1243,7 @@ export default function YedpaDaysPage() {
       </div>
 
       {/* SEKMELER: STOK LİSTESİ / GELEN ÜRÜNLER GEÇMİŞİ */}
-      <div className="flex items-center gap-3 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 pb-2">
         <button
           type="button"
           onClick={() => setActiveTab("STOCK")}
@@ -1691,7 +1701,7 @@ export default function YedpaDaysPage() {
       {/* GELEN ÜRÜN GİRİŞİ MODALI */}
       {isArrivalModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5 bg-white shadow-2xl border border-slate-200">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5 bg-white shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold mb-1">
@@ -1733,7 +1743,7 @@ export default function YedpaDaysPage() {
               </div>
 
               {/* Gün ve Miktar */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-slate-700">Sevkiyat Günü *</label>
@@ -1787,7 +1797,7 @@ export default function YedpaDaysPage() {
               </div>
 
               {/* Tarih ve İrsaliye No */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Sevkiyat Tarihi *</label>
                   <Input
@@ -1856,7 +1866,7 @@ export default function YedpaDaysPage() {
       {/* YENİ ÜRÜN TANIMLAMA MODALI */}
       {isAddPartModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in-50">
-          <div className="relative w-full max-w-lg rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5 bg-white shadow-2xl border border-slate-200">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5 bg-white shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-lg font-black text-slate-900">Yedpa İçin Yeni Parça Tanımla</h3>
@@ -1883,7 +1893,7 @@ export default function YedpaDaysPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">OEM / Barkod No *</label>
                   <Input
@@ -1906,7 +1916,7 @@ export default function YedpaDaysPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Satış Fiyatı (₺)</label>
                   <Input
@@ -1941,7 +1951,7 @@ export default function YedpaDaysPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Kategori</label>
                   <Input
