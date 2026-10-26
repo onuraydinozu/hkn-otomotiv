@@ -160,16 +160,68 @@ export async function recordBalanceDeduction(params: {
   return movement;
 }
 
-export function deleteCashMovement(id: string): boolean {
+export interface DeletedCashMovementLog {
+  id: string;
+  movement: CashMovement;
+  deletedAt: string;
+  deletedBy: string;
+}
+
+const DELETED_CASH_KEY = "hkn_deleted_cash_movements_log";
+
+export function getDeletedCashMovementsLog(): DeletedCashMovementLog[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(DELETED_CASH_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+export function deleteCashMovement(id: string, deletedBy: string = "Yönetici"): boolean {
   if (typeof window === "undefined") return false;
   try {
     const list = getCashMovements();
+    const target = list.find((m) => m.id === id);
     const updated = list.filter((m) => m.id !== id);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+
+    if (target) {
+      const logEntry: DeletedCashMovementLog = {
+        id: target.id,
+        movement: target,
+        deletedAt: new Date().toISOString(),
+        deletedBy,
+      };
+      const prevLogs = getDeletedCashMovementsLog().filter((l) => l.id !== target.id);
+      localStorage.setItem(DELETED_CASH_KEY, JSON.stringify([logEntry, ...prevLogs]));
+    }
+
     window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
     return true;
   } catch (e) {
     console.error("Delete cash movement error:", e);
+    return false;
+  }
+}
+
+export function restoreDeletedCashMovement(id: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const logs = getDeletedCashMovementsLog();
+    const target = logs.find((l) => l.id === id);
+    if (!target) return false;
+
+    const currentMovements = getCashMovements().filter((m) => m.id !== id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([target.movement, ...currentMovements]));
+    localStorage.setItem(DELETED_CASH_KEY, JSON.stringify(logs.filter((l) => l.id !== id)));
+
+    window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
+    return true;
+  } catch {
     return false;
   }
 }

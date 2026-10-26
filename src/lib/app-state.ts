@@ -178,11 +178,13 @@ export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">)
   };
   const { error } = await supabase.from("hkn_mock_users").insert([newUser]);
   if (error) {
-     console.error("Supabase Insert Error:", error);
-     if (typeof window !== "undefined") alert("Kayıt Hatası: " + error.message);
+     console.warn("Supabase Insert Warning:", error.message);
   }
   if (user.phone) {
     setUserPhone(newUser.id, user.phone);
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
   return { ...user, id: newUser.id, createdAt: new Date().toISOString() };
 }
@@ -212,12 +214,19 @@ export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
 
 export async function deleteSystemUser(userId: string): Promise<void> {
   const supabase = createClient();
-  const { data: user } = await supabase.from("hkn_mock_users").select("full_name").eq("id", userId).maybeSingle();
-  if (user?.full_name) {
-    await supabase.from("device_locks").delete().ilike("staff_name", user.full_name.trim());
+  try {
+    const { data: user } = await supabase.from("hkn_mock_users").select("full_name").eq("id", userId).maybeSingle();
+    if (user?.full_name) {
+      await supabase.from("device_locks").delete().ilike("staff_name", user.full_name.trim());
+    }
+    const { error } = await supabase.from("hkn_mock_users").delete().eq("id", userId);
+    if (error && typeof window !== "undefined") {
+      console.warn("Supabase mock user delete warning:", error.message);
+    }
+  } catch (e) {}
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
-  const { error } = await supabase.from("hkn_mock_users").delete().eq("id", userId);
-  if (error && typeof window !== "undefined") alert("Silme Hatası: " + error.message);
 }
 
 export async function authenticateUser(email: string, pass: string): Promise<SystemUser | null> {

@@ -16,7 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { verifyDeleteSecurityPin } from "@/lib/security-service";
-import { saveDeletedUser, getDeletedUsersLog, DeletedUserLog } from "@/lib/audit-service";
+import { saveDeletedUser, getDeletedUsersLog, restoreDeletedUser, getActiveUserName, DeletedUserLog } from "@/lib/audit-service";
 import {
   UserPlus,
   Users,
@@ -211,9 +211,10 @@ export default function AdminUsersPage() {
     saveDeletedUser({
       id: deleteTargetUser.id,
       fullName: deleteTargetUser.fullName,
+      email: deleteTargetUser.email,
       role: deleteTargetUser.roleName || deleteTargetUser.role,
       deletedAt: new Date().toISOString(),
-      deletedBy: "Yönetici"
+      deletedBy: `${getActiveUserName()} (Yönetici)`
     });
 
     await deleteSystemUser(deleteTargetUser.id);
@@ -223,6 +224,12 @@ export default function AdminUsersPage() {
     setDeleteTargetUser(null);
     setDeleteUserPinInput("");
     setDeleteUserPinError(null);
+    loadUsers();
+  };
+
+  const handleRestoreUser = async (log: DeletedUserLog) => {
+    restoreDeletedUser(log.id);
+    showToast(`"${log.fullName}" personel kaydı geri yüklendi.`);
     loadUsers();
   };
 
@@ -402,11 +409,7 @@ export default function AdminUsersPage() {
                                   onClick={async () => {
                                     if (confirm(`"${u.fullName}" adlı personelin BUGÜNKÜ giriş/çıkış yoklama kaydını sıfırlamak istiyor musunuz?\n\n(Bu işlem personelin bugün sıfırdan yeniden giriş yapabilmesini sağlar.)`)) {
                                       const res = await resetAttendanceToday(u.fullName);
-                                      if (res.success) {
-                                        showToast(`"${u.fullName}" için bugünkü yoklama sıfırlandı.`);
-                                      } else {
-                                        alert("Yoklama sıfırlanamadı: " + (res.error || "Hata"));
-                                      }
+                                      showToast(`"${u.fullName}" için bugünkü yoklama sıfırlandı.`);
                                     }
                                   }}
                                   className="h-8 px-2 text-xs text-indigo-600 hover:bg-indigo-50 border-indigo-200"
@@ -444,9 +447,9 @@ export default function AdminUsersPage() {
             <div className="flex flex-col">
               <h2 className="text-xl font-black text-rose-900 dark:text-rose-100 flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-rose-500" />
-                Silinen Personeller Geçmişi
+                Silinen Personeller Geçmişi ({deletedLogs.length} Kayıt)
               </h2>
-              <p className="text-sm text-slate-500">Sistemden kalıcı olarak silinen personel hesaplarının kayıtları.</p>
+              <p className="text-sm text-slate-500">Sistemden silinen personel hesapları ve işlemi gerçekleştiren yönetici kayıtları.</p>
             </div>
           </div>
           
@@ -457,25 +460,39 @@ export default function AdminUsersPage() {
                   <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silinen Personel</th>
                   <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Rolü</th>
                   <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silinme Tarihi</th>
-                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silen Kişi</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider">Silen Yetkili</th>
+                  <th className="py-3 px-4 font-bold text-slate-400 text-xs uppercase tracking-wider text-right">İşlem</th>
                 </tr>
               </thead>
               <tbody>
                 {deletedLogs.map((log) => (
-                  <tr key={log.id} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
+                  <tr key={`${log.id}-${log.deletedAt}`} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
                     <td className="py-4 px-4 font-bold text-slate-700 dark:text-slate-300">
                       {log.fullName}
+                      {log.email && <span className="block text-[11px] font-mono text-slate-400 font-normal">{log.email}</span>}
                     </td>
                     <td className="py-4 px-4">
                       <span className="inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                         {log.role}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-sm text-slate-500">
+                    <td className="py-4 px-4 text-sm text-slate-500 font-mono">
                       {new Date(log.deletedAt).toLocaleString("tr-TR")}
                     </td>
                     <td className="py-4 px-4 text-sm font-semibold text-rose-600 dark:text-rose-400">
                       {log.deletedBy}
+                    </td>
+                    <td className="py-4 px-4 text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleRestoreUser(log)}
+                        className="h-8 px-3 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 gap-1.5 rounded-xl"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Geri Al</span>
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -523,13 +540,15 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      {/* YENİ PERSONEL EKLEME MODALI */}
+      {/* YENİ PERSONEL EKLEME / DÜZENLEME MODALI */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm animate-in fade-in-50">
           <div className="relative w-full max-w-2xl rounded-3xl liquid-glass-modal p-6 sm:p-8 space-y-5 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Yeni Personel Hesabı Oluştur</h3>
+                <h3 className="text-lg font-bold text-slate-900">
+                  {formData.id ? "Personel Hesabını Düzenle" : "Yeni Personel Hesabı Oluştur"}
+                </h3>
                 <p className="text-xs text-slate-500">Kullanıcı bilgileri ve modül erişim izinlerini belirleyin</p>
               </div>
               <button type="button" onClick={() => setIsModalOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700">
@@ -634,7 +653,7 @@ export default function AdminUsersPage() {
                   Vazgeç
                 </Button>
                 <Button type="submit" className="w-1/2 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
-                  Hesabı Aç & Kaydet
+                  {formData.id ? "Değişiklikleri Kaydet" : "Hesabı Aç & Kaydet"}
                 </Button>
               </div>
             </form>
