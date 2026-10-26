@@ -8,8 +8,8 @@ export async function updateSession(request: NextRequest) {
       request,
     });
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://fallback-url.supabase.co";
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "fallback_anon_key";
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://zfhmhfnamatpnuskpjiw.supabase.co";
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "sb_publishable_2DVbk8F8QbxYnuzSX9XCKw_f5F-Viev";
 
     // Eğer ortam değişkenleri girilmemişse hiç Supabase'e bağlanmaya çalışma, direkt demo role geç
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
