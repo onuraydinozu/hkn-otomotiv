@@ -32,6 +32,13 @@ import {
   Monitor,
   Layers,
   ArrowRight,
+  Search,
+  Command,
+  Check,
+  Sparkles,
+  ChevronDown,
+  Compass,
+  Home,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import { UserPermissions } from "@/lib/app-state";
@@ -55,6 +62,86 @@ const ALL_NAV_ITEMS = [
   { title: "Cari Hesaplar",            href: "/admin/accounts", icon: Building2,      permKey: "accounts" as keyof UserPermissions, adminOnly: true },
   { title: "Personel ve Yetkiler",     href: "/admin/users",    icon: Users,          permKey: "users" as keyof UserPermissions, adminOnly: true },
   { title: "Profil & Ayarlar",         href: "/settings",       icon: Settings,       permKey: "counter" as keyof UserPermissions },
+];
+
+export interface NovaWorkspace {
+  id: string;
+  name: string;
+  shortName: string;
+  icon: any;
+  items: Array<{
+    title: string;
+    href: string;
+    icon: any;
+    permKey: keyof UserPermissions;
+    adminOnly?: boolean;
+    description?: string;
+  }>;
+}
+
+const NOVA_WORKSPACES: NovaWorkspace[] = [
+  {
+    id: "sales",
+    name: "Satış & Kasa",
+    shortName: "Satış",
+    icon: Store,
+    items: [
+      { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter", icon: Store, permKey: "counter" as keyof UserPermissions, description: "Tezgah satış ve hızlı parça sorgu konsolu" },
+      { title: "Kasa & Cari İşlemleri", href: "/staff/cash-desk", icon: Wallet, permKey: "counter" as keyof UserPermissions, description: "Nakit/kart tahsilat, bakiye düşümü ve gün sonu" },
+    ],
+  },
+  {
+    id: "warehouse",
+    name: "Depo & Mal Kabul",
+    shortName: "Depo",
+    icon: QrCode,
+    items: [
+      { title: "Barkodlu Stok Girişi", href: "/staff/scanner", icon: QrCode, permKey: "scanner" as keyof UserPermissions, description: "El terminali ile stok girişi ve yeni kart tanımlama" },
+      { title: "Depo Stok Sayımı", href: "/staff/audit", icon: EyeOff, permKey: "audit_staff" as keyof UserPermissions, description: "Saha personeli kör sayım veri giriş ekranı" },
+      { title: "Sayım Farkları & Varyans", href: "/admin/audit", icon: FileSpreadsheet, permKey: "audit_admin" as keyof UserPermissions, description: "Kör sayım fark denetimi ve stok eşitleme" },
+    ],
+  },
+  {
+    id: "branches",
+    name: "Yedpa Şubeleri",
+    shortName: "Şubeler",
+    icon: Building2,
+    items: [
+      { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa", icon: Store, permKey: "yedpa" as keyof UserPermissions, description: "Yedpa ticaret merkezi şube envanter ekranı" },
+      { title: "Yedpa Salı - Cuma Şube", href: "/staff/yedpa-days", icon: CalendarDays, permKey: "yedpa" as keyof UserPermissions, description: "Salı ve Cuma günleri sevkiyat & özel stok dökümü" },
+    ],
+  },
+  {
+    id: "inventory",
+    name: "Stok & Tedarik",
+    shortName: "Envanter",
+    icon: Package,
+    items: [
+      { title: "Stok Listesi & Envanter", href: "/admin/inventory", icon: Package, permKey: "inventory" as keyof UserPermissions, description: "Tüm şubeler birleşik stok, maliyet ve satış fiyatı" },
+      { title: "Kritik Stoklar (Sipariş)", href: "/admin/red-list", icon: Flame, permKey: "red_list" as keyof UserPermissions, description: "Kritik seviye altındaki parçalar ve tedarikçi siparişi" },
+    ],
+  },
+  {
+    id: "staff",
+    name: "Personel & Yoklama",
+    shortName: "Personel",
+    icon: Users,
+    items: [
+      { title: "Personel QR & Selfie", href: "/staff/attendance", icon: Fingerprint, permKey: "counter" as keyof UserPermissions, description: "Hızlı karekod ve yüz selfie doğrulama terminali" },
+      { title: "Canlı Yoklama (Yönetici)", href: "/admin/attendance", icon: Clock, permKey: "users" as keyof UserPermissions, description: "Ekip çalışma süreleri, mesai saatleri ve harita konumu" },
+      { title: "Personel ve Yetkiler", href: "/admin/users", icon: Users, permKey: "users" as keyof UserPermissions, adminOnly: true, description: "Sistem personeli, şifreler ve modül yetkileri" },
+    ],
+  },
+  {
+    id: "admin",
+    name: "Cari & Ayarlar",
+    shortName: "Yönetim",
+    icon: Settings,
+    items: [
+      { title: "Cari Hesaplar", href: "/admin/accounts", icon: Building2, permKey: "accounts" as keyof UserPermissions, adminOnly: true, description: "Servis ve tedarikçilerin borç/alacak 5 yıllık ekstresi" },
+      { title: "Profil & Ayarlar", href: "/settings", icon: Settings, permKey: "counter" as keyof UserPermissions, description: "Güvenlik şifresi, 2FA ve arayüz tasarım seçimi" },
+    ],
+  },
 ];
 
 function readPermissionsCookie(): UserPermissions | null {
@@ -135,6 +222,38 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isAuthSynced, setIsAuthSynced] = useState<boolean>(false);
   const [uiMode, setUiMode] = useState<UiDesignMode>("classic");
   const [novaLauncherOpen, setNovaLauncherOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandSearchQuery, setCommandSearchQuery] = useState("");
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState("");
+
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setCurrentTime(
+        now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      );
+    };
+    updateClock();
+    const interval = setInterval(updateClock, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Global ⌘K / Ctrl+K ve Escape dinleyicisi
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+      if (e.key === "Escape") {
+        setCommandPaletteOpen(false);
+        setNovaLauncherOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -318,135 +437,285 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // TASARIM 2: YENİ NESİL PLAZA & MOBİL DOCK KOMUTA MERKEZİ (NOVA ARCHITECTURE)
   // ═══════════════════════════════════════════════════════════════════════════
   if (uiMode === "nova") {
+    // Kullanıcının izinli olduğu modüllere göre çalışma alanlarını filtrele
+    const permittedWorkspaces = NOVA_WORKSPACES.map((ws) => {
+      const permittedItems = ws.items.filter((item) =>
+        visibleNavItems.some((v) => v.href === item.href)
+      );
+      return { ...ws, items: permittedItems };
+    }).filter((ws) => ws.items.length > 0);
+
+    // Aktif çalışma alanını belirle (mevcut pathname'e göre)
+    const detectedWorkspace = permittedWorkspaces.find((ws) =>
+      ws.items.some((item) => pathname.startsWith(item.href))
+    );
+    const activeWorkspace = (activeWorkspaceId && permittedWorkspaces.find((w) => w.id === activeWorkspaceId))
+      || detectedWorkspace
+      || permittedWorkspaces[0];
+
     const currentItem = ALL_NAV_ITEMS.find((item) => pathname.startsWith(item.href)) || ALL_NAV_ITEMS[0];
 
+    // ⌘K Komut paleti arama filtrelemesi
+    const filteredCommandItems = visibleNavItems.filter((item) => {
+      if (!commandSearchQuery.trim()) return true;
+      const q = commandSearchQuery.toLowerCase();
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.href.toLowerCase().includes(q)
+      );
+    });
+
     return (
-      <div className="min-h-screen bg-[#0d1117] text-slate-100 flex flex-col relative selection:bg-orange-500 selection:text-white">
+      <div className="min-h-screen hkn-nova-canvas text-slate-900 flex flex-col relative selection:bg-orange-500 selection:text-white">
         <BarcodeListener onScan={handleGlobalScan} />
 
-        {/* ── DESKTOP ÜST KOMUTA GÜVERTESİ (COMMAND DECK) ── */}
-        <header className="hidden lg:block sticky top-0 z-40 bg-[#161b22]/95 backdrop-blur-xl border-b border-slate-800 shadow-xl">
-          {/* Üst Ana Bar: Logo + Sistem Durumu + Kullanıcı & Tasarım Değiştirici */}
-          <div className="max-w-[1700px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-600 flex items-center justify-center text-white shadow-lg shadow-orange-500/25">
+        {/* ── DESKTOP ÜST KOMUTA GÜVERTESİ (COMMAND DECK - ÇOK KATMANLI PLAZA MİMARİSİ) ── */}
+        <header className="hidden lg:block sticky top-0 z-40 bg-[#0E131F] text-slate-100 border-b border-slate-800/80 shadow-2xl">
+          {/* KATMAN 1: ANA KOMUTA VE ARAMA BARI (Height: 68px) */}
+          <div className="max-w-[1720px] mx-auto px-6 h-[68px] flex items-center justify-between gap-6 border-b border-slate-800/60">
+            {/* Sol: Logo & Plaza Rozeti & Ekmek Kırıntısı */}
+            <div className="flex items-center gap-5 min-w-0">
+              <Link href="/staff/counter" className="flex items-center gap-3.5 group flex-shrink-0">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#FF5400] via-amber-500 to-rose-600 flex items-center justify-center text-white shadow-lg shadow-orange-500/25 group-hover:scale-105 transition-transform">
                   <Wrench className="w-5 h-5 stroke-[2.5]" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-black tracking-wider text-white">HKN OTOMOTİV</span>
-                    <span className="px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-400 border border-orange-500/30 text-[10px] font-black uppercase tracking-widest">
-                      KOMUTA MERKEZİ
+                    <span className="text-base font-black tracking-wider text-white font-sans">
+                      HKN <span className="text-[#FF5400]">OTOMOTİV</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 text-orange-400 text-[10px] font-black uppercase tracking-widest">
+                      PLAZA v2
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-400 font-medium">B2B Yedek Parça & Plaza Yönetim Sistemi</div>
+                  <div className="text-[11px] text-slate-400 font-medium tracking-wide">
+                    Yedek Parça Komuta Konsolu
+                  </div>
                 </div>
+              </Link>
+
+              {/* Breadcrumb / Mevcut Modül Yolu */}
+              <div className="hidden xl:flex items-center gap-2 pl-4 border-l border-slate-800 text-xs text-slate-400">
+                <span className="text-slate-500">Çalışma Alanı:</span>
+                <span className="px-2 py-0.5 rounded-lg bg-slate-800/80 text-orange-400 font-bold border border-slate-700/60">
+                  {activeWorkspace?.name || "Ana Panel"}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                <span className="text-slate-200 font-semibold truncate max-w-[200px]">
+                  {currentItem.title}
+                </span>
               </div>
             </div>
 
-            {/* Sağ Araçlar & Profil */}
-            <div className="flex items-center gap-3">
-              {/* Tasarım Değiştirme Butonu (Klasik Arayüze Geç) */}
+            {/* Orta: ⌘K Hızlı Komut & Arama Çubuğu */}
+            <div className="flex-1 max-w-md mx-4">
               <button
                 type="button"
-                onClick={() => setUiDesignMode("classic")}
-                className="px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-2 active:scale-95"
-                title="Tasarım 1 (Klasik Sol Menü) görünümüne geç"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="w-full h-10 px-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/80 flex items-center justify-between text-xs transition-all shadow-inner group active:scale-[0.99]"
+                title="Hızlı komut paletini aç (Kısayol: Ctrl + K veya ⌘K)"
               >
-                <Palette className="w-4 h-4 text-orange-400" />
-                <span>Klasik Tasarıma Geç</span>
+                <span className="flex items-center gap-2.5">
+                  <Search className="w-4 h-4 text-orange-400 group-hover:scale-110 transition-transform" />
+                  <span className="font-medium text-slate-300">Modül veya işlem ara...</span>
+                </span>
+                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 font-bold shadow-xs">
+                  <span>Ctrl</span>
+                  <span>K</span>
+                </span>
               </button>
+            </div>
+
+            {/* Sağ: Saat & Ping & Tasarım Değiştirici & Kullanıcı */}
+            <div className="flex items-center gap-3.5 flex-shrink-0">
+              {/* Canlı Plaza Saati */}
+              {currentTime && (
+                <div className="hidden 2xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-mono text-slate-300">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{currentTime}</span>
+                </div>
+              )}
 
               {/* Supabase Bulut Veritabanı Canlı Ping Badge */}
               <div
                 onClick={runDatabasePing}
                 title="Canlı Veritabanı Gecikme Süresi (Yenilemek için tıklayın)"
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0d1117] border border-slate-800 text-xs cursor-pointer hover:border-slate-700 transition-colors"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs cursor-pointer hover:border-slate-700 transition-colors select-none"
               >
                 <span className={`w-2 h-2 rounded-full ${dbHealth.isOnline ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-rose-500 animate-ping"}`} />
-                <span className="text-[11px] font-mono text-slate-300 font-semibold">
-                  {dbHealth.isOnline ? `${dbHealth.latencyMs || 8} ms` : "Offline"}
+                <span className="text-[11px] font-mono text-slate-300 font-bold">
+                  {dbHealth.isOnline ? `${dbHealth.latencyMs || 8} ms` : "Bağlantı Yok"}
                 </span>
               </div>
 
-              {/* Kullanıcı Rozeti */}
-              <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-slate-700 to-slate-800 border border-slate-600 flex items-center justify-center text-xs font-black text-white">
-                  {userInitials}
-                </div>
-                <div className="text-left text-xs">
-                  <div className="font-bold text-slate-200 leading-tight">
-                    {userRole === "admin" ? "Yönetici" : "Personel"}
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-mono">Çevrimiçi</div>
-                </div>
-              </div>
-
-              {/* Çıkış Yap */}
+              {/* 1-Click Tasarım Değiştirme Butonu (Klasik Arayüze Geç) */}
               <button
                 type="button"
-                onClick={handleLogout}
-                className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 border border-transparent hover:border-rose-800/50 transition-all ml-1"
-                title="Sistemden Çıkış Yap"
+                onClick={() => setUiDesignMode("classic")}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-slate-800 to-slate-800/90 hover:from-slate-700 hover:to-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-2 active:scale-95 group"
+                title="Tasarım 1 (Klasik Kurumsal Sol Menü) görünümüne geç"
               >
-                <LogOut className="w-4 h-4" />
+                <Palette className="w-4 h-4 text-orange-400 group-hover:rotate-12 transition-transform" />
+                <span>Klasik Tasarıma Geç</span>
+              </button>
+
+              {/* Kullanıcı Rozeti & Çıkış */}
+              <div className="flex items-center gap-2 pl-3 border-l border-slate-800">
+                <Link
+                  href="/settings"
+                  className="flex items-center gap-2 p-1.5 pr-3 rounded-xl hover:bg-slate-800/80 transition-colors"
+                  title="Profil ve Ayarları Aç"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-orange-500 to-rose-600 border border-orange-400/40 flex items-center justify-center text-xs font-black text-white shadow-sm">
+                    {userInitials}
+                  </div>
+                  <div className="text-left text-xs hidden sm:block">
+                    <div className="font-bold text-slate-200 leading-tight">
+                      {userRole === "admin" ? "Yönetici" : "Personel"}
+                    </div>
+                    <div className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Çevrimiçi
+                    </div>
+                  </div>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 border border-transparent hover:border-rose-800/50 transition-all"
+                  title="Sistemden Güvenli Çıkış Yap"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* KATMAN 2: KATEGORİZE ÇALIŞMA ALANLARI SEKMELERİ (SIFIR YATAY KAYDIRMA) */}
+          <div className="bg-[#121826] px-6">
+            <div className="max-w-[1720px] mx-auto flex items-center justify-between gap-4">
+              <nav className="flex items-center gap-1.5 py-1.5 overflow-visible">
+                {permittedWorkspaces.map((ws) => {
+                  const isCurrentWs = activeWorkspace?.id === ws.id;
+                  const Icon = ws.icon;
+                  return (
+                    <button
+                      key={ws.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveWorkspaceId(ws.id);
+                        // Eğer mevcut sayfa bu çalışma alanında değilse, çalışma alanının ilk izinli sayfasına geç
+                        if (!ws.items.some((it) => pathname.startsWith(it.href))) {
+                          const first = ws.items[0];
+                          if (first) router.push(first.href);
+                        }
+                      }}
+                      className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                        isCurrentWs
+                          ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25 font-black scale-[1.02]"
+                          : "text-slate-300 hover:text-white hover:bg-slate-800/80"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 stroke-[2.2]" />
+                      <span>{ws.name}</span>
+                      <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${
+                        isCurrentWs ? "bg-white/20 text-white font-extrabold" : "bg-slate-800 text-slate-400"
+                      }`}>
+                        {ws.items.length}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Sağ: Tüm Modüller Başlatıcı Butonu */}
+              <button
+                type="button"
+                onClick={() => setNovaLauncherOpen(true)}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold border border-slate-700 transition-all active:scale-95 flex-shrink-0"
+              >
+                <LayoutGrid className="w-4 h-4 text-orange-400" />
+                <span>Tüm Modüller</span>
               </button>
             </div>
           </div>
 
-          {/* Alt Yatay Modül Şeridi (Horizontal Ribbon) */}
-          <div className="border-t border-slate-800/80 bg-[#0d1117]/60">
-            <div className="max-w-[1700px] mx-auto px-6 flex items-center gap-1.5 overflow-x-auto py-2 custom-scrollbar">
-              {visibleNavItems.map((item) => {
-                const isActive = pathname.startsWith(item.href);
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex-shrink-0 ${
-                      isActive
-                        ? "bg-orange-500 text-white shadow-lg shadow-orange-500/25 font-black"
-                        : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60"
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 stroke-[2.2]" />
-                    <span>{item.title}</span>
-                    {item.href === "/staff/audit" && hasAuditRejection && (
-                      <span className="ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse">
-                        !
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
+          {/* KATMAN 3: SEÇİLİ ÇALIŞMA ALANININ ALT SAYFA ŞERİDİ (SUB-BAR) */}
+          <div className="bg-[#0A0E17] border-t border-slate-800/90 px-6 py-2.5">
+            <div className="max-w-[1720px] mx-auto flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-2 flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Modüller:</span>
+                </span>
+
+                {activeWorkspace?.items.map((item) => {
+                  const isActive = pathname.startsWith(item.href);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        isActive
+                          ? "bg-slate-800 text-white border border-orange-500/80 shadow-sm shadow-orange-500/10 font-extrabold"
+                          : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-slate-800/80"
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 ${isActive ? "text-orange-400" : "text-slate-500"}`} />
+                      <span>{item.title}</span>
+                      {item.href === "/staff/audit" && hasAuditRejection && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse">
+                          Yeniden Say!
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+
+              {/* Hızlı Kısayol Bilgisi */}
+              <div className="hidden xl:flex items-center gap-3 text-[11px] text-slate-400">
+                <span>HKN Otomotiv Kurumsal Komuta Konsolu</span>
+                <span className="w-1 h-1 rounded-full bg-slate-600" />
+                <span className="text-emerald-400 font-mono">Çevrimiçi & Aktif</span>
+              </div>
             </div>
           </div>
         </header>
 
         {/* ── MOBİL ÜST UYGULAMA BARI (APP BAR) ── */}
-        <header className="lg:hidden sticky top-0 z-40 bg-[#161b22]/95 backdrop-blur-xl border-b border-slate-800 px-4 h-15 flex items-center justify-between shadow-lg">
+        <header className="lg:hidden sticky top-0 z-40 bg-[#0E131F]/95 backdrop-blur-xl border-b border-slate-800 px-4 h-16 flex items-center justify-between shadow-lg text-white">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 to-rose-600 flex items-center justify-center text-white shadow-md shadow-orange-500/20">
               <Wrench className="w-4 h-4" />
             </div>
             <div>
               <span className="text-xs font-black tracking-wider text-white block">HKN KOMUTA</span>
-              <span className="text-[10px] text-orange-400 font-bold block truncate max-w-[130px]">
+              <span className="text-[10px] text-orange-400 font-bold block truncate max-w-[140px]">
                 {currentItem.title}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Arama Butonu */}
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white"
+              title="Arama Aç"
+            >
+              <Search className="w-4 h-4 text-orange-400" />
+            </button>
+
             {/* Hızlı Tasarım Değiştirici */}
             <button
               type="button"
               onClick={() => setUiDesignMode("classic")}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1.5"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1.5 active:scale-95"
             >
-              <Palette className="w-3 h-3 text-orange-400" />
+              <Palette className="w-3.5 h-3.5 text-orange-400" />
               <span>Klasik</span>
             </button>
 
@@ -454,7 +723,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <button
               type="button"
               onClick={handleLogout}
-              className="p-2 rounded-lg text-slate-400 hover:text-rose-400"
+              className="p-2 rounded-xl text-slate-400 hover:text-rose-400"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -463,13 +732,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Personel için Genel Yeniden Sayım Uyarısı */}
         {hasAuditRejection && pathname !== "/staff/audit" && (
-          <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 mt-4">
-            <div className="p-4 rounded-2xl bg-rose-950/80 border-2 border-rose-500 text-rose-200 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="max-w-[1720px] mx-auto w-full px-4 sm:px-6 mt-4">
+            <div className="p-4 rounded-2xl bg-rose-950/90 border-2 border-rose-500 text-rose-200 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-top-2">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="w-6 h-6 text-rose-400 flex-shrink-0 animate-bounce" />
                 <div className="text-xs">
                   <strong className="text-white font-black text-sm block">Yönetici Sayımı Reddetti & Yeniden Sayım İstedi!</strong>
-                  <span>Depo sayımında tutarsızlık tespit edildi. Lütfen ilgili rafı yeniden sayınız.</span>
+                  <span>Depo sayımında varyans/fark tespit edildi. Lütfen ilgili rafı baştan sayınız.</span>
                 </div>
               </div>
               <Link
@@ -482,13 +751,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         )}
 
-        {/* ── İÇERİK ALANI ── */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1700px] mx-auto w-full pb-28 lg:pb-12 text-slate-900 bg-slate-100/95 rounded-t-[32px] lg:rounded-none shadow-2xl mt-2 lg:mt-0">
+        {/* ── İÇERİK KANVASI (FULL WIDTH ERGONOMİK & AYDINLIK PLAZA ÇALIŞMA ALANI) ── */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1720px] mx-auto w-full pb-28 lg:pb-12 text-slate-900">
           {children}
         </main>
 
         {/* ── MOBİL SABİT ALT DOCK (TAB BAR - NATIVE APP FEEL) ── */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-[#161b22]/95 backdrop-blur-2xl border-t border-slate-800 z-50 h-16 px-2 flex items-center justify-around shadow-2xl">
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-[#0E131F]/95 backdrop-blur-2xl border-t border-slate-800 z-50 h-16 px-2 flex items-center justify-around shadow-2xl">
           {/* Tab 1: Satış */}
           <Link
             href="/staff/counter"
@@ -517,7 +786,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             onClick={() => setNovaLauncherOpen(true)}
             className="flex flex-col items-center justify-center -mt-5"
           >
-            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-600 text-white flex items-center justify-center shadow-lg shadow-orange-500/40 border-2 border-[#161b22] active:scale-95 transition-transform">
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-600 text-white flex items-center justify-center shadow-lg shadow-orange-500/40 border-2 border-[#0E131F] active:scale-95 transition-transform">
               <LayoutGrid className="w-6 h-6 stroke-[2.5]" />
             </div>
             <span className="text-[10px] font-black text-orange-400 mt-1">Modüller</span>
@@ -534,7 +803,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <span className="text-[10px]">Yoklama</span>
           </Link>
 
-          {/* Tab 5: Kasa / Ayarlar */}
+          {/* Tab 5: Kasa */}
           <Link
             href="/staff/cash-desk"
             className={`flex flex-col items-center justify-center flex-1 py-1 text-center ${
@@ -546,48 +815,186 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Link>
         </nav>
 
-        {/* ── MOBİL TÜM MODÜLLER LAUNCHER MODALI (FULL SCREEN APP GRID) ── */}
+        {/* ── ⌘K GLOBAL KOMUT VE ARAMA PALETİ (COMMAND PALETTE) ── */}
+        {commandPaletteOpen && (
+          <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4">
+            <div
+              className="absolute inset-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+              onClick={() => setCommandPaletteOpen(false)}
+            />
+            <div className="relative w-full max-w-2xl bg-[#0E131F] border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 text-white flex flex-col max-h-[80vh]">
+              {/* Arama Input Alanı */}
+              <div className="p-4 border-b border-slate-800 flex items-center gap-3">
+                <Search className="w-5 h-5 text-orange-400 flex-shrink-0" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={commandSearchQuery}
+                  onChange={(e) => setCommandSearchQuery(e.target.value)}
+                  placeholder="Modül adı, sayfa veya işlem yazın... (Örn: stok, barkod, yedpa, kasa)"
+                  className="w-full bg-transparent border-none text-sm text-white placeholder-slate-500 focus:outline-none font-medium"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCommandPaletteOpen(false)}
+                  className="px-2 py-1 rounded-lg bg-slate-800 text-[11px] font-mono text-slate-400 hover:text-white"
+                >
+                  ESC
+                </button>
+              </div>
+
+              {/* Sonuç Listesi */}
+              <div className="p-3 overflow-y-auto custom-scrollbar space-y-1">
+                <div className="px-3 py-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                  Sistem Modülleri ({filteredCommandItems.length})
+                </div>
+
+                {filteredCommandItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setCommandPaletteOpen(false)}
+                      className={`flex items-center justify-between p-3 rounded-2xl transition-all ${
+                        isActive
+                          ? "bg-orange-500 text-white font-bold"
+                          : "hover:bg-slate-800 text-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={`p-2 rounded-xl ${isActive ? "bg-white/20 text-white" : "bg-slate-800 text-orange-400"}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold">{item.title}</div>
+                          <div className={`text-[10px] ${isActive ? "text-orange-100" : "text-slate-400"}`}>{item.href}</div>
+                        </div>
+                      </div>
+                      <ChevronRight className={`w-4 h-4 ${isActive ? "text-white" : "text-slate-600"}`} />
+                    </Link>
+                  );
+                })}
+
+                {/* Hızlı Aksiyonlar */}
+                <div className="px-3 pt-3 pb-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                  Hızlı Aksiyonlar
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUiDesignMode("classic");
+                    setCommandPaletteOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-800 text-slate-300 transition-all text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-xl bg-slate-800 text-amber-400">
+                      <Palette className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Klasik Tasarıma Geçiş Yap</div>
+                      <div className="text-[10px] text-slate-400">Tasarım 1: Sol dikey menülü açık kurumsal arayüz</div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-orange-400 font-bold">Aktif Et →</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    runDatabasePing();
+                    setCommandPaletteOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-800 text-slate-300 transition-all text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-xl bg-slate-800 text-emerald-400">
+                      <Radio className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Veritabanı Canlılık Testi (Ping)</div>
+                      <div className="text-[10px] text-slate-400">Supabase bulut bağlantısını test et</div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-emerald-400 font-bold">{dbHealth.latencyMs || 8} ms</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── TÜM MODÜLLER LAUNCHER MODALI (GRID LAUNCHPAD) ── */}
         {novaLauncherOpen && (
-          <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
               className="absolute inset-0 bg-black/80 backdrop-blur-md animate-in fade-in"
               onClick={() => setNovaLauncherOpen(false)}
             />
-            <div className="relative bg-[#161b22] border-t border-slate-800 rounded-t-[32px] p-6 max-h-[85vh] overflow-y-auto custom-scrollbar shadow-2xl animate-in slide-in-from-bottom duration-300">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
+            <div className="relative w-full max-w-4xl bg-[#0E131F] border border-slate-800 rounded-[32px] p-6 sm:p-8 max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl animate-in zoom-in-95 duration-200 text-white">
+              <div className="flex items-center justify-between pb-5 border-b border-slate-800 mb-6">
                 <div>
-                  <h3 className="text-base font-black text-white">Tüm Sistem Modülleri</h3>
-                  <p className="text-xs text-slate-400">İstediğiniz modüle dokunarak anında geçiş yapın</p>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xl font-black text-white">HKN Plaza Modül Merkezi</h3>
+                    <span className="px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-400 text-xs font-bold">
+                      {visibleNavItems.length} Modül
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">Yetkili olduğunuz tüm operasyonel modüller</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setNovaLauncherOpen(false)}
-                  className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+                  className="p-2.5 rounded-2xl bg-slate-800 text-slate-400 hover:text-white transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pb-8">
-                {visibleNavItems.map((item) => {
-                  const isActive = pathname.startsWith(item.href);
-                  const Icon = item.icon;
+              {/* Kategorize Izgara */}
+              <div className="space-y-6">
+                {permittedWorkspaces.map((ws) => {
+                  const WsIcon = ws.icon;
                   return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setNovaLauncherOpen(false)}
-                      className={`p-4 rounded-2xl border transition-all flex flex-col items-start gap-2.5 ${
-                        isActive
-                          ? "bg-orange-500 border-orange-400 text-white shadow-lg shadow-orange-500/20 font-bold"
-                          : "bg-[#0d1117] border-slate-800 text-slate-200 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className={`p-2.5 rounded-xl ${isActive ? "bg-white/20 text-white" : "bg-slate-800 text-orange-400"}`}>
-                        <Icon className="w-5 h-5" />
+                    <div key={ws.id} className="space-y-3">
+                      <div className="flex items-center gap-2 text-xs font-black text-orange-400 uppercase tracking-wider">
+                        <WsIcon className="w-4 h-4" />
+                        <span>{ws.name}</span>
                       </div>
-                      <span className="text-xs font-bold leading-snug">{item.title}</span>
-                    </Link>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {ws.items.map((item) => {
+                          const isActive = pathname.startsWith(item.href);
+                          const Icon = item.icon;
+                          return (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={() => setNovaLauncherOpen(false)}
+                              className={`p-4 rounded-2xl border transition-all flex items-start gap-3.5 group ${
+                                isActive
+                                  ? "bg-gradient-to-tr from-orange-500 to-amber-500 border-orange-400 text-white shadow-lg shadow-orange-500/20"
+                                  : "bg-[#141B2B] border-slate-800 hover:border-slate-700 hover:bg-[#1A2337] text-slate-200"
+                              }`}
+                            >
+                              <div className={`p-2.5 rounded-xl flex-shrink-0 ${
+                                isActive ? "bg-white/20 text-white" : "bg-slate-800 text-orange-400 group-hover:scale-110 transition-transform"
+                              }`}>
+                                <Icon className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold leading-snug">{item.title}</div>
+                                {item.description && (
+                                  <div className={`text-[10px] mt-1 line-clamp-2 ${isActive ? "text-orange-100" : "text-slate-400"}`}>
+                                    {item.description}
+                                  </div>
+                                )}
+                              </div>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
