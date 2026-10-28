@@ -41,6 +41,9 @@ import {
   Home,
   Bell,
   KeyRound,
+  Copy,
+  CheckCircle2,
+  RefreshCw,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import {
@@ -48,6 +51,7 @@ import {
   getSystemUsers,
   PasswordResetRequest,
   getPasswordResetRequests,
+  savePasswordResetRequest,
   syncPasswordResetRequestsFromCloud,
   approvePasswordResetRequest,
 } from "@/lib/app-state";
@@ -366,6 +370,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // ─── BEKLEYEN ŞİFRE SIFIRLAMA TALEPLERİ & YÖNETİCİ BİLDİRİMLERİ ──────────
   const [pendingRequests, setPendingRequests] = useState<PasswordResetRequest[]>([]);
+  const [allRequests, setAllRequests] = useState<PasswordResetRequest[]>([]);
   const [pendingPasswordResetCount, setPendingPasswordResetCount] = useState(0);
   const [floatingAlertReq, setFloatingAlertReq] = useState<PasswordResetRequest | null>(null);
   const [dismissedReqIds, setDismissedReqIds] = useState<Set<string>>(new Set());
@@ -374,6 +379,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [quickTempPass, setQuickTempPass] = useState("1234");
   const [isQuickApproving, setIsQuickApproving] = useState(false);
   const [quickSuccessNotice, setQuickSuccessNotice] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"pending" | "history">("pending");
+  const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
+  const [copiedReqId, setCopiedReqId] = useState<string | null>(null);
+
+  const handleCopyPassword = (reqId: string, pass: string) => {
+    try {
+      navigator.clipboard.writeText(pass);
+      setCopiedReqId(reqId);
+      setTimeout(() => setCopiedReqId(null), 2000);
+    } catch {}
+  };
 
   const knownPendingIdsRef = React.useRef<Set<string>>(new Set());
   const hasLoadedInitialCloudRef = React.useRef<boolean>(false);
@@ -412,6 +428,43 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } catch {}
   };
 
+  const handleManualSync = async () => {
+    setIsSyncingCloud(true);
+    try {
+      const fresh = await syncPasswordResetRequestsFromCloud();
+      setAllRequests(fresh);
+      const pendings = fresh.filter((r) => r.status === "PENDING");
+      setPendingRequests(pendings);
+      setPendingPasswordResetCount(pendings.length);
+    } finally {
+      setTimeout(() => setIsSyncingCloud(false), 500);
+    }
+  };
+
+  const handleCreateTestRequest = async () => {
+    setIsSyncingCloud(true);
+    try {
+      const simulatedReq = await savePasswordResetRequest({
+        userId: `u-sim-${Date.now()}`,
+        userFullName: "Ahmet Usta (Atölye Teknisyeni)",
+        userEmail: "ahmet.usta",
+        userPhone: "0532 999 88 77",
+        userRoleName: "Atölye Teknisyeni",
+        note: "Test Bildirimi: Parolamı unuttum, geçici şifre tanımlanmasını rica ederim.",
+      });
+      playNotificationChime();
+      setFloatingAlertReq(simulatedReq);
+      setDrawerTab("pending");
+      const fresh = await syncPasswordResetRequestsFromCloud();
+      setAllRequests(fresh);
+      const pendings = fresh.filter((r) => r.status === "PENDING");
+      setPendingRequests(pendings);
+      setPendingPasswordResetCount(pendings.length);
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
   useEffect(() => {
     let isMounted = true;
 
@@ -424,6 +477,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
       if (!isMounted) return;
 
+      setAllRequests(list);
       const pendings = list.filter((r) => r.status === "PENDING");
       setPendingRequests(pendings);
       setPendingPasswordResetCount(pendings.length);
@@ -496,9 +550,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       // Listeyi buluttan hemen tazele
       const fresh = await syncPasswordResetRequestsFromCloud();
+      setAllRequests(fresh);
       const pendings = fresh.filter((r) => r.status === "PENDING");
       setPendingRequests(pendings);
       setPendingPasswordResetCount(pendings.length);
+      setDrawerTab("history");
 
       setTimeout(() => setQuickSuccessNotice(null), 5000);
     } catch {
@@ -640,8 +696,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           />
 
           {/* Sağdan Kayan Bildirim Paneli */}
-          <div className="relative w-full sm:w-[440px] max-w-full h-full bg-[#0E131F] border-l border-slate-800 shadow-2xl z-50 flex flex-col p-6 text-slate-100 animate-in slide-in-from-right duration-300 overflow-hidden">
-            {/* Başlık */}
+          <div className="relative w-full sm:w-[480px] max-w-full h-full bg-[#0E131F] border-l border-slate-800 shadow-2xl z-50 flex flex-col p-5 sm:p-6 text-slate-100 animate-in slide-in-from-right duration-300 overflow-hidden">
+            {/* Başlık ve Butonlar */}
             <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-orange-500/20 text-orange-400 border border-orange-500/30 flex items-center justify-center shadow-inner">
@@ -649,97 +705,243 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
                 <div>
                   <h3 className="text-base font-black text-white">Yönetici Bildirimleri</h3>
-                  <p className="text-xs text-slate-400">Şifre sıfırlama ve sistem talepleri</p>
+                  <p className="text-xs text-slate-400">Şifre sıfırlama ve personel talepleri</p>
                 </div>
               </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleManualSync}
+                  disabled={isSyncingCloud}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95"
+                  title="Buluttan Şimdi Yenile"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? "animate-spin text-orange-400" : ""}`} />
+                  <span className="hidden sm:inline">Yenile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateTestRequest}
+                  disabled={isSyncingCloud}
+                  className="px-2.5 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/40 transition-all text-xs font-bold flex items-center gap-1 cursor-pointer active:scale-95"
+                  title="1-Tıkla Simülasyon Test Bildirimi Gönder"
+                >
+                  <span>🧪 Test Gönder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBellDrawerOpen(false)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors ml-1"
+                  title="Kapat"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Tab Seçici: Bekleyen Talepler & Geçmiş */}
+            <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 my-4">
               <button
                 type="button"
-                onClick={() => setBellDrawerOpen(false)}
-                className="p-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                title="Kapat"
+                onClick={() => setDrawerTab("pending")}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  drawerTab === "pending"
+                    ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/20"
+                    : "text-slate-400 hover:text-white"
+                }`}
               >
-                <X className="w-5 h-5" />
+                <Clock className="w-3.5 h-3.5" />
+                <span>Bekleyenler ({pendingPasswordResetCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab("history")}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  drawerTab === "history"
+                    ? "bg-slate-800 text-white shadow-xs border border-slate-700"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Geçmiş & Onaylananlar ({allRequests.filter((r) => r.status !== "PENDING").length})</span>
               </button>
             </div>
 
-            {/* Bekleyen Talep Sayacı */}
-            <div className="my-4 p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-300">Bekleyen Şifre Talepleri</span>
-              <span className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                pendingPasswordResetCount > 0
-                  ? "bg-amber-500/20 text-amber-400 border border-amber-500/40 animate-pulse"
-                  : "bg-slate-800 text-slate-400"
-              }`}>
-                {pendingPasswordResetCount} Talep
-              </span>
-            </div>
-
-            {/* Talep Listesi */}
+            {/* Talep Listesi / Sekme İçeriği */}
             <div className="flex-1 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
-              {pendingRequests.length === 0 ? (
-                <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400 p-6">
-                  <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 mb-3">
-                    <Check className="w-7 h-7 stroke-[2.5]" />
+              {drawerTab === "pending" ? (
+                pendingRequests.length === 0 ? (
+                  <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400 p-6">
+                    <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 mb-3">
+                      <Check className="w-7 h-7 stroke-[2.5]" />
+                    </div>
+                    <h4 className="text-sm font-bold text-white mb-1">Açık Bekleyen Talep Yok</h4>
+                    <p className="text-xs text-slate-400 leading-relaxed max-w-xs mb-4">
+                      Tüm personel şifre sıfırlama talepleri onaylandı veya şu an açık bir talep bulunmuyor.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleCreateTestRequest}
+                      className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-black transition-all shadow-md flex items-center gap-2 cursor-pointer active:scale-95"
+                    >
+                      <span>🧪 Simülasyon Test Bildirimi Gönder</span>
+                    </button>
                   </div>
-                  <h4 className="text-sm font-bold text-white mb-1">Bekleyen Talep Yok</h4>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Tüm personel şifre sıfırlama talepleri onaylandı veya şu an açık bir talep bulunmuyor.
-                  </p>
-                </div>
-              ) : (
-                pendingRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 transition-all flex flex-col gap-3 shadow-md"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-white">{req.userFullName}</span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-orange-500/15 text-orange-400 border border-orange-500/30">
-                            {req.userRoleName || "Personel"}
-                          </span>
-                        </div>
-                        {req.userPhone && (
-                          <div className="text-xs text-slate-400 font-mono mt-1 flex items-center gap-1.5">
-                            <span>Tel:</span>
-                            <span className="text-slate-300 font-bold">{req.userPhone}</span>
+                ) : (
+                  pendingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 transition-all flex flex-col gap-3 shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-black text-white">{req.userFullName}</span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-orange-500/15 text-orange-400 border border-orange-500/30">
+                              {req.userRoleName || "Personel"}
+                            </span>
                           </div>
-                        )}
-                        {req.note && (
-                          <div className="text-xs text-slate-300 mt-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 italic leading-relaxed">
-                            "{req.note}"
+                          {req.userPhone && (
+                            <div className="text-xs text-slate-400 font-mono mt-1 flex items-center gap-1.5">
+                              <span>Tel:</span>
+                              <span className="text-slate-300 font-bold">{req.userPhone}</span>
+                            </div>
+                          )}
+                          {req.note && (
+                            <div className="text-xs text-slate-300 mt-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 italic leading-relaxed">
+                              "{req.note}"
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-500 mt-2 font-mono">
+                            Talep Saati: {new Date(req.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                           </div>
-                        )}
-                        <div className="text-[10px] text-slate-500 mt-2 font-mono">
-                          Talep Saati: {new Date(req.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickApproveReq(req);
-                          setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString());
-                          setBellDrawerOpen(false);
-                        }}
-                        className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        Hemen Onayla
-                      </button>
-                      <Link
-                        href="/admin/users"
-                        onClick={() => setBellDrawerOpen(false)}
-                        className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 flex items-center justify-center"
-                      >
-                        İncele
-                      </Link>
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickApproveReq(req);
+                            setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString());
+                            setBellDrawerOpen(false);
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          Hemen Onayla
+                        </button>
+                        <Link
+                          href="/admin/users"
+                          onClick={() => setBellDrawerOpen(false)}
+                          className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 flex items-center justify-center"
+                        >
+                          İncele
+                        </Link>
+                      </div>
                     </div>
+                  ))
+                )
+              ) : (
+                // Geçmiş & Onaylananlar Sekmesi
+                allRequests.filter((r) => r.status !== "PENDING").length === 0 ? (
+                  <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400 p-6">
+                    <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mb-3">
+                      <Clock className="w-7 h-7" />
+                    </div>
+                    <h4 className="text-sm font-bold text-white mb-1">Geçmiş Kayıt Yok</h4>
+                    <p className="text-xs text-slate-400 leading-relaxed max-w-xs">
+                      Daha önce işlem görmüş veya onaylanmış şifre sıfırlama talebi bulunmuyor.
+                    </p>
                   </div>
-                ))
+                ) : (
+                  allRequests
+                    .filter((r) => r.status !== "PENDING")
+                    .map((req) => {
+                      const isApproved = req.status === "APPROVED";
+                      return (
+                        <div
+                          key={req.id}
+                          className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-col gap-2.5 shadow-md"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-black text-white">{req.userFullName}</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+                                  {req.userRoleName || "Personel"}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 mt-1">
+                                {isApproved ? (
+                                  <span className="text-emerald-400 font-semibold">
+                                    ✓ {req.reviewedBy || "Yönetici"} tarafından onaylandı
+                                  </span>
+                                ) : (
+                                  <span className="text-rose-400 font-semibold">
+                                    ✕ {req.reviewedBy || "Yönetici"} tarafından reddedildi
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                                isApproved
+                                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                  : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                              }`}
+                            >
+                              {isApproved ? "ONAYLANDI" : "REDDEDİLDİ"}
+                            </span>
+                          </div>
+
+                          {/* Geçici Şifre Bilgisi ve Kopyalama */}
+                          {isApproved && req.temporaryPassword && (
+                            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between">
+                              <div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
+                                  Atanan Geçici Şifre
+                                </span>
+                                <span className="text-base font-mono font-black text-emerald-200">
+                                  {req.temporaryPassword}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyPassword(req.id, req.temporaryPassword!)}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                                title="Şifreyi Kopyala"
+                              >
+                                {copiedReqId === req.id ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                    <span>Kopyalandı</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Kopyala</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-1 border-t border-slate-800/80">
+                            <span>
+                              Talep: {new Date(req.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                            {req.reviewedAt && (
+                              <span>
+                                İşlem: {new Date(req.reviewedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                )
               )}
             </div>
 

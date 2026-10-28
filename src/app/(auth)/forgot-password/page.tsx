@@ -210,19 +210,30 @@ export default function ForgotPasswordPage() {
 
       setMatchedUser(found);
 
-      // Daha önce açık bekleyen bir talep var mı?
+      // Daha önce açık bekleyen veya yeni onaylanmış talep var mı?
       const existingReqs = getPasswordResetRequests();
-      const pendingReq = existingReqs.find(
-        (r) => r.userId === found.id && r.status === "PENDING"
-      );
+      const latestReq = existingReqs.find((r) => r.userId === found.id);
 
-      if (pendingReq) {
-        setActiveRequest(pendingReq);
+      if (latestReq && latestReq.status === "PENDING") {
+        setActiveRequest(latestReq);
         setViewMode("WAITING");
         showHud(
           "BEKLEYEN TALEP BULUNDU",
           "Daha önce ilettiğiniz şifre sıfırlama talebi yönetici onayında bekliyor.",
           "info"
+        );
+      } else if (
+        latestReq &&
+        latestReq.status === "APPROVED" &&
+        latestReq.temporaryPassword &&
+        Date.now() - new Date(latestReq.reviewedAt || latestReq.requestedAt).getTime() < 24 * 60 * 60 * 1000
+      ) {
+        setActiveRequest(latestReq);
+        setViewMode("APPROVED");
+        showHud(
+          "ONAYLANMIŞ ŞİFRE HAZIR",
+          `Yönetici (${latestReq.reviewedBy || "Plaza Yöneticisi"}) tarafından atanmış geçici şifreniz hazır.`,
+          "success"
         );
       } else {
         // Yeni talep oluşturma hazırlığı
@@ -668,6 +679,20 @@ export default function ForgotPasswordPage() {
                 <span>Giriş Ekranına Git ve Oturum Aç</span>
                 <ArrowRight className="w-4 h-4 text-[#FF5400]" />
               </Link>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveRequest(null);
+                  setMatchedUser(null);
+                  setIdentifier("");
+                  setRequestNote("");
+                  setViewMode("IDENTIFY");
+                }}
+                className="w-full mt-3 py-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>← Yeni Talep Aç veya Farklı Bir Hesap Doğrula</span>
+              </button>
             </div>
           )}
 

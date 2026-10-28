@@ -799,7 +799,12 @@ export async function approvePasswordResetRequest(
 
   if (tempPassword) {
     const users = await getSystemUsers();
-    const user = users.find((u) => u.id === target.userId);
+    const user = users.find(
+      (u) =>
+        u.id === target.userId ||
+        (u.email && target.userEmail && u.email.toLowerCase() === target.userEmail.toLowerCase()) ||
+        (u.fullName && target.userFullName && u.fullName.toLowerCase() === target.userFullName.toLowerCase())
+    );
     if (user) {
       await updateSystemUser({ ...user, password: tempPassword.trim() });
     }
@@ -818,17 +823,19 @@ export async function approvePasswordResetRequest(
     channel.close();
   } catch {}
 
-  // Bulut KV'ye onayı ilet
+  // Bulut KV'ye onayı ilet ve yanıtı bekle
   if (typeof window !== "undefined") {
-    fetch("/api/cloud-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "password_reset",
-        action: "approve",
-        payload: { requestId, reviewerName, temporaryPassword: tempPassword },
-      }),
-    }).catch(() => {});
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "password_reset",
+          action: "approve",
+          payload: { requestId, reviewerName, temporaryPassword: tempPassword },
+        }),
+      });
+    } catch {}
   }
 
   return true;
@@ -900,10 +907,18 @@ export async function syncPasswordResetRequestsFromCloud(): Promise<PasswordRese
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
+        const cloudList: PasswordResetRequest[] = json.data;
         const local = getPasswordResetRequests();
         const map = new Map<string, PasswordResetRequest>();
-        for (const r of [...local, ...json.data]) {
-          if (r && r.id) map.set(r.id, { ...(map.get(r.id) || {}), ...r });
+        // Buluttaki kayıtları öncelikle haritaya yerleştir
+        for (const r of cloudList) {
+          if (r && r.id) map.set(r.id, r);
+        }
+        // Henüz buluta yansımamış yerel bekleyen talepleri koru
+        for (const l of local) {
+          if (l && l.id && !map.has(l.id)) {
+            map.set(l.id, l);
+          }
         }
         const merged = Array.from(map.values()).sort(
           (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()

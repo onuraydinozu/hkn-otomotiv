@@ -196,10 +196,15 @@ export async function POST(req: NextRequest) {
           await writeCloudJson("password_reset_requests.json", currentList);
 
           // Bulut kullanıcıları içindeki şifreyi de hemen güncelle
-          if (payload.temporaryPassword && target.userId) {
+          if (payload.temporaryPassword) {
             try {
               const users = (await readCloudJson<any[]>("users_v2.json", [])) || [];
-              const u = users.find((x: any) => x.id === target.userId);
+              const u = users.find(
+                (x: any) =>
+                  (target.userId && x.id === target.userId) ||
+                  (x.email && target.userEmail && x.email.toLowerCase() === target.userEmail.toLowerCase()) ||
+                  (x.fullName && target.userFullName && x.fullName.toLowerCase() === target.userFullName.toLowerCase())
+              );
               if (u) {
                 u.password = String(payload.temporaryPassword).trim();
                 await writeCloudJson("users_v2.json", users);
