@@ -221,20 +221,52 @@ export default function AdminAttendancePage() {
   };
 
   const fetchRecords = async () => {
+    setDeletedLogs(getDeletedAttendanceLog());
+    const deletedIds = getDeletedAttendanceIds();
+
+    let localRecords: any[] = [];
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("hkn_attendance_records_v1");
+        if (raw) localRecords = JSON.parse(raw);
+      } catch {}
+    }
+
     const [todayRes, historyRes] = await Promise.all([
       getTodayAttendance(),
       getAttendanceHistory(365),
     ]);
-    
-    setDeletedLogs(getDeletedAttendanceLog());
-    const deletedIds = getDeletedAttendanceIds();
 
-    if (todayRes.success && todayRes.data) {
-      setRecords(todayRes.data.filter((r: any) => !deletedIds.has(r.id)));
+    const todayStr = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0];
+    const map = new Map<string, any>();
+
+    for (const list of [historyRes.data || [], todayRes.data || [], localRecords]) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item || !item.id || deletedIds.has(item.id)) continue;
+        const prev = map.get(item.id);
+        map.set(item.id, {
+          ...(prev || {}),
+          ...item,
+          check_out: item.check_out ?? prev?.check_out ?? null,
+          check_in_photo: item.check_in_photo ?? prev?.check_in_photo ?? null,
+          check_out_photo: item.check_out_photo ?? prev?.check_out_photo ?? null,
+        });
+      }
     }
-    if (historyRes.success && historyRes.data) {
-      setHistoryRecords(historyRes.data.filter((r: any) => !deletedIds.has(r.id)));
+
+    const mergedAll = Array.from(map.values()).sort(
+      (a, b) => new Date(b.check_in).getTime() - new Date(a.check_in).getTime()
+    );
+
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("hkn_attendance_records_v1", JSON.stringify(mergedAll));
+      } catch {}
     }
+
+    setHistoryRecords(mergedAll);
+    setRecords(mergedAll.filter((r) => r.work_date === todayStr));
     setLoading(false);
   };
 

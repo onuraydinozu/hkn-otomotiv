@@ -1,5 +1,13 @@
 "use client";
 
+import { createClient } from "./supabase/client";
+import { getDeletedUserIds } from "./audit-service";
+import {
+  getCloudUsersAction,
+  upsertCloudUserAction,
+  deleteCloudUserAction,
+} from "@/app/actions/users";
+
 export interface UserPermissions {
   counter: boolean;       // Hızlı Satış & Stok Sorgu
   yedpa: boolean;         // Yedpa Şubesi
@@ -57,11 +65,12 @@ export interface SystemUser {
   role: "admin" | "staff" | "counter";
   roleName: string;
   status: "ACTIVE" | "PASSIVE";
-  createdAt: string; is_suspended?: boolean;
+  createdAt: string;
+  is_suspended?: boolean;
   permissions: UserPermissions;
 }
 
-const DEFAULT_USERS: SystemUser[] = [
+export const DEFAULT_USERS: SystemUser[] = [
   {
     id: "u-1",
     fullName: "Onur Aydın",
@@ -100,46 +109,90 @@ const DEFAULT_USERS: SystemUser[] = [
   },
 ];
 
-// 1. KULLANICI YÖNETİMİ
-import { createClient } from "./supabase/client";
+const USERS_STORAGE_KEY = "hkn_system_users_v1";
+const LEGACY_USERS_STORAGE_KEY = "hkn_system_users";
 
-import { getDeletedUserIds } from "./audit-service";
-
-export async function getSystemUsers(): Promise<SystemUser[]> {
-  const supabase = createClient();
-  const { data, error } = await supabase.from("hkn_mock_users").select("*").order("created_at", { ascending: false });
-  
+function mergeUserLists(...lists: SystemUser[][]): SystemUser[] {
   const deletedIds = getDeletedUserIds();
+  const map = new Map<string, SystemUser>();
 
-  if (error) {
-    console.error("Supabase Select Error:", error);
-    if (typeof window !== "undefined") console.log("HATA DETAYI: ", error.message);
-    return DEFAULT_USERS.filter(u => !deletedIds.has(u.id));
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const u of list) {
+      if (!u || !u.id || deletedIds.has(u.id)) continue;
+      const key = u.id;
+      const existing = map.get(key);
+      map.set(key, {
+        ...(existing || {}),
+        ...u,
+        fullName: u.fullName || (u as any).full_name || existing?.fullName || "Personel",
+        roleName: u.roleName || (u as any).role_name || existing?.roleName || "Personel",
+        phone: u.phone || existing?.phone || getUserPhone(u.id),
+        permissions: u.permissions || existing?.permissions || STAFF_DEFAULT_PERMISSIONS,
+      });
+    }
   }
-  
-  if (!data || data.length === 0) {
-    // Eğer tablo boşsa, DEFAULT_USERS'ı veritabanına YAZALIM ki eskiler kaybolmasın!
-    const defaultMock = DEFAULT_USERS.map(u => ({
-       id: u.id,
-       full_name: u.fullName,
-       email: u.email,
-       password: u.password,
-       role: u.role,
-       role_name: u.roleName,
-       status: u.status,
-       permissions: u.permissions,
-       is_suspended: u.is_suspended || false
-    }));
-    await supabase.from("hkn_mock_users").insert(defaultMock);
-    return DEFAULT_USERS.filter(u => !deletedIds.has(u.id));
+
+  return Array.from(map.values()).filter((u) => !deletedIds.has(u.id));
+}
+
+export function getCachedSystemUsers(): SystemUser[] {
+  const deletedIds = getDeletedUserIds();
+  if (typeof window === "undefined") {
+    return DEFAULT_USERS.filter((u) => !deletedIds.has(u.id));
   }
-  
-  return data.map(u => ({
-    ...u,
-    fullName: u.full_name,
-    roleName: u.role_name,
-    phone: u.phone || getUserPhone(u.id),
-  })).filter(u => !deletedIds.has(u.id));
+  try {
+    const rawV1 = localStorage.getItem(USERS_STORAGE_KEY);
+    const rawLegacy = localStorage.getItem(LEGACY_USERS_STORAGE_KEY);
+    const parsedV1: SystemUser[] = rawV1 ? JSON.parse(rawV1) : [];
+    const parsedLegacy: SystemUser[] = rawLegacy ? JSON.parse(rawLegacy) : [];
+    const merged = mergeUserLists(DEFAULT_USERS, parsedLegacy, parsedV1);
+    return merged.length > 0 ? merged : DEFAULT_USERS.filter((u) => !deletedIds.has(u.id));
+  } catch {
+    return DEFAULT_USERS.filter((u) => !deletedIds.has(u.id));
+  }
+}
+
+export function saveUsersToLocalCache(users: SystemUser[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(users);
+    localStorage.setItem(USERS_STORAGE_KEY, serialized);
+    localStorage.setItem(LEGACY_USERS_STORAGE_KEY, serialized);
+  } catch {}
+}
+
+// 1. KULLANICI YÖNETİMİ
+export async function getSystemUsers(): Promise<SystemUser[]> {
+  const localUsers = getCachedSystemUsers();
+
+  let cloudUsers: SystemUser[] = [];
+  try {
+    cloudUsers = await getCloudUsersAction();
+  } catch {}
+
+  let sbUsers: SystemUser[] = [];
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("hkn_mock_users")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      sbUsers = data.map((u: any) => ({
+        ...u,
+        fullName: u.full_name || u.fullName || "Personel",
+        roleName: u.role_name || u.roleName || "Personel",
+        phone: u.phone || getUserPhone(u.id),
+        createdAt: u.created_at || u.createdAt || "2026-01-01",
+      }));
+    }
+  } catch {}
+
+  const merged = mergeUserLists(DEFAULT_USERS, cloudUsers, sbUsers, localUsers);
+  saveUsersToLocalCache(merged);
+  return merged;
 }
 
 export function getUserPhone(userId: string): string {
@@ -147,7 +200,7 @@ export function getUserPhone(userId: string): string {
   try {
     const phones = JSON.parse(localStorage.getItem("hkn_user_phones") || "{}");
     if (phones[userId]) return phones[userId];
-    const def = DEFAULT_USERS.find(u => u.id === userId);
+    const def = DEFAULT_USERS.find((u) => u.id === userId);
     return def?.phone || "";
   } catch {
     return "";
@@ -164,69 +217,136 @@ export function setUserPhone(userId: string, phone: string): void {
 }
 
 export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">): Promise<SystemUser> {
-  const supabase = createClient();
-  const newUser = {
-    id: `u-${Date.now()}`,
-    full_name: user.fullName,
-    email: user.email,
-    password: user.password,
-    role: user.role,
-    role_name: user.roleName,
-    status: user.status,
-    permissions: user.permissions,
-    is_suspended: user.is_suspended || false
+  const newUserId = `u-${Date.now()}`;
+  const createdUser: SystemUser = {
+    ...user,
+    id: newUserId,
+    fullName: user.fullName.trim(),
+    email: user.email.trim(),
+    password: user.password.trim(),
+    createdAt: new Date().toISOString(),
+    is_suspended: user.is_suspended || false,
   };
-  const { error } = await supabase.from("hkn_mock_users").insert([newUser]);
-  if (error) {
-     console.warn("Supabase Insert Warning:", error.message);
-  }
+
   if (user.phone) {
-    setUserPhone(newUser.id, user.phone);
+    setUserPhone(newUserId, user.phone);
   }
+
+  // 1. Anında localStorage önbelleğine kaydet (0ms)
+  const currentLocal = getCachedSystemUsers();
+  const updatedLocal = [createdUser, ...currentLocal.filter((u) => u.id !== newUserId)];
+  saveUsersToLocalCache(updatedLocal);
+
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
-  return { ...user, id: newUser.id, createdAt: new Date().toISOString() };
+
+  // 2. Cloud KV (R2 + Sunucu Belleği) senkronizasyonu
+  try {
+    await upsertCloudUserAction(createdUser);
+  } catch {}
+
+  // 3. Supabase senkronizasyonu
+  try {
+    const supabase = createClient();
+    await supabase.from("hkn_mock_users").insert([
+      {
+        id: createdUser.id,
+        full_name: createdUser.fullName,
+        email: createdUser.email,
+        password: createdUser.password,
+        role: createdUser.role,
+        role_name: createdUser.roleName,
+        status: createdUser.status,
+        permissions: createdUser.permissions,
+        is_suspended: createdUser.is_suspended || false,
+      },
+    ]);
+  } catch {}
+
+  return createdUser;
 }
 
 export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
   if (updatedUser.phone !== undefined) {
     setUserPhone(updatedUser.id, updatedUser.phone);
   }
-  const supabase = createClient();
-  const { error } = await supabase.from("hkn_mock_users").update({
-    full_name: updatedUser.fullName,
-    email: updatedUser.email,
-    password: updatedUser.password,
-    role: updatedUser.role,
-    role_name: updatedUser.roleName,
-    status: updatedUser.status,
-    permissions: updatedUser.permissions,
-    is_suspended: updatedUser.is_suspended
-  }).eq("id", updatedUser.id);
-  if (error && typeof window !== "undefined") {
-    console.warn("Supabase mock user update warning:", error.message);
-  }
+
+  const normalized: SystemUser = {
+    ...updatedUser,
+    fullName: updatedUser.fullName.trim(),
+    email: updatedUser.email.trim(),
+    password: updatedUser.password.trim(),
+  };
+
+  // 1. Anında localStorage önbelleğini güncelle
+  const currentLocal = getCachedSystemUsers();
+  const nextLocal = currentLocal.map((u) => (u.id === normalized.id ? normalized : u));
+  saveUsersToLocalCache(nextLocal);
+
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
+
+  // 2. Cloud KV senkronizasyonu
+  try {
+    await upsertCloudUserAction(normalized);
+  } catch {}
+
+  // 3. Supabase senkronizasyonu
+  try {
+    const supabase = createClient();
+    await supabase
+      .from("hkn_mock_users")
+      .update({
+        full_name: normalized.fullName,
+        email: normalized.email,
+        password: normalized.password,
+        role: normalized.role,
+        role_name: normalized.roleName,
+        status: normalized.status,
+        permissions: normalized.permissions,
+        is_suspended: normalized.is_suspended,
+      })
+      .eq("id", normalized.id);
+  } catch {}
 }
 
 export async function deleteSystemUser(userId: string): Promise<void> {
-  const supabase = createClient();
-  try {
-    const { data: user } = await supabase.from("hkn_mock_users").select("full_name").eq("id", userId).maybeSingle();
-    if (user?.full_name) {
-      await supabase.from("device_locks").delete().ilike("staff_name", user.full_name.trim());
-    }
-    const { error } = await supabase.from("hkn_mock_users").delete().eq("id", userId);
-    if (error && typeof window !== "undefined") {
-      console.warn("Supabase mock user delete warning:", error.message);
-    }
-  } catch (e) {}
+  // 1. Anında localStorage önbelleğinden kaldır
+  const currentLocal = getCachedSystemUsers();
+  const targetUser = currentLocal.find((u) => u.id === userId);
+  const nextLocal = currentLocal.filter((u) => u.id !== userId);
+  saveUsersToLocalCache(nextLocal);
+
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
+
+  // 2. Cloud KV'den kaldır
+  try {
+    await deleteCloudUserAction(userId);
+  } catch {}
+
+  // 3. Supabase'den kaldır
+  try {
+    const supabase = createClient();
+    if (targetUser?.fullName) {
+      await supabase.from("device_locks").delete().ilike("staff_name", targetUser.fullName.trim());
+    }
+    await supabase.from("hkn_mock_users").delete().eq("id", userId);
+  } catch {}
+}
+
+function matchUserCredentials(users: SystemUser[], input: string, cleanPass: string): SystemUser | null {
+  const found = users.find((u) => {
+    const uEmail = (u.email || "").trim().toLowerCase();
+    const uPrefix = uEmail.split("@")[0];
+    const uName = (u.fullName || "").trim().toLowerCase();
+    const uPass = (u.password || "").trim();
+    return (uEmail === input || uPrefix === input || uName === input) && uPass === cleanPass;
+  });
+  return found || null;
 }
 
 export async function authenticateUser(email: string, pass: string): Promise<SystemUser | null> {
@@ -235,16 +355,26 @@ export async function authenticateUser(email: string, pass: string): Promise<Sys
 
   if (input === "onur" && cleanPass === "58") {
     return {
-      id: "u-1", fullName: "Onur Aydın", email: "onur", password: "58", role: "admin",
-      roleName: "Sistem Yöneticisi", status: "ACTIVE", createdAt: "2026-01-01", permissions: ALL_PERMISSIONS,
+      id: "u-1",
+      fullName: "Onur Aydın",
+      email: "onur",
+      password: "58",
+      role: "admin",
+      roleName: "Sistem Yöneticisi",
+      status: "ACTIVE",
+      createdAt: "2026-01-01",
+      permissions: ALL_PERMISSIONS,
     };
   }
 
-  const users = await getSystemUsers();
-  const found = users.find(u => 
-    (u.email.toLowerCase() === input || u.email.toLowerCase().split("@")[0] === input) && u.password === cleanPass
-  );
-  return found || null;
+  // 1. Önce yerel önbellekte anında kontrol et
+  const cachedUsers = getCachedSystemUsers();
+  const cachedMatch = matchUserCredentials(cachedUsers, input, cleanPass);
+  if (cachedMatch) return cachedMatch;
+
+  // 2. Bulut + Supabase'den en güncel listeyi çekip tekrar kontrol et
+  const allUsers = await getSystemUsers();
+  return matchUserCredentials(allUsers, input, cleanPass);
 }
 
 // 2. KÖR SAYIM AÇ/KAPA
@@ -319,7 +449,6 @@ export function saveProfileChangeRequest(
   };
 
   const existing = getProfileChangeRequests();
-  // Kullanıcının daha önce beklemede olan başka talebi varsa onu güncelle
   const filtered = existing.filter((r) => !(r.userId === req.userId && r.status === "PENDING"));
   const updated = [newReq, ...filtered];
   localStorage.setItem(PROFILE_REQUESTS_KEY, JSON.stringify(updated));
@@ -341,7 +470,6 @@ export async function approveProfileChangeRequest(
   const target = list.find((r) => r.id === requestId);
   if (!target) return false;
 
-  // 1. Kullanıcı bilgilerini güncelle
   const users = await getSystemUsers();
   const user = users.find((u) => u.id === target.userId);
   if (user) {
@@ -353,7 +481,6 @@ export async function approveProfileChangeRequest(
     };
     await updateSystemUser(updatedUser);
 
-    // Eğer tarayıcıda bu kullanıcı oturum açmışsa, çerezleri ve aktif oturumu hemen güncelle
     if (typeof window !== "undefined") {
       const activeUserStr = localStorage.getItem("hkn_active_user");
       if (activeUserStr) {
@@ -371,7 +498,6 @@ export async function approveProfileChangeRequest(
     }
   }
 
-  // 2. Talep durumunu APPROVED yap
   target.status = "APPROVED";
   target.reviewedAt = new Date().toISOString();
   target.reviewedBy = reviewerName;

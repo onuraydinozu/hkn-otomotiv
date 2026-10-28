@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { removeDeviceLock, getAllDeviceLocks, resetAttendanceToday } from "@/app/actions/deviceLocks";
 import {
   getSystemUsers,
+  getCachedSystemUsers,
   saveSystemUser,
   updateSystemUser,
   deleteSystemUser,
@@ -89,7 +90,7 @@ function PermissionToggle({
 }
 
 export default function AdminUsersPage() {
-  const [users, setUsers] = useState<SystemUser[]>([]);
+  const [users, setUsers] = useState<SystemUser[]>(() => getCachedSystemUsers());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewingUser, setViewingUser] = useState<SystemUser | null>(null);
@@ -119,16 +120,24 @@ export default function AdminUsersPage() {
   const [deletedLogs, setDeletedLogs] = useState<DeletedUserLog[]>([]);
 
   const loadUsers = async () => {
-    setUsers(await getSystemUsers());
+    setUsers(getCachedSystemUsers());
     setDeletedLogs(getDeletedUsersLog());
-    const locksRes = await getAllDeviceLocks();
-    if (locksRes.success && locksRes.data) {
-      const map: Record<string, string> = {};
-      locksRes.data.forEach((l: any) => {
-        if (l.staff_name) map[l.staff_name.trim().toLowerCase()] = l.device_id;
-      });
-      setDeviceLocks(map);
-    }
+    try {
+      const freshUsers = await getSystemUsers();
+      if (freshUsers && freshUsers.length > 0) {
+        setUsers(freshUsers);
+      }
+    } catch {}
+    try {
+      const locksRes = await getAllDeviceLocks();
+      if (locksRes.success && locksRes.data) {
+        const map: Record<string, string> = {};
+        locksRes.data.forEach((l: any) => {
+          if (l.staff_name) map[l.staff_name.trim().toLowerCase()] = l.device_id;
+        });
+        setDeviceLocks(map);
+      }
+    } catch {}
   };
 
   useEffect(() => {

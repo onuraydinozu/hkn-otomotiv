@@ -1419,24 +1419,6 @@ export default function CounterAndStockEntryPage() {
                     <span>•</span>
                     <span>OEM: <strong className="text-slate-900">{activePart.oem_number}</strong></span>
                   </div>
-
-                  {/* 4. ARAÇ UYUMLULUK ÖZETİ (Grip etiketler) */}
-                  {activePart.compatibility && activePart.compatibility.length > 0 && (
-                    <div className="pt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                        <Car className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Uyumlu Araçlar:</span>
-                      </span>
-                      {activePart.compatibility.map((c, i) => (
-                        <span
-                          key={i}
-                          className="px-2 py-0.5 rounded-md bg-slate-100/90 text-slate-700 text-[11px] font-medium border border-slate-200/80"
-                        >
-                          {c.make} {c.model} {c.years ? `(${c.years})` : ""} {c.engine_code ? `• ${c.engine_code}` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 {/* ŞIK VE NET RAF ROZETİ */}

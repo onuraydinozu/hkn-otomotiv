@@ -204,21 +204,24 @@ export default function StaffAttendancePage() {
       setStatus("PROCESSING");
       const canvas = document.createElement("canvas");
       if (videoRef.current) {
-        canvas.width = videoRef.current.videoWidth || 480;
-        canvas.height = videoRef.current.videoHeight || 640;
+        const rawW = videoRef.current.videoWidth || 480;
+        const rawH = videoRef.current.videoHeight || 640;
+        const scale = Math.min(1, 360 / Math.max(rawW, 1));
+        canvas.width = Math.round(rawW * scale);
+        canvas.height = Math.round(rawH * scale);
         const ctx = canvas.getContext("2d");
         
         ctx?.translate(canvas.width, 0);
         ctx?.scale(-1, 1);
-        ctx?.drawImage(videoRef.current, 0, 0);
+        ctx?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
       }
-      const photoBase64 = canvas.toDataURL("image/jpeg", 0.7);
+      const photoBase64 = canvas.toDataURL("image/jpeg", 0.65);
 
       let lat = null; 
       let lng = null; 
       try { 
         const pos = await new Promise<GeolocationPosition>((resolve, reject) => { 
-          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }); 
+          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 4000, maximumAge: 0 }); 
         }); 
         lat = pos.coords.latitude; 
         lng = pos.coords.longitude; 
@@ -226,9 +229,17 @@ export default function StaffAttendancePage() {
         console.warn("Konum alinamadi"); 
       } 
       
-      const res = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng, currentUser);
+      const res: any = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng, currentUser);
       
       if (res.success) {
+        if (res.record && typeof window !== "undefined") {
+          try {
+            const rawLocal = localStorage.getItem("hkn_attendance_records_v1");
+            const list: any[] = rawLocal ? JSON.parse(rawLocal) : [];
+            const filtered = list.filter((r) => r && r.id !== res.record.id);
+            localStorage.setItem("hkn_attendance_records_v1", JSON.stringify([res.record, ...filtered]));
+          } catch {}
+        }
         setStatus("SUCCESS");
         setIsDeviceMismatch(false);
         setMessage(res.message || "İşlem başarılı.");

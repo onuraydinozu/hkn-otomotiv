@@ -1349,20 +1349,6 @@ export default function AdminInventoryPage() {
               );
             })()}
 
-            {selectedPart.compatibility.length > 0 && (
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-slate-700 block">Uyumlu Araçlar</span>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                  {selectedPart.compatibility.map((comp, i) => (
-                    <div key={i} className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 text-xs">
-                      <span className="font-semibold text-slate-900">{comp.make} {comp.model}</span>
-                      <span className="font-mono text-slate-500 text-[11px]">{comp.years} ({comp.engine_code ?? "Genel"})</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <Button type="button" onClick={() => setSelectedPart(null)} className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
               Tamam
             </Button>
