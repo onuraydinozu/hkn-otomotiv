@@ -27,7 +27,7 @@ import {
   resetAttendanceToday,
   forceRebindDevice,
 } from "@/app/actions/deviceLocks";
-import { writeCloudJson } from "@/lib/cloud-kv";
+import { writeCloudJson, readCloudJson } from "@/lib/cloud-kv";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -60,6 +60,10 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ success: true, data: status });
       }
       const data = await getMergedAttendanceRecords();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "password_reset") {
+      const data = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
       return NextResponse.json({ success: true, data });
     }
     return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });
@@ -167,6 +171,63 @@ export async function POST(req: NextRequest) {
       if (action === "rebindDevice" && payload?.staffName && payload?.deviceId) {
         const res = await forceRebindDevice(payload.staffName, payload.deviceId);
         return NextResponse.json(res);
+      }
+    }
+
+    if (type === "password_reset") {
+      const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+
+      if (action === "request" && payload) {
+        const filtered = currentList.filter(
+          (r: any) => !(r.userId === payload.userId && r.status === "PENDING")
+        );
+        const updated = [payload, ...filtered];
+        await writeCloudJson("password_reset_requests.json", updated);
+        return NextResponse.json({ success: true, data: payload });
+      }
+
+      if (action === "approve" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "APPROVED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = payload.reviewerName || "Yönetici";
+          target.temporaryPassword = payload.temporaryPassword;
+          await writeCloudJson("password_reset_requests.json", currentList);
+
+          // Bulut kullanıcıları içindeki şifreyi de hemen güncelle
+          if (payload.temporaryPassword && target.userId) {
+            try {
+              const users = (await readCloudJson<any[]>("users_v2.json", [])) || [];
+              const u = users.find((x: any) => x.id === target.userId);
+              if (u) {
+                u.password = String(payload.temporaryPassword).trim();
+                await writeCloudJson("users_v2.json", users);
+              }
+            } catch {}
+          }
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "reject" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "REJECTED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = payload.reviewerName || "Yönetici";
+          if (payload.notes) target.reviewNotes = payload.notes;
+          await writeCloudJson("password_reset_requests.json", currentList);
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "cancel" && payload?.requestId) {
+        const updated = currentList.filter((r: any) => r.id !== payload.requestId);
+        await writeCloudJson("password_reset_requests.json", updated);
+        return NextResponse.json({ success: true });
       }
     }
 

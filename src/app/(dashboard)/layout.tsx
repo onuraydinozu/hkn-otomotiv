@@ -39,10 +39,19 @@ import {
   ChevronDown,
   Compass,
   Home,
+  Bell,
+  KeyRound,
 } from "lucide-react";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
-import { UserPermissions } from "@/lib/app-state";
-import { getSystemUsers } from "@/lib/app-state";
+import {
+  UserPermissions,
+  getSystemUsers,
+  PasswordResetRequest,
+  getPasswordResetRequests,
+  syncPasswordResetRequestsFromCloud,
+  approvePasswordResetRequest,
+} from "@/lib/app-state";
+import { getActiveUserName } from "@/lib/audit-service";
 import { pingSupabaseDatabase, DatabasePingResult } from "@/lib/supabase/db-service";
 import { getUiDesignMode, setUiDesignMode, UiDesignMode } from "@/lib/ui-design";
 
@@ -340,22 +349,98 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, [pathname]);
 
-  // ─── BEKLEYEN ŞİFRE SIFIRLAMA TALEPLERİ TAKİBİ ─────────────────────────
+  // ─── BEKLEYEN ŞİFRE SIFIRLAMA TALEPLERİ & YÖNETİCİ BİLDİRİMLERİ ──────────
+  const [pendingRequests, setPendingRequests] = useState<PasswordResetRequest[]>([]);
   const [pendingPasswordResetCount, setPendingPasswordResetCount] = useState(0);
+  const [floatingAlertReq, setFloatingAlertReq] = useState<PasswordResetRequest | null>(null);
+  const [dismissedReqIds, setDismissedReqIds] = useState<Set<string>>(new Set());
+  const [bellDropdownOpen, setBellDropdownOpen] = useState(false);
+  const [quickApproveReq, setQuickApproveReq] = useState<PasswordResetRequest | null>(null);
+  const [quickTempPass, setQuickTempPass] = useState("1234");
+  const [isQuickApproving, setIsQuickApproving] = useState(false);
+  const [quickSuccessNotice, setQuickSuccessNotice] = useState<string | null>(null);
+
+  const knownPendingIdsRef = React.useRef<Set<string>>(new Set());
+  const hasLoadedInitialCloudRef = React.useRef<boolean>(false);
+
+  // Web Audio API ile anlık bildirim zili çalma
+  const playNotificationChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      // 1. Ton (E5: 659.25Hz)
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(659.25, now);
+      gain1.gain.setValueAtTime(0.2, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc1.connect(gain1);
+      gain1.connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.3);
+
+      // 2. Ton (A5: 880Hz)
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(880, now + 0.12);
+      gain2.gain.setValueAtTime(0.25, now + 0.12);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc2.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc2.start(now + 0.12);
+      osc2.stop(now + 0.5);
+    } catch {}
+  };
 
   useEffect(() => {
-    const updateCount = () => {
+    let isMounted = true;
+
+    const syncPending = async (shouldAlertNew: boolean = true) => {
+      let list: PasswordResetRequest[] = [];
       try {
-        const reqs = JSON.parse(localStorage.getItem("hkn_password_reset_requests") || "[]");
-        const count = Array.isArray(reqs) ? reqs.filter((r: any) => r.status === "PENDING").length : 0;
-        setPendingPasswordResetCount(count);
+        list = await syncPasswordResetRequestsFromCloud();
       } catch {
-        setPendingPasswordResetCount(0);
+        list = getPasswordResetRequests();
+      }
+      if (!isMounted) return;
+
+      const pendings = list.filter((r) => r.status === "PENDING");
+      setPendingRequests(pendings);
+      setPendingPasswordResetCount(pendings.length);
+
+      if (userRole === "admin") {
+        if (!hasLoadedInitialCloudRef.current) {
+          pendings.forEach((r) => knownPendingIdsRef.current.add(r.id));
+          hasLoadedInitialCloudRef.current = true;
+          if (pendings.length > 0) {
+            setFloatingAlertReq(pendings[0]);
+          }
+        } else if (shouldAlertNew) {
+          const newReqs = pendings.filter((r) => !knownPendingIdsRef.current.has(r.id));
+          if (newReqs.length > 0) {
+            newReqs.forEach((r) => knownPendingIdsRef.current.add(r.id));
+            playNotificationChime();
+            setFloatingAlertReq(newReqs[0]);
+          }
+        }
       }
     };
-    updateCount();
-    window.addEventListener("hkn_password_reset_requests_updated", updateCount);
-    window.addEventListener("storage", updateCount);
+
+    syncPending(false);
+
+    // Buluttan periyodik yoklama (Yönetici için 3.5 saniyede bir)
+    const interval = setInterval(() => {
+      syncPending(true);
+    }, 3500);
+
+    const handleLocalUpdate = () => syncPending(true);
+    window.addEventListener("hkn_password_reset_requests_updated", handleLocalUpdate);
+    window.addEventListener("storage", handleLocalUpdate);
 
     let bc: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
@@ -367,18 +452,46 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             e.data?.type === "PASSWORD_RESET_APPROVED" ||
             e.data?.type === "PASSWORD_RESET_REJECTED"
           ) {
-            updateCount();
+            syncPending(true);
           }
         };
       } catch {}
     }
 
     return () => {
-      window.removeEventListener("hkn_password_reset_requests_updated", updateCount);
-      window.removeEventListener("storage", updateCount);
+      isMounted = false;
+      clearInterval(interval);
+      window.removeEventListener("hkn_password_reset_requests_updated", handleLocalUpdate);
+      window.removeEventListener("storage", handleLocalUpdate);
       if (bc) bc.close();
     };
-  }, []);
+  }, [userRole]);
+
+  const handleQuickApprove = async () => {
+    if (!quickApproveReq) return;
+    setIsQuickApproving(true);
+    try {
+      const activeAdmin = getActiveUserName() || "Yönetici";
+      const passToSet = quickTempPass.trim() || "1234";
+      await approvePasswordResetRequest(quickApproveReq.id, activeAdmin, passToSet);
+
+      setQuickSuccessNotice(`"${quickApproveReq.userFullName}" için geçici şifre (${passToSet}) başarıyla tanımlandı ve onaylandı.`);
+      setFloatingAlertReq(null);
+      setQuickApproveReq(null);
+
+      // Listeyi buluttan hemen tazele
+      const fresh = await syncPasswordResetRequestsFromCloud();
+      const pendings = fresh.filter((r) => r.status === "PENDING");
+      setPendingRequests(pendings);
+      setPendingPasswordResetCount(pendings.length);
+
+      setTimeout(() => setQuickSuccessNotice(null), 5000);
+    } catch {
+      alert("Şifre sıfırlama onaylanırken bir hata oluştu.");
+    } finally {
+      setIsQuickApproving(false);
+    }
+  };
 
   // ─── SUPABASE / VERİTABANI CANLILIK & PİNG TAKİBİ ─────────────────────────
   const [dbHealth, setDbHealth] = useState<DatabasePingResult>({
@@ -470,6 +583,319 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     document.cookie = "hkn_user=; path=/; max-age=0";
     window.location.href = "/login";
   };
+
+  // ── YÖNETİCİ BİLDİRİM ZİLİ BİLEŞENİ (HEM NOVA HEM KLASİKTE ÇALIŞIR) ──
+  const renderNotificationBell = (theme: "dark" | "light" = "dark") => {
+    if (userRole !== "admin") return null;
+    const isLight = theme === "light";
+
+    return (
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setBellDropdownOpen(!bellDropdownOpen)}
+          className={`relative p-2.5 rounded-xl border transition-all flex items-center justify-center ${
+            pendingPasswordResetCount > 0
+              ? "bg-amber-500/20 text-amber-400 border-amber-500/50 hover:bg-amber-500/30 shadow-md shadow-amber-500/20"
+              : isLight
+              ? "bg-slate-100 text-slate-500 hover:text-slate-800 border-slate-200 hover:bg-slate-200/60"
+              : "bg-slate-900/90 text-slate-400 hover:text-slate-200 border-slate-800 hover:border-slate-700"
+          }`}
+          title="Şifre Sıfırlama Talepleri & Bildirimler"
+        >
+          <Bell className={`w-4 h-4 ${pendingPasswordResetCount > 0 ? "animate-bounce text-amber-500" : ""}`} />
+          {pendingPasswordResetCount > 0 && (
+            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-md">
+              {pendingPasswordResetCount}
+            </span>
+          )}
+        </button>
+
+        {bellDropdownOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setBellDropdownOpen(false)}
+            />
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-[#0E131F] border border-slate-700 rounded-2xl shadow-2xl z-50 p-3.5 text-slate-100 animate-in fade-in zoom-in-95">
+              <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black text-white uppercase tracking-wider">Yönetici Bildirimleri</span>
+                  {pendingPasswordResetCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[10px] font-black border border-rose-500/30">
+                      {pendingPasswordResetCount} Bekleyen
+                    </span>
+                  )}
+                </div>
+                <Link
+                  href="/admin/users"
+                  onClick={() => setBellDropdownOpen(false)}
+                  className="text-[11px] text-orange-400 hover:underline font-bold"
+                >
+                  Tümünü Gör →
+                </Link>
+              </div>
+
+              {pendingRequests.length === 0 ? (
+                <div className="py-6 text-center text-slate-400 text-xs">
+                  <Check className="w-6 h-6 mx-auto mb-1.5 text-emerald-400" />
+                  Bekleyen şifre sıfırlama talebi bulunmuyor.
+                </div>
+              ) : (
+                <div className="max-h-72 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
+                  {pendingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 transition-all flex flex-col gap-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                            <span>{req.userFullName}</span>
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-normal">
+                              {req.userRoleName}
+                            </span>
+                          </div>
+                          {req.userPhone && (
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              Tel: {req.userPhone}
+                            </div>
+                          )}
+                          {req.note && (
+                            <div className="text-[11px] text-slate-300 mt-1 italic line-clamp-2">
+                              "{req.note}"
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-500 mt-1">
+                            {new Date(req.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickApproveReq(req);
+                            setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString());
+                            setBellDropdownOpen(false);
+                          }}
+                          className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all shadow-xs flex items-center justify-center gap-1"
+                        >
+                          <Check className="w-3 h-3" />
+                          Hemen Onayla
+                        </button>
+                        <Link
+                          href="/admin/users"
+                          onClick={() => setBellDropdownOpen(false)}
+                          className="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition-all"
+                        >
+                          İncele
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // ── YÜZEN YÖNETİCİ BİLDİRİM KARTI & HIZLI ONAY MODALLARI ──
+  const renderFloatingAlertAndModals = () => (
+    <>
+      {/* ── YÜZEN YÖNETİCİ BİLDİRİM KARTI (FLOATING ALERT TOAST) ── */}
+      {userRole === "admin" && floatingAlertReq && !dismissedReqIds.has(floatingAlertReq.id) && (
+        <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E131F]/95 backdrop-blur-2xl border-2 border-orange-500/80 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
+          <div className="flex items-start justify-between gap-3 mb-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-md shadow-orange-500/30 animate-bounce">
+                <Bell className="w-4 h-4 stroke-[2.5]" />
+              </div>
+              <div>
+                <div className="text-xs font-black text-orange-400 uppercase tracking-wider">
+                  Şifre Sıfırlama Talebi
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {new Date(floatingAlertReq.requestedAt).toLocaleTimeString("tr-TR")} • Canlı Bildirim
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedReqIds((prev) => new Set(prev).add(floatingAlertReq.id));
+                setFloatingAlertReq(null);
+              }}
+              className="text-slate-400 hover:text-white p-1 rounded-xl hover:bg-slate-800 transition-colors"
+              title="Kapat"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="mb-3.5 p-3 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs space-y-1">
+            <div className="font-bold text-white flex items-center justify-between">
+              <span className="text-sm font-black">{floatingAlertReq.userFullName}</span>
+              <span className="text-[10px] font-bold text-orange-400 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-500/30">
+                {floatingAlertReq.userRoleName}
+              </span>
+            </div>
+            {floatingAlertReq.userPhone && (
+              <div className="text-[11px] text-slate-400 font-mono">
+                İletişim: {floatingAlertReq.userPhone}
+              </div>
+            )}
+            {floatingAlertReq.note && (
+              <div className="text-[11px] text-slate-300 italic pt-1 border-t border-slate-800">
+                "{floatingAlertReq.note}"
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setQuickApproveReq(floatingAlertReq);
+                setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString());
+              }}
+              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Hemen Onayla
+            </button>
+            <Link
+              href="/admin/users"
+              onClick={() => {
+                setDismissedReqIds((prev) => new Set(prev).add(floatingAlertReq.id));
+                setFloatingAlertReq(null);
+              }}
+              className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 flex items-center justify-center"
+            >
+              Detaylar
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* ── HIZLI ONAY MODALI (QUICK APPROVAL MODAL) ── */}
+      {quickApproveReq && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+            onClick={() => !isQuickApproving && setQuickApproveReq(null)}
+          />
+          <div className="relative w-full max-w-md bg-[#0E131F] border border-slate-700 rounded-3xl shadow-2xl p-6 text-white animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
+                  <KeyRound className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-white">Geçici Şifre Ata & Onayla</h3>
+                  <p className="text-xs text-slate-400">Şifre sıfırlama talebini anında aktive edin</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isQuickApproving && setQuickApproveReq(null)}
+                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-4">
+              <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1">
+                <div className="text-xs text-slate-400">Talep Eden Personel</div>
+                <div className="text-sm font-bold text-white flex items-center justify-between">
+                  <span>{quickApproveReq.userFullName}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-lg bg-orange-500/15 text-orange-400 font-bold border border-orange-500/30">
+                    {quickApproveReq.userRoleName}
+                  </span>
+                </div>
+                {quickApproveReq.userPhone && (
+                  <div className="text-xs text-slate-400 font-mono">
+                    İletişim: {quickApproveReq.userPhone}
+                  </div>
+                )}
+                {quickApproveReq.note && (
+                  <div className="text-xs text-slate-300 italic pt-1 border-t border-slate-800">
+                    "{quickApproveReq.note}"
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                  Personele Atanacak Geçici Şifre
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={quickTempPass}
+                    onChange={(e) => setQuickTempPass(e.target.value)}
+                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-sm tracking-wider focus:outline-none focus:border-emerald-500"
+                    placeholder="Örn: 123456"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString())}
+                    className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 transition-colors"
+                    title="Yeni 6 Haneli Şifre Üret"
+                  >
+                    Rastgele
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Personel bekleme ekranında onaylandığını anında görecek ve bu şifreyle giriş yapabilecektir.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-4 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={isQuickApproving}
+                onClick={() => setQuickApproveReq(null)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={isQuickApproving || !quickTempPass.trim()}
+                onClick={handleQuickApprove}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isQuickApproving ? (
+                  <span>Onaylanıyor...</span>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                    <span>Onayla ve Şifreyi Kaydet</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── BAŞARILI İŞLEM BİLDİRİMİ TOAST ── */}
+      {quickSuccessNotice && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-2xl font-bold text-xs flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-300">
+          <Check className="w-4 h-4 stroke-[3]" />
+          <span>{quickSuccessNotice}</span>
+        </div>
+      )}
+    </>
+  );
 
   // ═══════════════════════════════════════════════════════════════════════════
   // TASARIM 2: YENİ NESİL PLAZA & MOBİL DOCK KOMUTA MERKEZİ (NOVA ARCHITECTURE)
@@ -585,6 +1011,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   {dbHealth.isOnline ? `${dbHealth.latencyMs || 8} ms` : "Bağlantı Yok"}
                 </span>
               </div>
+
+              {/* Yönetici Bildirim Zili & Şifre Talepleri */}
+              {renderNotificationBell("dark")}
 
               {/* 1-Click Tasarım Değiştirme Butonu (Klasik Arayüze Geç) */}
               <button
@@ -1044,6 +1473,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           </div>
         )}
+
+        {/* Canlı Yönetici Bildirimleri ve Hızlı Onay Modalları */}
+        {renderFloatingAlertAndModals()}
       </div>
     );
   }
@@ -1057,16 +1489,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       {/* Sol Sidebar (Desktop) - Sticky / Fixed */}
       <aside className="hidden lg:flex flex-col w-[260px] bg-white/70 backdrop-blur-2xl border-r border-slate-200/60 z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] sticky top-0 h-screen">
-        <div className="flex h-[76px] items-center gap-4 px-6 border-b border-slate-200/50 bg-white/40 flex-shrink-0">
-          <div className="flex h-11 w-11 items-center justify-center rounded-[20px] bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
-            <Wrench className="h-5 w-5 stroke-[2.2]" />
-          </div>
-          <div>
-            <div className="text-base font-black tracking-widest text-slate-900 drop-shadow-sm">
-              HKN <span className="text-orange-600">PORTAL</span>
+        <div className="flex h-[76px] items-center justify-between px-6 border-b border-slate-200/50 bg-white/40 flex-shrink-0">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-[20px] bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
+              <Wrench className="h-5 w-5 stroke-[2.2]" />
             </div>
-            <div className="text-[10px] text-slate-500 font-bold tracking-wider">PREMIUM SYSTEM</div>
+            <div>
+              <div className="text-base font-black tracking-widest text-slate-900 drop-shadow-sm">
+                HKN <span className="text-orange-600">PORTAL</span>
+              </div>
+              <div className="text-[10px] text-slate-500 font-bold tracking-wider">PREMIUM SYSTEM</div>
+            </div>
           </div>
+          {renderNotificationBell("light")}
         </div>
 
         <div className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto custom-scrollbar">
@@ -1181,6 +1616,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {renderNotificationBell("light")}
             <button
               type="button"
               onClick={() => setUiDesignMode("nova")}
@@ -1336,6 +1772,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </footer>
       </div>
+
+      {/* Canlı Yönetici Bildirimleri ve Hızlı Onay Modalları */}
+      {renderFloatingAlertAndModals()}
     </div>
   );
 }

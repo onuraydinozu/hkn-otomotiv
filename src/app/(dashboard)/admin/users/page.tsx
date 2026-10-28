@@ -17,6 +17,7 @@ import {
   getPasswordResetRequests,
   approvePasswordResetRequest,
   rejectPasswordResetRequest,
+  syncPasswordResetRequestsFromCloud,
 } from "@/lib/app-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -133,14 +134,17 @@ export default function AdminUsersPage() {
   const [tempPasswordInput, setTempPasswordInput] = useState("1234");
   const [isApprovingLoading, setIsApprovingLoading] = useState(false);
 
-  const loadResetRequests = () => {
+  const loadResetRequests = async () => {
+    try {
+      await syncPasswordResetRequestsFromCloud();
+    } catch {}
     setResetRequests(getPasswordResetRequests());
   };
 
   const loadUsers = async () => {
     setUsers(getCachedSystemUsers());
     setDeletedLogs(getDeletedUsersLog());
-    loadResetRequests();
+    await loadResetRequests();
     try {
       const freshUsers = await getSystemUsers();
       if (freshUsers && freshUsers.length > 0) {
@@ -164,6 +168,11 @@ export default function AdminUsersPage() {
     const handleDeletedUpdate = () => setDeletedLogs(getDeletedUsersLog());
     const handleResetUpdate = () => loadResetRequests();
 
+    // 3 saniyede bir buluttan şifre taleplerini canlı yenile
+    const interval = setInterval(() => {
+      loadResetRequests();
+    }, 3000);
+
     window.addEventListener("hkn_users_updated", loadUsers);
     window.addEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
     window.addEventListener("hkn_password_reset_requests_updated", handleResetUpdate);
@@ -184,6 +193,7 @@ export default function AdminUsersPage() {
     } catch {}
 
     return () => {
+      clearInterval(interval);
       window.removeEventListener("hkn_users_updated", loadUsers);
       window.removeEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
       window.removeEventListener("hkn_password_reset_requests_updated", handleResetUpdate);

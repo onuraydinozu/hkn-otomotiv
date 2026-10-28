@@ -767,6 +767,16 @@ export function savePasswordResetRequest(
     channel.postMessage({ type: "PASSWORD_RESET_REQUESTED", payload: newReq });
     channel.close();
   } catch {}
+
+  // Bulut KV'ye hemen gönder (Farklı cihazlar ve yöneticiler için)
+  if (typeof window !== "undefined") {
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "password_reset", action: "request", payload: newReq }),
+    }).catch(() => {});
+  }
+
   return newReq;
 }
 
@@ -799,6 +809,20 @@ export async function approvePasswordResetRequest(
     channel.postMessage({ type: "PASSWORD_RESET_APPROVED", payload: target });
     channel.close();
   } catch {}
+
+  // Bulut KV'ye onayı ilet
+  if (typeof window !== "undefined") {
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "password_reset",
+        action: "approve",
+        payload: { requestId, reviewerName, temporaryPassword: tempPassword },
+      }),
+    }).catch(() => {});
+  }
+
   return true;
 }
 
@@ -823,6 +847,20 @@ export function rejectPasswordResetRequest(
     channel.postMessage({ type: "PASSWORD_RESET_REJECTED", payload: target });
     channel.close();
   } catch {}
+
+  // Bulut KV'ye reddi ilet
+  if (typeof window !== "undefined") {
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "password_reset",
+        action: "reject",
+        payload: { requestId, reviewerName, notes },
+      }),
+    }).catch(() => {});
+  }
+
   return true;
 }
 
@@ -831,6 +869,43 @@ export function cancelPasswordResetRequest(requestId: string): boolean {
   const updated = list.filter((r) => r.id !== requestId);
   localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
   window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+
+  if (typeof window !== "undefined") {
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "password_reset",
+        action: "cancel",
+        payload: { requestId },
+      }),
+    }).catch(() => {});
+  }
+
   return true;
+}
+
+export async function syncPasswordResetRequestsFromCloud(): Promise<PasswordResetRequest[]> {
+  if (typeof window === "undefined") return [];
+  try {
+    const res = await fetch("/api/cloud-sync?type=password_reset", { cache: "no-store" });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        const local = getPasswordResetRequests();
+        const map = new Map<string, PasswordResetRequest>();
+        for (const r of [...local, ...json.data]) {
+          if (r && r.id) map.set(r.id, { ...(map.get(r.id) || {}), ...r });
+        }
+        const merged = Array.from(map.values()).sort(
+          (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+        );
+        localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+        return merged;
+      }
+    }
+  } catch {}
+  return getPasswordResetRequests();
 }
 

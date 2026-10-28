@@ -33,6 +33,7 @@ import {
   getPasswordResetRequests,
   savePasswordResetRequest,
   cancelPasswordResetRequest,
+  syncPasswordResetRequestsFromCloud,
 } from "@/lib/app-state";
 import { verifyDeleteSecurityPin, DEFAULT_DELETE_PIN } from "@/lib/security-service";
 
@@ -93,11 +94,20 @@ export default function ForgotPasswordPage() {
     }, 4500);
   };
 
-  // ── CANLI YÖNETİCİ ONAYI DİNLEYİCİSİ (BroadcastChannel + LocalStorage Polling) ──
+  // ── CANLI YÖNETİCİ ONAYI DİNLEYİCİSİ (Bulut Senkronizasyonu + Broadcast + LocalStorage) ──
   useEffect(() => {
     if (viewMode !== "WAITING" || !activeRequest) return;
 
-    const checkRequestStatus = () => {
+    let isSubscribed = true;
+
+    const checkRequestStatus = async () => {
+      try {
+        // Cihazlar arası bulut senkronizasyonu (Yönetici başka cihazdan onaylasa bile anında yakalar)
+        await syncPasswordResetRequestsFromCloud();
+      } catch {}
+
+      if (!isSubscribed) return;
+
       const allReqs = getPasswordResetRequests();
       const current = allReqs.find((r) => r.id === activeRequest.id);
 
@@ -121,7 +131,10 @@ export default function ForgotPasswordPage() {
       }
     };
 
-    // 1.5 saniyede bir düzenli kontrol
+    // İlk kontrol
+    checkRequestStatus();
+
+    // 1.5 saniyede bir bulut kontrolü
     const interval = setInterval(checkRequestStatus, 1500);
 
     // Sekmeler ve pencereler arası anlık olay dinleyicisi
@@ -142,6 +155,7 @@ export default function ForgotPasswordPage() {
     window.addEventListener("hkn_password_reset_requests_updated", handleCustomUpdate);
 
     return () => {
+      isSubscribed = false;
       clearInterval(interval);
       window.removeEventListener("hkn_password_reset_requests_updated", handleCustomUpdate);
       if (channel) channel.close();
@@ -155,6 +169,10 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
+      // Buluttaki son talepleri de çekelim
+      try {
+        await syncPasswordResetRequestsFromCloud();
+      } catch {}
       const clean = identifier.trim().toLowerCase();
       if (!clean) {
         setError("Lütfen kullanıcı adınızı veya adınızı soyadınızı giriniz.");
