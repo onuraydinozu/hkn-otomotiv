@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 
 const STORE_DEFAULT_LAT = 40.9912;
 const STORE_DEFAULT_LNG = 29.1523;
@@ -600,27 +601,59 @@ export default function AdminAttendancePage() {
     }
   };
 
-  // CSV Ekstre İndir
-  const handleExportCSV = () => {
-    const headers = ["Personel Adı", "Bu Haftaki Süre (Saat)", "Bu Ayki Süre (Saat)", "Bugünkü Süre", "Toplam Kayıtlı Gün", "Şu An Dükkanda mı?"];
+  // Excel Mesai Raporu (.xlsx) İndir
+  const handleExportExcel = async () => {
+    const headers = [
+      "Personel Adı",
+      "Bu Haftaki Süre",
+      "Bu Ayki Süre",
+      "Bugünkü Süre",
+      "Toplam Çalışılan Gün",
+      "Durum",
+    ];
     const rows = filteredSummaries.map((s) => [
-      `"${s.staffName}"`,
-      `"${formatMinutesToHours(s.weekMinutes)}"`,
-      `"${formatMinutesToHours(s.monthMinutes)}"`,
-      `"${formatMinutesToHours(s.todayMinutes)}"`,
+      s.staffName,
+      formatMinutesToHours(s.weekMinutes),
+      formatMinutesToHours(s.monthMinutes),
+      formatMinutesToHours(s.todayMinutes),
       s.totalDays,
-      s.isCurrentlyInStore ? "Evet (Dükkanda)" : "Hayır",
+      s.isCurrentlyInStore ? "Dükkanda" : "Dışarıda",
     ]);
 
-    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HKN_Personel_Calisma_Raporu_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await exportToExcel({
+      filename: `HKN_Personel_Mesai_Raporu_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Personel Mesai Özeti",
+      headers,
+      rows,
+    });
+  };
+
+  // Temiz A4 / PDF Yazdırma Motoru
+  const handlePrintReport = () => {
+    const headers = ["Personel Adı", "Haftalık Mesai", "Aylık Mesai", "Bugünkü Süre", "Toplam Gün", "Durum"];
+    const rows = filteredSummaries.map((s) => [
+      s.staffName,
+      formatMinutesToHours(s.weekMinutes),
+      formatMinutesToHours(s.monthMinutes),
+      formatMinutesToHours(s.todayMinutes),
+      `${s.totalDays} Gün`,
+      s.isCurrentlyInStore ? "● DÜKKANDA" : "○ Dışarıda",
+    ]);
+
+    printDocument({
+      title: "Personel Mesai & Çalışma Süreleri Dökümü",
+      subtitle: "HKN Otomotiv Personel Takip Sistemi Raporu",
+      badge: "RESMİ MESAİ ÇİZELGESİ",
+      summaryCards: [
+        { label: "Şu An Dükkanda", value: `${currentlyActiveStaffCount} Kişi`, color: "#10b981" },
+        { label: "Haftalık Mesai", value: formatMinutesToHours(totalWeeklyMinutes), color: "#3b82f6" },
+        { label: "Aylık Mesai", value: formatMinutesToHours(totalMonthlyMinutes), color: "#8b5cf6" },
+        { label: "Aktif Personel", value: `${staffSummaries.length} Kişi`, color: "#f59e0b" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv Personel QR & Yüz Doğrulama Sistemi tarafından oluşturulmuştur.",
+    });
   };
 
   return (
@@ -645,17 +678,17 @@ export default function AdminAttendancePage() {
           <Button
             type="button"
             variant="outline"
-            onClick={handleExportCSV}
+            onClick={handleExportExcel}
             className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50"
           >
             <Download className="w-4 h-4 text-emerald-600" />
-            <span>Mesai Raporu (.csv)</span>
+            <span>Excel Raporu (.xlsx)</span>
           </Button>
 
           <Button
             type="button"
             variant="outline"
-            onClick={() => window.print()}
+            onClick={handlePrintReport}
             className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50"
           >
             <span>Yazdır / PDF</span>

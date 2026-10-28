@@ -15,6 +15,7 @@ import {
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 import {
   Package,
   QrCode,
@@ -747,104 +748,76 @@ export default function YedpaDaysPage() {
   // ── Excel (.xlsx) İndirme ──────────────────────────────────────────────────
   const handleExportExcel = async () => {
     try {
-      const XLSX = await import("xlsx");
-      const wb = XLSX.utils.book_new();
-
-      // Sayfa 1: Yedpa Salı - Cuma Stok Envanteri
-      const stockData = [
-        [
-          "HKN SKU",
-          "Parça Adı",
-          "Marka",
-          "OEM Numarası",
-          "Kategori",
-          "Salı - Cuma Stoğu",
-          "Yedpa Şube Stoğu",
-          "HKN Merkez Stoğu",
-          "Toplam Mevcut Stok",
-          "Satış Fiyatı (TL)",
-          "Son Sevkiyat Tarihi",
-          "Son Sevkiyat Günü",
-        ],
-        ...filteredCatalog.map((p) => {
-          const locs = getLocStocks(p);
-          const lastShip = getPartLastShipment(p.id);
-          return [
-            p.sku || p.hkn_sku || "-",
-            p.name,
-            p.brand || "-",
-            p.oem_number,
-            p.category || "Genel",
-            locs.sali_cuma,
-            locs.yedpa,
-            locs.hkn,
-            locs.total,
-            p.sale_price || p.sale_price_try || 0,
-            lastShip ? `${lastShip.date} ${lastShip.time}` : "-",
-            lastShip ? lastShip.dayType : "-",
-          ];
-        }),
+      const headers = [
+        "HKN SKU",
+        "Parça Adı",
+        "Marka",
+        "OEM Numarası",
+        "Kategori",
+        "Salı - Cuma Stoğu",
+        "Yedpa Şube Stoğu",
+        "HKN Merkez Stoğu",
+        "Toplam Mevcut Stok",
+        "Satış Fiyatı (TL)",
+        "Son Sevkiyat Tarihi",
+        "Son Sevkiyat Günü",
       ];
-      const wsStock = XLSX.utils.aoa_to_sheet(stockData);
-      wsStock["!cols"] = [
-        { wch: 14 },
-        { wch: 34 },
-        { wch: 18 },
-        { wch: 18 },
-        { wch: 18 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 20 },
-        { wch: 16 },
-      ];
-      XLSX.utils.book_append_sheet(wb, wsStock, "Yedpa Salı-Cuma Stokları");
+      const rows = filteredCatalog.map((p) => {
+        const locs = getLocStocks(p);
+        const lastShip = getPartLastShipment(p.id);
+        return [
+          p.sku || p.hkn_sku || "-",
+          p.name,
+          p.brand || "-",
+          p.oem_number || "-",
+          p.category || "Genel",
+          locs.sali_cuma,
+          locs.yedpa,
+          locs.hkn,
+          locs.total,
+          p.sale_price || p.sale_price_try || 0,
+          lastShip ? `${lastShip.date} ${lastShip.time}` : "-",
+          lastShip ? lastShip.dayType : "-",
+        ];
+      });
 
-      // Sayfa 2: Gelen Ürünler ve Sevkiyatlar Geçmişi
-      if (shipments.length > 0) {
-        const shipData = [
-          [
+      const additionalSheets = shipments.length > 0 ? [
+        {
+          name: "Gelen Sevkiyatlar",
+          headers: [
             "Tarih",
             "Saat",
             "Sevkiyat Günü",
             "Parça Adı",
             "OEM Numarası",
-            "Gelen Miktar (Adet)",
+            "Miktar (Adet)",
             "Teslim Alan Personel",
             "İrsaliye / Fiş No",
             "Açıklama / Notlar",
           ],
-          ...filteredShipments.map((s) => [
+          rows: filteredShipments.map((s) => [
             s.date,
             s.time,
             s.dayType === "SALI" ? "Salı Sevkiyatı" : s.dayType === "CUMA" ? "Cuma Sevkiyatı" : "Diğer",
             s.partName,
-            s.partOem,
+            s.partOem || "-",
             s.quantity,
             s.receiver,
             s.documentNo || "-",
             s.notes || "-",
           ]),
-        ];
-        const wsShip = XLSX.utils.aoa_to_sheet(shipData);
-        wsShip["!cols"] = [
-          { wch: 14 },
-          { wch: 10 },
-          { wch: 18 },
-          { wch: 34 },
-          { wch: 18 },
-          { wch: 18 },
-          { wch: 22 },
-          { wch: 18 },
-          { wch: 30 },
-        ];
-        XLSX.utils.book_append_sheet(wb, wsShip, "Gelen Sevkiyatlar");
-      }
+        }
+      ] : undefined;
 
       const fileName = `HKN_Yedpa_Sali_Cuma_Stok_ve_Sevkiyat_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await exportToExcel({
+        filename: fileName,
+        sheetName: "Salı-Cuma Stokları",
+        headers,
+        rows,
+        additionalSheets,
+      });
+
       showToast(`Excel (.xlsx) dosyası başarıyla indirildi: "${fileName}"`);
     } catch (err) {
       console.error("Excel export error:", err);
@@ -852,205 +825,43 @@ export default function YedpaDaysPage() {
     }
   };
 
-  // ── Profesyonel A4 PDF / Yazdırma Dökümü ───────────────────────────────────
+  // ── Profesyonel A4 PDF / Yazdırma Dökümü (İzole Temiz A4 Motoru) ────────────
   const handlePrintPDF = () => {
-    const printWindow = window.open("", "_blank", "width=1100,height=850");
-    if (!printWindow) {
-      window.print();
-      return;
-    }
+    const totalSaliCumaQty = filteredCatalog.reduce((sum, p) => sum + getLocStocks(p).sali_cuma, 0);
+    const totalVal = filteredCatalog.reduce((sum, p) => sum + getLocStocks(p).sali_cuma * (p.sale_price || p.sale_price_try || 0), 0);
 
-    const todayStr = new Date().toLocaleDateString("tr-TR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
+    const headers = ["OEM / SKU", "Parça Tanımı", "Marka", "Kategori", "Salı-Cuma", "Yedpa", "Merkez", "Fiyat"];
+    const rows = filteredCatalog.map((p) => {
+      const locs = getLocStocks(p);
+      return [
+        `${p.oem_number || "-"}\n${p.sku || p.hkn_sku || ""}`,
+        p.name,
+        p.brand || "-",
+        p.category || "Genel",
+        `${locs.sali_cuma} ad`,
+        `${locs.yedpa} ad`,
+        `${locs.hkn} ad`,
+        `${(p.sale_price || p.sale_price_try || 0).toLocaleString("tr-TR")} ₺`,
+      ];
     });
-    const timeStr = new Date().toLocaleTimeString("tr-TR", {
-      hour: "2-digit",
-      minute: "2-digit",
+
+    printDocument({
+      title: "Yedpa Salı - Cuma Günleri Özel Stok & Sevkiyat Çizelgesi",
+      subtitle: "Şubeler Arası Özel Gün Dağıtım ve Envanter Dökümü",
+      badge: "SALI - CUMA",
+      orientation: "landscape",
+      summaryCards: [
+        { label: "Kalem Çeşidi", value: `${filteredCatalog.length} Parça`, color: "#f59e0b" },
+        { label: "Salı-Cuma Stoğu", value: `${totalSaliCumaQty} Adet`, color: "#10b981" },
+        { label: "Toplam Değer", value: `${totalVal.toLocaleString("tr-TR")} ₺`, color: "#3b82f6" },
+        { label: "Toplam Sevkiyat", value: `${shipments.length} Kayıt`, color: "#8b5cf6" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv Salı-Cuma Şube Entegre Dağıtım Sistemi Resmi Dökümüdür.",
     });
-    const reportNo = `YDP-SC-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
-
-    const totalSaliCuma = filteredCatalog.reduce((sum, p) => sum + getLocStocks(p).sali_cuma, 0);
-
-    const rowsHtml = filteredCatalog
-      .map((p, idx) => {
-        const locs = getLocStocks(p);
-        const price = p.sale_price || p.sale_price_try || 0;
-        const lastShip = getPartLastShipment(p.id);
-        return `
-        <tr>
-          <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
-          <td style="font-family:monospace;font-weight:700;color:#0f172a;">${p.oem_number || "-"}</td>
-          <td style="font-weight:600;color:#0f172a;">${p.name}</td>
-          <td style="color:#334155;">${p.brand || "-"}</td>
-          <td style="color:#64748b;">${p.category || "Genel"}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:bold;font-size:12px;color:#059669;">
-            ${locs.sali_cuma} ADET
-          </td>
-          <td style="text-align:center;font-family:monospace;font-weight:600;font-size:11px;color:#7c3aed;">
-            ${locs.yedpa}
-          </td>
-          <td style="text-align:center;font-family:monospace;font-weight:600;font-size:11px;color:#2563eb;">
-            ${locs.hkn}
-          </td>
-          <td style="text-align:center;font-family:monospace;font-weight:700;font-size:11px;color:#0f172a;">
-            ${locs.total}
-          </td>
-          <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
-            ${price.toLocaleString("tr-TR")} ₺
-          </td>
-          <td style="text-align:center;font-size:10px;color:#475569;">
-            ${lastShip ? `${lastShip.dayType} (${lastShip.date})` : "-"}
-          </td>
-        </tr>
-      `;
-      })
-      .join("");
-
-    const shipmentsHtml = filteredShipments
-      .slice(0, 30)
-      .map(
-        (s, idx) => `
-      <tr>
-        <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
-        <td style="font-size:10px;color:#334155;">${s.date} ${s.time}</td>
-        <td style="font-weight:700;color:${s.dayType === "SALI" ? "#2563eb" : "#059669"};">${s.dayType}</td>
-        <td style="font-weight:600;color:#0f172a;">${s.partName} (${s.partOem})</td>
-        <td style="text-align:center;font-weight:700;color:#0284c7;">+${s.quantity} Adet</td>
-        <td style="color:#334155;">${s.receiver}</td>
-        <td style="font-size:10px;color:#64748b;">${s.documentNo || "-"}</td>
-      </tr>
-    `
-      )
-      .join("");
-
-    const docHtml = `
-      <!DOCTYPE html>
-      <html lang="tr">
-      <head>
-        <meta charset="UTF-8" />
-        <title>Yedpa Şube Salı - Cuma Sevkiyat ve Stok Raporu</title>
-        <style>
-          @page { size: A4 portrait; margin: 10mm 12mm 12mm 12mm; }
-          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 16px; font-size: 11px; line-height: 1.4; }
-          .header-box { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-start; }
-          .company-title { font-size: 18px; font-weight: 900; color: #0f172a; margin: 0 0 2px 0; }
-          .report-badge { display: inline-block; background: #2563eb; color: #fff; padding: 3px 8px; border-radius: 4px; font-weight: 800; font-size: 10px; }
-          .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
-          .stat-card { border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 8px; padding: 8px 12px; }
-          .stat-label { font-size: 9px; font-weight: bold; color: #64748b; text-transform: uppercase; }
-          .stat-val { font-size: 16px; font-weight: 900; color: #0f172a; font-family: monospace; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 10.5px; }
-          th { background: #f1f5f9; border-bottom: 1.5px solid #cbd5e1; padding: 6px 8px; text-align: left; font-weight: 800; color: #334155; }
-          td { border-bottom: 1px solid #e2e8f0; padding: 5px 8px; }
-          tr:nth-child(even) { background-color: #fafafa; }
-          .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 25px; page-break-inside: avoid; }
-          .sig-box { border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center; }
-        </style>
-      </head>
-      <body>
-        <div class="header-box">
-          <div>
-            <div class="report-badge">YEDPA ŞUBESİ • SALI - CUMA SİSTEMİ</div>
-            <h1 class="company-title">HAKAN OTOMOTİV SAN. VE TİC. LTD. ŞTİ.</h1>
-            <p style="margin:2px 0 0 0;color:#64748b;font-size:11px;">Yedpa Ticaret Merkezi Şubesi • Salı & Cuma Sevkiyat ve Stok Durum Çizelgesi</p>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:10px;font-weight:700;color:#64748b;">RAPOR NO: <span style="font-family:monospace;color:#0f172a;">${reportNo}</span></div>
-            <div style="font-size:10px;color:#475569;">Tarih: ${todayStr} - ${timeStr}</div>
-            <div style="font-size:10px;color:#475569;">Oluşturan: ${currentUserName}</div>
-          </div>
-        </div>
-
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-label">Toplam Kalem</div>
-            <div class="stat-val">${filteredCatalog.length} Çeşit</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Toplam Salı-Cuma Stoğu</div>
-            <div class="stat-val" style="color:#059669;">${totalSaliCuma} Adet</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Salı Sevkiyat Girişleri</div>
-            <div class="stat-val" style="color:#2563eb;">${stats.tuesdayShipmentCount} Adet</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Cuma Sevkiyat Girişleri</div>
-            <div class="stat-val" style="color:#059669;">${stats.fridayShipmentCount} Adet</div>
-          </div>
-        </div>
-
-        <h3 style="font-size:12px;font-weight:800;margin:0 0 6px 0;color:#0f172a;">ŞUBE STOK ENVANTERİ</h3>
-        <table>
-          <thead>
-            <tr>
-              <th style="width:30px;text-align:center;">#</th>
-              <th style="width:105px;">OEM / Barkod</th>
-              <th>Parça Adı</th>
-              <th style="width:80px;">Marka</th>
-              <th style="width:80px;">Kategori</th>
-              <th style="width:70px;text-align:center;">Salı-Cuma</th>
-              <th style="width:55px;text-align:center;">Yedpa</th>
-              <th style="width:55px;text-align:center;">HKN</th>
-              <th style="width:55px;text-align:center;">Toplam</th>
-              <th style="width:80px;text-align:right;">Birim Fiyat</th>
-              <th style="width:90px;text-align:center;">Son Sevkiyat</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-
-        ${
-          shipments.length > 0
-            ? `
-          <h3 style="font-size:12px;font-weight:800;margin:16px 0 6px 0;color:#0f172a;page-break-before:auto;">SON GELEN SEVKİYATLAR LİSTESİ</h3>
-          <table>
-            <thead>
-              <tr>
-                <th style="width:30px;text-align:center;">#</th>
-                <th style="width:90px;">Tarih</th>
-                <th style="width:60px;">Gün</th>
-                <th>Ürün & OEM</th>
-                <th style="width:80px;text-align:center;">Gelen Miktar</th>
-                <th style="width:100px;">Teslim Alan</th>
-                <th style="width:100px;">İrsaliye No</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${shipmentsHtml}
-            </tbody>
-          </table>
-        `
-            : ""
-        }
-
-        <div class="signatures">
-          <div class="sig-box">
-            <div style="font-weight:700;font-size:11px;">Sevkiyatı Teslim Eden (Merkez Depo)</div>
-            <div style="margin-top:25px;border-top:1px solid #cbd5e1;padding-top:4px;font-size:9px;color:#64748b;">İsim / Kaşe / İmza</div>
-          </div>
-          <div class="sig-box">
-            <div style="font-weight:700;font-size:11px;">Sevkiyatı Teslim Alan (Yedpa Şube Sorumlusu)</div>
-            <div style="margin-top:25px;border-top:1px solid #cbd5e1;padding-top:4px;font-size:9px;color:#64748b;">${currentUserName} • Kaşe / İmza</div>
-          </div>
-        </div>
-
-        <script>
-          window.onload = function() { window.print(); }
-        </script>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.open();
-    printWindow.document.write(docHtml);
-    printWindow.document.close();
   };
+
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-16">

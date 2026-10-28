@@ -18,6 +18,7 @@ import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import { getActiveUserName } from "@/lib/audit-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 import {
   Wallet,
   Plus,
@@ -278,34 +279,54 @@ export default function StaffCashDeskPage() {
     }
   };
 
-  // 6. Excel (CSV UTF-8 BOM) İndir
-  const handleExportExcel = () => {
+  // 6. Excel (.xlsx) İndir
+  const handleExportExcel = async () => {
     const headers = ["Saat", "İşlem Türü", "Başlık", "Ödeme Yöntemi", "Açıklama", "Tutar (TL)"];
     const rows = movements.map((m) => [
       m.time,
-      m.type,
-      `"${(m.title || "").replace(/"/g, '""')}"`,
+      m.type === "ODEME_EKLE" ? "Tahsilat / Ödeme" : m.type === "DUKKAN_MASRAFI" ? "Masraf" : m.type === "GUN_SONU" ? "Gün Sonu Devir" : "Bakiye Düşümü",
+      m.title || "",
       m.paymentMethod || "-",
-      `"${(m.description || "").replace(/"/g, '""')}"`,
+      m.description || "",
       m.amount,
     ]);
 
-    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HKN_Kasa_Raporu_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await exportToExcel({
+      filename: `HKN_Kasa_Raporu_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Kasa Hareketleri",
+      headers,
+      rows,
+    });
 
-    showToast("Kasa hareketleri Excel formatında başarıyla indirildi.");
+    showToast("Kasa hareketleri Excel (.xlsx) olarak başarıyla indirildi.");
   };
 
-  // 7. PDF / Yazdır
+  // 7. İzole Temiz A4 PDF / Yazdır
   const handlePrintPDF = () => {
-    window.print();
+    const headers = ["Saat", "Tür", "İşlem / Başlık", "Ödeme Şekli", "Açıklama", "Tutar"];
+    const rows = movements.map((m) => [
+      m.time,
+      m.type === "ODEME_EKLE" ? "Tahsilat" : m.type === "DUKKAN_MASRAFI" ? "Masraf" : "Kasa İşlemi",
+      m.title || "-",
+      m.paymentMethod || "Nakit",
+      m.description || "-",
+      `${m.amount.toLocaleString("tr-TR")} ₺`,
+    ]);
+
+    printDocument({
+      title: "Günlük Kasa Hareketleri ve Tahsilat Raporu",
+      subtitle: "HKN Otomotiv Kasa ve Finans Yönetimi",
+      badge: "KASA RAPORU",
+      summaryCards: [
+        { label: "Bugünkü Tahsilat", value: `${todayTotalPayments.toLocaleString("tr-TR")} ₺`, color: "#10b981" },
+        { label: "Bugünkü Masraf", value: `${todayTotalExpenses.toLocaleString("tr-TR")} ₺`, color: "#ef4444" },
+        { label: "Net Kasa Durumu", value: `${(todayTotalPayments - todayTotalExpenses).toLocaleString("tr-TR")} ₺`, color: "#3b82f6" },
+        { label: "İşlem Adedi", value: `${movements.length} İşlem`, color: "#f59e0b" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv Ön Muhasebe & Kasa Birimi Resmi Günlük Raporudur.",
+    });
   };
 
   // Toplamlar (Bugün)
@@ -351,7 +372,7 @@ export default function StaffCashDeskPage() {
             className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm"
           >
             <Download className="w-4 h-4 text-emerald-600" />
-            <span>Excel İndir</span>
+            <span>Excel İndir (.xlsx)</span>
           </Button>
 
           <Button

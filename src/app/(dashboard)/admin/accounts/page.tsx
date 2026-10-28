@@ -27,6 +27,7 @@ import {
 } from "@/lib/account-ledger-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import {
   Users,
@@ -537,31 +538,58 @@ export default function AdminAccountsPage() {
     showToast(`"${record.name}" cari kartı başarıyla geri yüklendi ve aktif listeye alındı.`);
   };
 
-  // 5. Cari Ekstre İndir (Excel / CSV)
-  const handleExportAccounts = () => {
-    const headers = ["Cari Kodu", "Firma Unvani", "Cari Tipi", "Vergi No", "Telefon", "Bakiye (TL)", "Durum", "Son Islem"];
+  // 5. Cari Listesi Excel (.xlsx) İndir
+  const handleExportAccounts = async () => {
+    const headers = ["Cari Kodu", "Firma Ünvanı", "Cari Tipi", "Vergi No", "Telefon", "Bakiye (TL)", "Durum", "Son İşlem Tarihi"];
     const rows = filteredAccounts.map((a) => [
       a.code,
-      `"${a.name.replace(/"/g, '""')}"`,
-      a.type,
-      a.taxNo,
-      a.phone,
+      a.name,
+      a.type === "TEDARIKCI" ? "Toptancı Tedarikçi" : a.type === "YETKILI_SERVIS" ? "Yetkili Servis" : "Toptan Müşteri",
+      a.taxNo || "-",
+      a.phone || "-",
       a.balance,
-      a.balance > 0 ? "Alacakliyiz" : a.balance < 0 ? "Borcluyuz" : "Bakiyesiz",
-      a.lastMovement,
+      a.balance > 0 ? "Alacaklıyız (+)" : a.balance < 0 ? "Borçluyuz (-)" : "0 Bakiye",
+      a.lastMovement || "-",
     ]);
 
-    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HKN_Cari_Hesap_Ekstresi_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await exportToExcel({
+      filename: `HKN_Cari_Hesaplar_Listesi_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Cari Hesaplar",
+      headers,
+      rows,
+    });
 
-    showToast("Cari hesap listesi Excel formatında başarıyla indirildi.");
+    showToast("Cari hesap listesi Excel (.xlsx) olarak başarıyla indirildi.");
+  };
+
+  // 5.1 Tüm Cari Listesini Resmi A4 / PDF Olarak Yazdır
+  const handlePrintAccountsList = () => {
+    const headers = ["Cari Kodu", "Firma Ünvanı", "Tür", "Telefon", "Güncel Bakiye", "Durum"];
+    const rows = filteredAccounts.map((a) => [
+      a.code,
+      a.name,
+      a.type === "TEDARIKCI" ? "Tedarikçi" : "Müşteri",
+      a.phone || "-",
+      `${a.balance.toLocaleString("tr-TR")} ₺`,
+      a.balance > 0 ? "Alacak (+)" : a.balance < 0 ? "Borç (-)" : "Sıfır",
+    ]);
+
+    const totalReceivable = filteredAccounts.filter((a) => a.balance > 0).reduce((sum, a) => sum + a.balance, 0);
+    const totalPayable = filteredAccounts.filter((a) => a.balance < 0).reduce((sum, a) => sum + Math.abs(a.balance), 0);
+
+    printDocument({
+      title: "Cari Hesaplar ve Bakiye Döküm Listesi",
+      subtitle: "HKN Otomotiv Finans & Muhasebe Birimi",
+      badge: "RESMİ CARİ MİZAN",
+      summaryCards: [
+        { label: "Toplam Cari", value: `${filteredAccounts.length} Firma`, color: "#3b82f6" },
+        { label: "Toplam Alacağımız", value: `${totalReceivable.toLocaleString("tr-TR")} ₺`, color: "#10b981" },
+        { label: "Toplam Borcumuz", value: `${totalPayable.toLocaleString("tr-TR")} ₺`, color: "#ef4444" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv ERP Cari Hesap Takip Sistemi Resmi Dökümüdür.",
+    });
   };
 
   // Filtrelenmiş hesaplar
@@ -632,39 +660,67 @@ export default function AdminAccountsPage() {
     return [...list].sort((a, b) => b.date.localeCompare(a.date));
   }, [activeYearSummary, calendarSelectedMonth, calendarTxFilter, calendarSearchText]);
 
-  // Ekstre Yazdır
+  // Ekstre Yazdır (İzole Temiz A4 / PDF Motoru)
   const handlePrintLedger = () => {
     if (!calendarModalAccount || !activeYearSummary) return;
-    window.print();
-  };
 
-  // Seçili Yıl Ekstresini CSV İndir
-  const handleExportYearLedger = () => {
-    if (!calendarModalAccount || !activeYearSummary) return;
-
-    const headers = ["Tarih", "Saat", "Evrak No", "İşlem Türü", "Açıklama", "Borç / Satış (TL)", "Alacak / Tahsilat (TL)", "Kalan Bakiye (TL)"];
+    const headers = ["Tarih", "Saat", "Evrak No", "İşlem Türü", "Açıklama", "Borç (TL)", "Alacak (TL)", "Bakiye (TL)"];
     const rows = filteredCalendarTxs.map((t) => [
       t.date,
       t.time,
       t.documentNo,
       t.type,
-      `"${t.description.replace(/"/g, '""')}"`,
+      t.description,
+      t.debit > 0 ? `${t.debit.toLocaleString("tr-TR")} ₺` : "-",
+      t.credit > 0 ? `${t.credit.toLocaleString("tr-TR")} ₺` : "-",
+      `${t.balanceAfter.toLocaleString("tr-TR")} ₺`,
+    ]);
+
+    printDocument({
+      title: `${calendarModalAccount.name} - Hesap Ekstresi`,
+      subtitle: `${calendarSelectedYear} Yılı Detaylı Cari Hareket Ekstresi (${calendarSelectedMonth ? `${calendarSelectedMonth}. Ay` : "Tüm Yıl"})`,
+      badge: calendarModalAccount.code,
+      metaInfo: [
+        { label: "Cari Kodu", value: calendarModalAccount.code },
+        { label: "Vergi No", value: calendarModalAccount.taxNo || "-" },
+        { label: "Telefon", value: calendarModalAccount.phone || "-" },
+        { label: "Seçili Dönem", value: `${calendarSelectedYear} ${calendarSelectedMonth ? `(${calendarSelectedMonth}. Ay)` : ""}` },
+      ],
+      summaryCards: [
+        { label: "Dönem Borç", value: `${activeYearSummary.totalDebit.toLocaleString("tr-TR")} ₺`, color: "#ef4444" },
+        { label: "Dönem Alacak", value: `${activeYearSummary.totalCredit.toLocaleString("tr-TR")} ₺`, color: "#10b981" },
+        { label: "Kapanış Bakiyesi", value: `${activeYearSummary.closingBalance.toLocaleString("tr-TR")} ₺`, color: "#3b82f6" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv Resmi Cari Hesap Ekstresidir.",
+    });
+  };
+
+  // Seçili Yıl Ekstresini Gerçek Excel (.xlsx) İndir
+  const handleExportYearLedger = async () => {
+    if (!calendarModalAccount || !activeYearSummary) return;
+
+    const headers = ["Tarih", "Saat", "Evrak No", "İşlem Türü", "Açıklama", "Borç (TL)", "Alacak (TL)", "Kalan Bakiye (TL)"];
+    const rows = filteredCalendarTxs.map((t) => [
+      t.date,
+      t.time,
+      t.documentNo,
+      t.type,
+      t.description,
       t.debit,
       t.credit,
       t.balanceAfter,
     ]);
 
-    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HKN_Ekstre_${calendarModalAccount.code}_${calendarSelectedYear}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await exportToExcel({
+      filename: `HKN_Ekstre_${calendarModalAccount.code}_${calendarSelectedYear}.xlsx`,
+      sheetName: `${calendarSelectedYear} Ekstre`,
+      headers,
+      rows,
+    });
 
-    showToast(`${calendarSelectedYear} yılı hesap ekstresi CSV olarak indirildi.`);
+    showToast(`${calendarSelectedYear} yılı hesap ekstresi Excel (.xlsx) olarak başarıyla indirildi.`);
   };
 
   return (
@@ -716,13 +772,13 @@ export default function AdminAccountsPage() {
             className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
           >
             <Download className="w-4 h-4 text-emerald-600" />
-            <span>Excel İndir (.csv)</span>
+            <span>Excel İndir (.xlsx)</span>
           </Button>
 
           <Button
             type="button"
             variant="outline"
-            onClick={() => window.print()}
+            onClick={handlePrintAccountsList}
             className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
           >
             <Printer className="w-4 h-4 text-indigo-600" />

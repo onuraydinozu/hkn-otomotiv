@@ -25,6 +25,7 @@ import {
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 import {
   Package,
   Search,
@@ -249,88 +250,75 @@ export default function AdminInventoryPage() {
   const handleExportExcel = async (overrideItems?: typeof filteredData, filterLabel?: string) => {
     const items = overrideItems || filteredData;
     try {
-      const XLSX = await import("xlsx");
-
-      const wsData = [
-        // Başlık satırı
-        [
-          "HKN SKU",
-          "Parça Adı",
-          "Marka",
-          "OEM Numarası",
-          "Kategori",
-          "Raf Konumu",
-          "Merkez (HKN) Stoğu",
-          "Yedpa Şube Stoğu",
-          "Salı - Cuma Stoğu",
-          "Toplam Mevcut Stok",
-          "Karantina Stok",
-          "Kritik Eşik",
-          "Satış Fiyatı (TL)",
-          "Maliyet Fiyatı (TL)",
-          "Barkodlar",
-          "Eklenme Tarihi",
-        ],
-        // Veri satırları
-        ...items.map((item) => {
-          const loc = getPartLocationStocks(item, hknStocks, yedpaStocks, saliCumaStocks);
-          return [
-            item.sku || item.hkn_sku,
-            item.name,
-            item.brand,
-            item.oem_number,
-            item.category,
-            item.locations[0]?.location_code ?? "GENEL",
-            loc.hkn,
-            loc.yedpa,
-            loc.sali_cuma,
-            loc.total,
-            item.quarantine_stock,
-            item.critical_stock_threshold,
-            item.sale_price_try || item.sale_price,
-            item.cost_price || item.purchase_price_eur,
-            (item.barcodes || []).join(", "),
-            item.created_at ? new Date(item.created_at).toLocaleDateString("tr-TR") : "-",
-          ];
-        }),
+      const headers = [
+        "HKN SKU",
+        "Parça Adı",
+        "Marka",
+        "OEM Numarası",
+        "Kategori",
+        "Raf Konumu",
+        "Merkez (HKN) Stoğu",
+        "Yedpa Şube Stoğu",
+        "Salı - Cuma Stoğu",
+        "Toplam Mevcut Stok",
+        "Kritik Eşik",
+        "Satış Fiyatı (TL)",
+        "Maliyet (TL)",
+        "Barkod",
       ];
 
-      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      const rows = items.map((item) => {
+        const loc = getPartLocationStocks(item, hknStocks, yedpaStocks, saliCumaStocks);
+        return [
+          item.sku || item.hkn_sku,
+          item.name,
+          item.brand,
+          item.oem_number || "-",
+          item.category,
+          item.locations[0]?.location_code ?? "GENEL",
+          loc.hkn,
+          loc.yedpa,
+          loc.sali_cuma,
+          loc.total,
+          item.critical_stock_threshold,
+          item.sale_price_try || item.sale_price || 0,
+          item.cost_price || 0,
+          (item.barcodes || []).join(", "),
+        ];
+      });
 
-      // Kolon genişlikleri
-      ws["!cols"] = [
-        { wch: 14 }, { wch: 36 }, { wch: 18 }, { wch: 18 },
-        { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
-        { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 12 },
-        { wch: 18 }, { wch: 18 }, { wch: 28 }, { wch: 14 },
-      ];
-
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Stok Envanteri");
-
-      // Hareket geçmişi sayfası (varsa)
-      if (transactions.length > 0) {
-        const txData = [
-          ["Tarih", "Saat", "İşlem Tipi", "Parça Adı", "SKU", "OEM", "Adet", "Birim Fiyat (TL)", "Toplam (TL)", "Ödeme", "Not"],
-          ...transactions.map((tx) => {
+      const additionalSheets = transactions.length > 0 ? [
+        {
+          name: "Hareket Geçmişi",
+          headers: ["Tarih", "Saat", "İşlem", "Parça", "SKU", "OEM", "Adet", "Birim Fiyat", "Toplam", "Ödeme"],
+          rows: transactions.map((tx) => {
             const { date, time } = formatDate(tx.created_at);
             return [
-              date, time, tx.type, tx.part_name, tx.part_sku, tx.part_oem,
-              tx.quantity, tx.unit_price, tx.total_price, tx.payment_method, tx.notes || "",
+              date,
+              time,
+              tx.type,
+              tx.part_name,
+              tx.part_sku,
+              tx.part_oem || "-",
+              tx.quantity,
+              tx.unit_price,
+              tx.total_price,
+              tx.payment_method,
             ];
           }),
-        ];
-        const wsTx = XLSX.utils.aoa_to_sheet(txData);
-        wsTx["!cols"] = [
-          { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 32 }, { wch: 14 },
-          { wch: 16 }, { wch: 8 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 30 },
-        ];
-        XLSX.utils.book_append_sheet(wb, wsTx, "Hareket Geçmişi");
-      }
+        }
+      ] : undefined;
 
       const fileName = `HKN_Otomotiv_Envanter_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      XLSX.writeFile(wb, fileName);
-      showToast(`Envanter listesi (${items.length} parça${filterLabel ? ` - ${filterLabel}` : ""}) "${fileName}" olarak indirildi.`);
+      await exportToExcel({
+        filename: fileName,
+        sheetName: "Stok Envanteri",
+        headers,
+        rows,
+        additionalSheets,
+      });
+
+      showToast(`Envanter listesi (${items.length} parça${filterLabel ? ` - ${filterLabel}` : ""}) Excel (.xlsx) olarak başarıyla indirildi.`);
     } catch (err) {
       console.error("Excel export error:", err);
       showToast("Excel indirme hatası. Lütfen tekrar deneyin.");
@@ -340,197 +328,41 @@ export default function AdminInventoryPage() {
   // ── Profesyonel A4 PDF Yazdır / Döküm Al ─────────────────────────────────
   const handlePrintPDF = (overrideItems?: typeof filteredData, filterLabel?: string) => {
     const items = overrideItems || filteredData;
-    const printWindow = window.open("", "_blank", "width=1050,height=800");
-    if (!printWindow) {
-      window.print();
-      return;
-    }
-
-    const todayStr = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
-    const timeStr = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    const reportNo = `HKN-ENV-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
-
-    const totalItems = items.length;
     const totalQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).total, 0);
-    const totalHknQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).hkn, 0);
-    const totalYedpaQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).yedpa, 0);
-    const totalSaliCumaQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).sali_cuma, 0);
     const totalValue = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).total * (p.sale_price_try || p.sale_price || 0), 0);
 
-    const rowsHtml = items
-      .map((p, idx) => {
-        const loc = getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks);
-        const price = p.sale_price_try || p.sale_price || 0;
-        const lineTotal = loc.total * price;
-        return `
-        <tr>
-          <td style="text-align:center;font-weight:bold;color:#64748b;">${idx + 1}</td>
-          <td style="font-family:monospace;font-weight:700;color:#0f172a;">${p.sku || p.hkn_sku || "-"}</td>
-          <td style="font-family:monospace;color:#475569;">${p.oem_number || "-"}</td>
-          <td style="font-weight:600;color:#0f172a;">${p.name}</td>
-          <td style="color:#334155;">${p.brand || "-"}</td>
-          <td style="color:#64748b;">${p.category || "Genel"}</td>
-          <td style="text-align:center;font-family:monospace;color:#4f46e5;font-weight:700;">${loc.hkn}</td>
-          <td style="text-align:center;font-family:monospace;color:#0284c7;font-weight:700;">${loc.yedpa}</td>
-          <td style="text-align:center;font-family:monospace;color:#059669;font-weight:700;">${loc.sali_cuma}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:900;background:#f8fafc;color:#0f172a;">
-            ${loc.total}
-          </td>
-          <td style="text-align:right;font-family:monospace;font-weight:600;color:#0f172a;">
-            ${price.toLocaleString("tr-TR")} ₺
-          </td>
-          <td style="text-align:right;font-family:monospace;font-weight:700;color:#0f172a;">
-            ${lineTotal.toLocaleString("tr-TR")} ₺
-          </td>
-        </tr>
-      `;
-      })
-      .join("");
+    const headers = ["SKU / OEM", "Parça Adı", "Marka", "Raf", "Merkez", "Yedpa", "Salı-Cuma", "Toplam", "Birim Fiyat"];
+    const rows = items.map((p) => {
+      const loc = getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks);
+      return [
+        `${p.hkn_sku || p.sku || "-"} / ${p.oem_number || "-"}`,
+        p.name,
+        p.brand || "-",
+        p.locations[0]?.location_code ?? "GENEL",
+        loc.hkn,
+        loc.yedpa,
+        loc.sali_cuma,
+        loc.total,
+        `${(p.sale_price_try || p.sale_price || 0).toLocaleString("tr-TR")} ₺`,
+      ];
+    });
 
-    const docHtml = `
-      <!DOCTYPE html>
-      <html lang="tr">
-      <head>
-        <meta charset="UTF-8" />
-        <title>Merkez Envanter Raporu - HKN Otomotiv</title>
-        <style>
-          @page { size: A4 portrait; margin: 12mm 12mm 15mm 12mm; }
-          * { box-sizing: border-box; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 15px; font-size: 11px; }
-          .no-print-bar { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
-          .btn-print { background: #0f172a; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
-          .btn-close { background: #e2e8f0; color: #334155; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 12px; cursor: pointer; margin-left: 8px; }
-          .header-box { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-start; }
-          .company-title { font-size: 18px; font-weight: 900; letter-spacing: -0.5px; color: #0f172a; margin: 0 0 3px 0; }
-          .sub-title { font-size: 13px; font-weight: 800; color: #ea580c; margin: 0 0 4px 0; }
-          .company-desc { font-size: 10px; color: #64748b; margin: 0; }
-          .meta-box { text-align: right; font-size: 10px; color: #475569; }
-          .meta-box strong { color: #0f172a; }
-          .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
-          .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 12px; border-radius: 8px; }
-          .kpi-label { font-size: 10px; text-transform: uppercase; font-weight: 700; color: #64748b; }
-          .kpi-val { font-size: 15px; font-weight: 900; color: #0f172a; font-family: monospace; margin-top: 2px; }
-          table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 10px; }
-          thead { display: table-header-group; }
-          th { background: #f1f5f9; color: #334155; font-weight: 800; text-transform: uppercase; font-size: 9px; border: 1px solid #cbd5e1; padding: 7px 6px; text-align: left; }
-          td { border: 1px solid #e2e8f0; padding: 6px; vertical-align: middle; }
-          tr:nth-child(even) td { background: #f8fafc; }
-          tfoot tr td { background: #e2e8f0; font-weight: 800; border: 1px solid #cbd5e1; padding: 8px; font-size: 10px; }
-          .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 30px; page-break-inside: avoid; }
-          .sign-card { border: 1px dashed #94a3b8; border-radius: 8px; padding: 12px 16px; min-height: 80px; }
-          .sign-title { font-size: 10px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
-          .sign-subtitle { font-size: 9px; color: #64748b; }
-          .footer-note { margin-top: 20px; text-align: center; font-size: 8.5px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 8px; }
-          @media print { .no-print-bar { display: none !important; } body { padding: 0; } }
-        </style>
-      </head>
-      <body>
-        <div class="no-print-bar">
-          <div>
-            <strong style="font-size:13px;color:#0f172a;">Merkez & Şubeler Envanter Raporu</strong>
-            <span style="font-size:11px;color:#64748b;margin-left:8px;">Yazdırma penceresi otomatik açılmazsa butona tıklayın:</span>
-          </div>
-          <div>
-            <button class="btn-print" onclick="window.print()">🖨️ PDF / Yazdır</button>
-            <button class="btn-close" onclick="window.close()">Kapat</button>
-          </div>
-        </div>
-
-        <div class="header-box">
-          <div>
-            <h1 class="company-title">HKN OTOMOTİV SAN. VE TİC. LTD. ŞTİ.</h1>
-            <div class="sub-title">MERKEZ & TÜM ŞUBELER STOK VE ENVANTER RAPORU</div>
-            <p class="company-desc">Genel Merkez / İstanbul • Tel: (0216) 555 01 00</p>
-          </div>
-          <div class="meta-box">
-            <div>Rapor No: <strong>${reportNo}</strong></div>
-            <div>Tarih: <strong>${todayStr}</strong></div>
-            <div>Saat: <strong>${timeStr}</strong></div>
-            <div>Filtre: <strong>${filterLabel || "Tüm Envanter"}</strong></div>
-          </div>
-        </div>
-
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">Toplam Kalem</div>
-            <div class="kpi-val">${totalItems} Çeşit</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Merkez (HKN)</div>
-            <div class="kpi-val" style="color:#4f46e5;">${totalHknQty.toLocaleString("tr-TR")} Adet</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Yedpa Şube</div>
-            <div class="kpi-val" style="color:#0284c7;">${totalYedpaQty.toLocaleString("tr-TR")} Adet</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Salı-Cuma / Toplam</div>
-            <div class="kpi-val" style="color:#059669;">${totalQty.toLocaleString("tr-TR")} Adet</div>
-          </div>
-        </div>
-
-        <table>
-          <thead>
-            <tr>
-              <th style="width:25px;text-align:center;">#</th>
-              <th style="width:85px;">SKU</th>
-              <th style="width:95px;">OEM No</th>
-              <th>Parça Adı</th>
-              <th style="width:75px;">Marka</th>
-              <th style="width:80px;">Kategori</th>
-              <th style="width:55px;text-align:center;">Merkez</th>
-              <th style="width:55px;text-align:center;">Yedpa</th>
-              <th style="width:55px;text-align:center;">Salı-Cuma</th>
-              <th style="width:55px;text-align:center;">Toplam</th>
-              <th style="width:75px;text-align:right;">Birim Fiyat</th>
-              <th style="width:85px;text-align:right;">Toplam Tutar</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml || `<tr><td colspan="12" style="text-align:center;padding:24px;color:#94a3b8;">Kayıt bulunamadı.</td></tr>`}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colspan="6" style="text-align:right;">GENEL TOPLAMLAR:</td>
-              <td style="text-align:center;font-family:monospace;font-weight:900;color:#4f46e5;">${totalHknQty.toLocaleString("tr-TR")}</td>
-              <td style="text-align:center;font-family:monospace;font-weight:900;color:#0284c7;">${totalYedpaQty.toLocaleString("tr-TR")}</td>
-              <td style="text-align:center;font-family:monospace;font-weight:900;color:#059669;">${totalSaliCumaQty.toLocaleString("tr-TR")}</td>
-              <td style="text-align:center;font-family:monospace;font-weight:900;background:#cbd5e1;">${totalQty.toLocaleString("tr-TR")}</td>
-              <td></td>
-              <td style="text-align:right;font-family:monospace;font-weight:900;">${totalValue.toLocaleString("tr-TR")} ₺</td>
-            </tr>
-          </tfoot>
-        </table>
-
-        <div class="sign-area">
-          <div class="sign-card">
-            <div class="sign-title">Düzenleyen / Envanter Sorumlusu</div>
-            <div class="sign-subtitle">Ad Soyad: .....................................................</div>
-            <div class="sign-subtitle" style="margin-top:20px;">İmza:</div>
-          </div>
-          <div class="sign-card">
-            <div class="sign-title">Onaylayan / Genel Müdür</div>
-            <div class="sign-subtitle">Kaşe & İmza:</div>
-          </div>
-        </div>
-
-        <div class="footer-note">
-          İşbu envanter dökümü HKN Otomotiv B2B Otomasyon Sistemi üzerinden anlık canlı veritabanı kayıtlarıyla üretilmiştir.
-        </div>
-
-        <script>
-          setTimeout(() => {
-            window.print();
-          }, 350);
-        </script>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.open();
-    printWindow.document.write(docHtml);
-    printWindow.document.close();
+    printDocument({
+      title: "Genel Stok Envanter ve Fiyat Dökümü",
+      subtitle: `HKN Otomotiv Merkez ve Şubeler Stok Çizelgesi ${filterLabel ? `(${filterLabel})` : ""}`,
+      badge: "STOK RAPORU",
+      orientation: "landscape",
+      summaryCards: [
+        { label: "Kalem Çeşidi", value: `${items.length} Parça`, color: "#3b82f6" },
+        { label: "Toplam Fiziksel Adet", value: `${totalQty} Adet`, color: "#10b981" },
+        { label: "Toplam Satış Değeri", value: `${totalValue.toLocaleString("tr-TR")} ₺`, color: "#8b5cf6" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv ERP Envanter Yönetim Sistemi Canlı Dökümü.",
+    });
   };
+
 
   // ── Yeni Parça Ekleme ────────────────────────────────────────────────────
   const handleAddPartSubmit = async (e: React.FormEvent) => {

@@ -58,6 +58,8 @@ import {
   generateNewBase32Secret,
 } from "@/lib/security-service";
 import { SystemTutorialModal } from "@/components/tutorial/system-tutorial-modal";
+import { getUiDesignMode, setUiDesignMode, UiDesignMode } from "@/lib/ui-design";
+import { Layout, Palette, Monitor } from "lucide-react";
 
 export default function SettingsProfilePage() {
   const [activeUser, setActiveUser] = useState<SystemUser | null>(null);
@@ -74,7 +76,8 @@ export default function SettingsProfilePage() {
   // UI status
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<"profile" | "requests" | "security">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "design" | "requests" | "security">("profile");
+  const [currentDesign, setCurrentDesign] = useState<UiDesignMode>("classic");
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
 
   // Silme Şifresi Stateleri (Default 5858)
@@ -101,6 +104,12 @@ export default function SettingsProfilePage() {
     if (typeof window !== "undefined") {
       setCurrentPin(getDeleteSecurityPin());
       setTwoFactorConfig(get2FASettings());
+      setCurrentDesign(getUiDesignMode());
+
+      const handleDesignChange = (e: any) => {
+        if (e?.detail) setCurrentDesign(e.detail);
+      };
+      window.addEventListener("hkn_ui_design_changed", handleDesignChange);
 
       const handlePinUpdate = (e: any) => {
         if (e?.detail) setCurrentPin(e.detail);
@@ -112,6 +121,7 @@ export default function SettingsProfilePage() {
       window.addEventListener("hkn_security_pin_updated", handlePinUpdate);
       window.addEventListener("hkn_2fa_settings_updated", handle2FAUpdate);
       return () => {
+        window.removeEventListener("hkn_ui_design_changed", handleDesignChange);
         window.removeEventListener("hkn_security_pin_updated", handlePinUpdate);
         window.removeEventListener("hkn_2fa_settings_updated", handle2FAUpdate);
       };
@@ -439,50 +449,69 @@ export default function SettingsProfilePage() {
             </span>
           </button>
 
-          {/* Admin Pending Requests Badge / Tab Switcher */}
-          {isAdmin && (
-            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
-              <button
-                onClick={() => setActiveTab("profile")}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-                  activeTab === "profile"
-                    ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
-                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
-                }`}
-              >
-                Profilim
-              </button>
-              <button
-                onClick={() => setActiveTab("requests")}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
-                  activeTab === "requests"
-                    ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
-                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
-                }`}
-              >
-                <span>Onay Talepleri</span>
-                {pendingRequests.length > 0 && (
-                  <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] flex items-center justify-center font-bold animate-pulse">
-                    {pendingRequests.length}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={() => setActiveTab("security")}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
-                  activeTab === "security"
-                    ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
-                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Güvenlik & 2FA</span>
-                {twoFactorConfig.isEnabled && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" title="2FA Aktif" />
-                )}
-              </button>
-            </div>
-          )}
+          {/* Sekme Seçici - Hem Personel Hem Yönetici İçin */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <button
+              onClick={() => setActiveTab("profile")}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                activeTab === "profile"
+                  ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                  : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+              }`}
+            >
+              Profilim
+            </button>
+
+            <button
+              onClick={() => setActiveTab("design")}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                activeTab === "design"
+                  ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm text-orange-600 dark:text-orange-400"
+                  : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5 text-orange-500" />
+              <span>Arayüz & Tasarım</span>
+              <span className="px-1.5 py-0.2 rounded-md bg-orange-100 text-orange-700 text-[10px] font-black">
+                2 Arayüz
+              </span>
+            </button>
+
+            {isAdmin && (
+              <>
+                <button
+                  onClick={() => setActiveTab("requests")}
+                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                    activeTab === "requests"
+                      ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                  }`}
+                >
+                  <span>Onay Talepleri</span>
+                  {pendingRequests.length > 0 && (
+                    <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] flex items-center justify-center font-bold animate-pulse">
+                      {pendingRequests.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => setActiveTab("security")}
+                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                    activeTab === "security"
+                      ? "bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 shadow-sm"
+                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Güvenlik & 2FA</span>
+                  {twoFactorConfig.isEnabled && (
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" title="2FA Aktif" />
+                  )}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -701,6 +730,171 @@ export default function SettingsProfilePage() {
                   )}
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Arayüz ve Tasarım Seçimi Sekmesi */}
+      {activeTab === "design" && (
+        <div className="space-y-6">
+          <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl p-6 sm:p-8 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-bold mb-3">
+                <Palette className="w-3.5 h-3.5 text-orange-600" />
+                <span>ÇİFT ARAYÜZ SİSTEMİ</span>
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-slate-100">
+                Arayüz & Tasarım Tercihi
+              </h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
+                Sistemimizde mevcut tasarımı bozmadan iki bağımsız modern arayüz mimarisi sunulmaktadır.
+                İstediğiniz tasarımı seçebilir ve istediğiniz an buradan veya üst bardan tek tıkla değiştirebilirsiniz.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
+              {/* TASARIM 1: KLASİK KURUMSAL */}
+              <div
+                className={`p-6 rounded-3xl border-2 transition-all relative flex flex-col justify-between ${
+                  currentDesign === "classic"
+                    ? "border-orange-500 bg-orange-50/20 shadow-xl shadow-orange-500/10 ring-4 ring-orange-500/10"
+                    : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-md"
+                }`}
+              >
+                {currentDesign === "classic" && (
+                  <div className="absolute -top-3 right-6 px-3 py-1 rounded-full bg-orange-600 text-white text-[11px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>ŞU AN KULLANILIYOR</span>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-slate-100 to-slate-200 text-slate-700 flex items-center justify-center border border-slate-300">
+                      <Layout className="w-6 h-6 text-slate-700" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Tasarım 1</span>
+                      <h3 className="text-lg font-black text-slate-900">Klasik Kurumsal Arayüz</h3>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed mb-5">
+                    Mevcut ve alışık olduğunuz orijinal tasarım. Sol tarafta dikey navigasyon menüsü, açık renkli cam & mesh arka plan ve ferah geniş sayfa yerleşimi.
+                  </p>
+
+                  <ul className="space-y-2 text-xs text-slate-600 mb-6">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span>Sol tarafta sabit dikey menü (Desktop)</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span>Açık renkli Liquid Mesh & Glass dokusu</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span>Geleneksel mobil çekmece menü</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUiDesignMode("classic");
+                    setCurrentDesign("classic");
+                    setMessage({ type: "success", text: "Klasik Kurumsal Arayüz aktif edildi." });
+                  }}
+                  disabled={currentDesign === "classic"}
+                  className={`w-full py-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                    currentDesign === "classic"
+                      ? "bg-slate-100 text-slate-400 cursor-default"
+                      : "bg-slate-900 hover:bg-slate-800 text-white shadow-md active:scale-95"
+                  }`}
+                >
+                  {currentDesign === "classic" ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Aktif Tasarım</span>
+                    </>
+                  ) : (
+                    <span>Klasik Tasarımı Seç ve Kullan</span>
+                  )}
+                </button>
+              </div>
+
+              {/* TASARIM 2: YENİ NESİL KOMUTA MERKEZİ & MOBİL DOCK */}
+              <div
+                className={`p-6 rounded-3xl border-2 transition-all relative flex flex-col justify-between ${
+                  currentDesign === "nova"
+                    ? "border-orange-500 bg-orange-50/20 shadow-xl shadow-orange-500/10 ring-4 ring-orange-500/10"
+                    : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-md"
+                }`}
+              >
+                {currentDesign === "nova" && (
+                  <div className="absolute -top-3 right-6 px-3 py-1 rounded-full bg-orange-600 text-white text-[11px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>ŞU AN KULLANILIYOR</span>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-orange-500 to-rose-600 text-white flex items-center justify-center shadow-lg shadow-orange-500/20">
+                      <Monitor className="w-6 h-6 text-white" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-orange-600">Tasarım 2 • Yeni</span>
+                      <h3 className="text-lg font-black text-slate-900">Yeni Nesil Komuta & Mobil Dock</h3>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed mb-5">
+                    Masaüstünde şık üst yatay komuta şeridi (Command-Deck) ve mobilde tek başparmakla kolay kontrol sağlayan alt uygulama çubuğu (Bottom Dock) ile baştan sona yeniden tasarlandı.
+                  </p>
+
+                  <ul className="space-y-2 text-xs text-slate-600 mb-6">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span>Üst yatay komuta güvertesi & hızlı modül kategorileri</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span><strong>Mobilde:</strong> Sabit alt menü (App Dock) ve tek tıkla modül tablosu</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span>Modern Plaza & Endüstriyel Karbon vurgular</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUiDesignMode("nova");
+                    setCurrentDesign("nova");
+                    setMessage({ type: "success", text: "Yeni Nesil Komuta & Mobil Dock Arayüzü aktif edildi!" });
+                  }}
+                  disabled={currentDesign === "nova"}
+                  className={`w-full py-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                    currentDesign === "nova"
+                      ? "bg-slate-100 text-slate-400 cursor-default"
+                      : "bg-gradient-to-r from-orange-600 to-rose-600 hover:from-orange-700 hover:to-rose-700 text-white shadow-md active:scale-95"
+                  }`}
+                >
+                  {currentDesign === "nova" ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Aktif Tasarım</span>
+                    </>
+                  ) : (
+                    <span>Yeni Nesil Tasarımı Seç ve Kullan</span>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>

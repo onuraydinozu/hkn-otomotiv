@@ -5,10 +5,12 @@ import { getPartsWithInventory, getCachedParts, createCounterTransaction } from 
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 import {
   AlertTriangle,
   Flame,
   Download,
+  Printer,
   Share2,
   Copy,
   CheckCircle2,
@@ -135,31 +137,55 @@ export default function RedListPage() {
     });
   };
 
-  // 2. Excel Sipariş Formu İndir
-  const handleExportOrderCsv = () => {
-    const headers = ["OEM Numarasi", "Parca Adi", "Marka", "Kategori", "Mevcut Stok", "Siparis Miktari", "Birim Maliyet (TL)", "Toplam Maliyet (TL)"];
+  // 2. Excel (.xlsx) Sipariş Formu İndir
+  const handleExportOrderExcel = async () => {
+    const headers = ["OEM Numarası", "Parça Adı", "Marka", "Kategori", "Mevcut Stok", "Sipariş Miktarı", "Birim Maliyet (TL)", "Toplam Tutar (TL)"];
     const rows = redList.map((item) => [
-      item.oem_number,
-      `"${item.name.replace(/"/g, '""')}"`,
+      item.oem_number || item.hkn_sku || "-",
+      item.name,
       item.brand,
       item.category,
       item.available_stock,
       Number(item.orderQty || 0),
-      (item.cost_price || 0),
-      (item.cost_price || 0) * Number(Number(item.orderQty || 0) || 0),
+      item.cost_price || 0,
+      (item.cost_price || 0) * Number(item.orderQty || 0),
     ]);
 
-    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HKN_Toptanci_Kirmizi_Liste_Siparis_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await exportToExcel({
+      filename: `HKN_Toptanci_Kirmizi_Liste_Siparis_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Toptancı Siparişi",
+      headers,
+      rows,
+    });
 
-    showToast("Tedarik sipariş listesi Excel olarak indirildi.");
+    showToast("Tedarik sipariş listesi Excel (.xlsx) olarak indirildi.");
+  };
+
+  // 3. Resmi Sipariş Formu Yazdır / PDF
+  const handlePrintOrder = () => {
+    const headers = ["OEM Kodu", "Parça Adı", "Marka", "Mevcut Stok", "Sipariş Adedi", "Birim Maliyet", "Toplam"];
+    const rows = redList.map((item) => [
+      item.oem_number || item.hkn_sku || "-",
+      item.name,
+      item.brand,
+      `${item.available_stock} adet`,
+      `${Number(item.orderQty || 0)} adet`,
+      `${(item.cost_price || 0).toLocaleString("tr-TR")} ₺`,
+      `${((item.cost_price || 0) * Number(item.orderQty || 0)).toLocaleString("tr-TR")} ₺`,
+    ]);
+
+    printDocument({
+      title: "Acil Toptancı Tedarik & Sipariş Formu",
+      subtitle: "Kritik Stok Seviyesi Altındaki Parçalar",
+      badge: "ACİL SİPARİŞ",
+      summaryCards: [
+        { label: "Kalem Sayısı", value: `${redList.length} Parça`, color: "#ef4444" },
+        { label: "Tahmini Bütçe", value: `${totalEstimatedCost.toLocaleString("tr-TR")} ₺`, color: "#10b981" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv Toptancı Satın Alma Departmanı Onaylı Belgesi.",
+    });
   };
 
   // 3. Toptancıdan Mal Kabulü Yap (+ Stoğu Eşitle & Supabase'e Yaz)
@@ -256,11 +282,22 @@ export default function RedListPage() {
 
           <Button
             type="button"
-            onClick={handleExportOrderCsv}
+            variant="outline"
+            onClick={handlePrintOrder}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm transition-all active:scale-95"
+            title="Sipariş formunu A4 / PDF olarak yazdır"
+          >
+            <Printer className="w-4 h-4 text-slate-600" />
+            <span>Yazdır / PDF</span>
+          </Button>
+
+          <Button
+            type="button"
+            onClick={handleExportOrderExcel}
             className="gap-2 text-xs font-bold h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white shadow-md shadow-slate-900/10 transition-all active:scale-95"
           >
             <Download className="w-4 h-4" />
-            <span>Excel Sipariş Formu</span>
+            <span>Excel Sipariş Formu (.xlsx)</span>
           </Button>
         </div>
       </div>

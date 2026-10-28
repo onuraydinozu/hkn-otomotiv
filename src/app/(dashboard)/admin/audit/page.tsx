@@ -4,9 +4,11 @@ import React, { useState, useEffect } from "react";
 import { MOCK_PARTS } from "@/lib/mock-data";
 import { getPartsWithInventory, createCounterTransaction } from "@/lib/supabase/db-service";
 import { Button } from "@/components/ui/button";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
 import {
   ShieldAlert,
   Download,
+  Printer,
   CheckCircle2,
   AlertTriangle,
   FileSpreadsheet,
@@ -120,12 +122,12 @@ export default function AdminAuditVariancePage() {
   const totalVarianceCost = comparisons.reduce((acc, c) => acc + c.financialImpact, 0);
   const totalMissingParts = comparisons.filter((c) => c.variance < 0).length;
 
-  // 1. Excel Fark Raporu İndir
-  const handleExportVariance = () => {
-    const headers = ["SKU", "Parca Adi", "OEM No", "Raf", "Sistem Stogu", "Sayilan Stok", "Varyans (Fark)", "Birim Fiyat", "Mali Etki (TL)"];
+  // 1. Excel (.xlsx) Fark Raporu İndir
+  const handleExportVarianceExcel = async () => {
+    const headers = ["SKU", "Parça Adı", "OEM No", "Raf", "Sistem Stoğu", "Sayılan Stok", "Varyans (Fark)", "Birim Fiyat (TL)", "Mali Etki (TL)"];
     const rows = comparisons.map((c) => [
       c.sku,
-      `"${c.name.replace(/"/g, '""')}"`,
+      c.name,
       c.oem,
       c.shelf,
       c.systemStock,
@@ -135,17 +137,42 @@ export default function AdminAuditVariancePage() {
       c.financialImpact,
     ]);
 
-    const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HKN_Kor_Sayim_Varyans_Raporu_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await exportToExcel({
+      filename: `HKN_Kor_Sayim_Varyans_Raporu_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Kör Sayım Varyans",
+      headers,
+      rows,
+    });
 
-    showToast("Kör sayım varyans raporu Excel olarak indirildi.");
+    showToast("Kör sayım varyans raporu Excel (.xlsx) olarak indirildi.");
+  };
+
+  // 2. Resmi Varyans Raporu Yazdır / PDF
+  const handlePrintAudit = () => {
+    const headers = ["SKU / OEM", "Parça Tanımı", "Raf", "Sistem", "Sayılan", "Fark", "Mali Etki"];
+    const rows = comparisons.map((c) => [
+      `${c.sku} / ${c.oem}`,
+      c.name,
+      c.shelf,
+      `${c.systemStock} ad`,
+      `${c.countedStock} ad`,
+      c.variance > 0 ? `+${c.variance}` : `${c.variance}`,
+      `${c.financialImpact.toLocaleString("tr-TR")} ₺`,
+    ]);
+
+    printDocument({
+      title: "Depo Kör Sayım ve Varyans Denetim Raporu",
+      subtitle: "Fiziksel Sayım ile Sistem Stoğu Karşılaştırma Dökümü",
+      badge: "DENETİM RAPORU",
+      summaryCards: [
+        { label: "Toplam Varyans", value: `${totalVarianceCost.toLocaleString("tr-TR")} ₺`, color: totalVarianceCost < 0 ? "#ef4444" : "#10b981" },
+        { label: "Eksik Kalem", value: `${totalMissingParts} Kalem`, color: "#f59e0b" },
+        { label: "Sayımı Yapılan", value: `${comparisons.length} Parça`, color: "#3b82f6" },
+      ],
+      headers,
+      rows,
+      footnote: "HKN Otomotiv İç Denetim ve Depo Kontrol Birimi.",
+    });
   };
 
   // 2. Sayımı Onayla ve Sistem Stoklarını Düzelt
@@ -248,11 +275,22 @@ export default function AdminAuditVariancePage() {
           <Button
             type="button"
             variant="outline"
-            onClick={handleExportVariance}
+            onClick={handlePrintAudit}
+            className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
+            title="Varyans raporunu A4 / PDF olarak yazdır"
+          >
+            <Printer className="w-4 h-4 text-slate-500" />
+            <span>Yazdır / PDF</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportVarianceExcel}
             className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>Fark Raporunu İndir</span>
+            <span>Fark Raporu (.xlsx)</span>
           </Button>
 
           {/* Sayımı Reddet ve Yeniden Sayım Talep Et Butonu */}

@@ -18,9 +18,12 @@ import {
   Rotate3d,
   CheckCircle2,
   Bell,
+  Layout,
+  Sparkles,
 } from "lucide-react";
 import { authenticateUser } from "@/lib/app-state";
 import { get2FASettings, verifyTotpCode } from "@/lib/security-service";
+import { getUiDesignMode, setUiDesignMode, UiDesignMode } from "@/lib/ui-design";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -31,6 +34,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedUiMode, setSelectedUiMode] = useState<UiDesignMode>("classic");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setSelectedUiMode(getUiDesignMode());
+    }
+  }, []);
 
   // 2FA Adımı Stateleri
   const [loginStep, setLoginStep] = useState<"credentials" | "2fa">("credentials");
@@ -258,6 +268,7 @@ export default function LoginPage() {
     } catch {}
 
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
+    setUiDesignMode(selectedUiMode);
     document.cookie = `hkn_role=${targetRole}; path=/; max-age=86400; SameSite=Lax`;
 
     const permsEncoded = encodeURIComponent(JSON.stringify(authResult.permissions));
@@ -682,6 +693,48 @@ export default function LoginPage() {
                     <span className="font-mono text-[11px] text-emerald-600 flex items-center gap-1">
                       <Shield className="w-3.5 h-3.5" /> SSL Korumalı
                     </span>
+                  </div>
+
+                  {/* Arayüz Tasarımı Seçimi (Klasik vs Yeni Nesil) */}
+                  <div className="pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 mb-1.5">
+                      <span>ARAYÜZ SEÇİMİ:</span>
+                      <span className="text-[#FF5400] font-bold">
+                        {selectedUiMode === "nova" ? "Tasarım 2 (Yeni Nesil)" : "Tasarım 1 (Klasik)"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100/90 rounded-2xl border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedUiMode("classic");
+                          setUiDesignMode("classic");
+                        }}
+                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                          selectedUiMode === "classic"
+                            ? "bg-white text-slate-900 shadow-sm border border-slate-200/80 font-black"
+                            : "text-slate-500 hover:text-slate-800"
+                        }`}
+                      >
+                        <Layout className="w-3.5 h-3.5 text-slate-600" />
+                        <span>1. Klasik</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedUiMode("nova");
+                          setUiDesignMode("nova");
+                        }}
+                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                          selectedUiMode === "nova"
+                            ? "bg-gradient-to-r from-[#FF5400] to-rose-600 text-white shadow-sm font-black"
+                            : "text-slate-500 hover:text-slate-800"
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>2. Yeni Nesil</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Giriş Butonu */}
