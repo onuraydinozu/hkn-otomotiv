@@ -340,6 +340,46 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, [pathname]);
 
+  // ─── BEKLEYEN ŞİFRE SIFIRLAMA TALEPLERİ TAKİBİ ─────────────────────────
+  const [pendingPasswordResetCount, setPendingPasswordResetCount] = useState(0);
+
+  useEffect(() => {
+    const updateCount = () => {
+      try {
+        const reqs = JSON.parse(localStorage.getItem("hkn_password_reset_requests") || "[]");
+        const count = Array.isArray(reqs) ? reqs.filter((r: any) => r.status === "PENDING").length : 0;
+        setPendingPasswordResetCount(count);
+      } catch {
+        setPendingPasswordResetCount(0);
+      }
+    };
+    updateCount();
+    window.addEventListener("hkn_password_reset_requests_updated", updateCount);
+    window.addEventListener("storage", updateCount);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("hkn_stock_channel");
+        bc.onmessage = (e) => {
+          if (
+            e.data?.type === "PASSWORD_RESET_REQUESTED" ||
+            e.data?.type === "PASSWORD_RESET_APPROVED" ||
+            e.data?.type === "PASSWORD_RESET_REJECTED"
+          ) {
+            updateCount();
+          }
+        };
+      } catch {}
+    }
+
+    return () => {
+      window.removeEventListener("hkn_password_reset_requests_updated", updateCount);
+      window.removeEventListener("storage", updateCount);
+      if (bc) bc.close();
+    };
+  }, []);
+
   // ─── SUPABASE / VERİTABANI CANLILIK & PİNG TAKİBİ ─────────────────────────
   const [dbHealth, setDbHealth] = useState<DatabasePingResult>({
     isOnline: true,
@@ -665,6 +705,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       {item.href === "/staff/audit" && hasAuditRejection && (
                         <span className="ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse">
                           Yeniden Say!
+                        </span>
+                      )}
+                      {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-500 text-white animate-pulse">
+                          {pendingPasswordResetCount} Şifre
                         </span>
                       )}
                     </Link>
@@ -1050,6 +1095,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     Yeniden Say!
                   </span>
                 )}
+                {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white animate-pulse shadow-sm">
+                    {pendingPasswordResetCount} Şifre
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -1189,6 +1239,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       {item.href === "/staff/audit" && hasAuditRejection && (
                         <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-sm">
                           Yeniden Say!
+                        </span>
+                      )}
+                      {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
+                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white animate-pulse shadow-sm">
+                          {pendingPasswordResetCount} Şifre
                         </span>
                       )}
                     </Link>

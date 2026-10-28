@@ -714,3 +714,123 @@ export function cancelProfileChangeRequest(requestId: string): boolean {
   window.dispatchEvent(new CustomEvent("hkn_profile_requests_updated"));
   return true;
 }
+
+// =========================================================================
+// 5. YÖNETİCİ ONAYLI ŞİFRE SIFIRLAMA TALEPLERİ (ADMIN APPROVED PASSWORD RESET)
+// =========================================================================
+export interface PasswordResetRequest {
+  id: string;
+  userId: string;
+  userFullName: string;
+  userEmail: string;
+  userRoleName?: string;
+  userPhone?: string;
+  note?: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  requestedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNotes?: string;
+  temporaryPassword?: string;
+}
+
+export const PASSWORD_RESET_REQUESTS_KEY = "hkn_password_reset_requests";
+
+export function getPasswordResetRequests(): PasswordResetRequest[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(PASSWORD_RESET_REQUESTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePasswordResetRequest(
+  req: Omit<PasswordResetRequest, "id" | "requestedAt" | "status">
+): PasswordResetRequest {
+  const newReq: PasswordResetRequest = {
+    ...req,
+    id: `pwd-reset-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    status: "PENDING",
+    requestedAt: new Date().toISOString(),
+  };
+
+  const existing = getPasswordResetRequests();
+  const filtered = existing.filter((r) => !(r.userId === req.userId && r.status === "PENDING"));
+  const updated = [newReq, ...filtered];
+  localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
+
+  window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "PASSWORD_RESET_REQUESTED", payload: newReq });
+    channel.close();
+  } catch {}
+  return newReq;
+}
+
+export async function approvePasswordResetRequest(
+  requestId: string,
+  reviewerName: string,
+  tempPassword?: string
+): Promise<boolean> {
+  const list = getPasswordResetRequests();
+  const target = list.find((r) => r.id === requestId);
+  if (!target) return false;
+
+  if (tempPassword) {
+    const users = await getSystemUsers();
+    const user = users.find((u) => u.id === target.userId);
+    if (user) {
+      await updateSystemUser({ ...user, password: tempPassword.trim() });
+    }
+    target.temporaryPassword = tempPassword.trim();
+  }
+
+  target.status = "APPROVED";
+  target.reviewedAt = new Date().toISOString();
+  target.reviewedBy = reviewerName;
+  localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(list));
+
+  window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "PASSWORD_RESET_APPROVED", payload: target });
+    channel.close();
+  } catch {}
+  return true;
+}
+
+export function rejectPasswordResetRequest(
+  requestId: string,
+  reviewerName: string,
+  notes?: string
+): boolean {
+  const list = getPasswordResetRequests();
+  const target = list.find((r) => r.id === requestId);
+  if (!target) return false;
+
+  target.status = "REJECTED";
+  target.reviewedAt = new Date().toISOString();
+  target.reviewedBy = reviewerName;
+  if (notes) target.reviewNotes = notes;
+
+  localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(list));
+  window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "PASSWORD_RESET_REJECTED", payload: target });
+    channel.close();
+  } catch {}
+  return true;
+}
+
+export function cancelPasswordResetRequest(requestId: string): boolean {
+  const list = getPasswordResetRequests();
+  const updated = list.filter((r) => r.id !== requestId);
+  localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
+  window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+  return true;
+}
+

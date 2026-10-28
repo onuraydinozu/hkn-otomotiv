@@ -13,6 +13,10 @@ import {
   ALL_PERMISSIONS,
   STAFF_DEFAULT_PERMISSIONS,
   COUNTER_DEFAULT_PERMISSIONS,
+  PasswordResetRequest,
+  getPasswordResetRequests,
+  approvePasswordResetRequest,
+  rejectPasswordResetRequest,
 } from "@/lib/app-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +40,10 @@ import {
   ToggleRight,
   Eye,
   AlertTriangle,
+  KeyRound,
+  Send,
+  Check,
+  Clock,
 } from "lucide-react";
 
 // İzin tanımları — türkçe etiket + açıklama
@@ -119,9 +127,20 @@ export default function AdminUsersPage() {
 
   const [deletedLogs, setDeletedLogs] = useState<DeletedUserLog[]>([]);
 
+  // Şifre Sıfırlama Talepleri (Yönetici Onayı)
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequest[]>([]);
+  const [approvingReq, setApprovingReq] = useState<PasswordResetRequest | null>(null);
+  const [tempPasswordInput, setTempPasswordInput] = useState("1234");
+  const [isApprovingLoading, setIsApprovingLoading] = useState(false);
+
+  const loadResetRequests = () => {
+    setResetRequests(getPasswordResetRequests());
+  };
+
   const loadUsers = async () => {
     setUsers(getCachedSystemUsers());
     setDeletedLogs(getDeletedUsersLog());
+    loadResetRequests();
     try {
       const freshUsers = await getSystemUsers();
       if (freshUsers && freshUsers.length > 0) {
@@ -143,13 +162,59 @@ export default function AdminUsersPage() {
   useEffect(() => {
     loadUsers();
     const handleDeletedUpdate = () => setDeletedLogs(getDeletedUsersLog());
+    const handleResetUpdate = () => loadResetRequests();
+
     window.addEventListener("hkn_users_updated", loadUsers);
     window.addEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
+    window.addEventListener("hkn_password_reset_requests_updated", handleResetUpdate);
+    window.addEventListener("storage", handleResetUpdate);
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel("hkn_stock_channel");
+      channel.onmessage = (e) => {
+        if (
+          e.data?.type === "PASSWORD_RESET_REQUESTED" ||
+          e.data?.type === "PASSWORD_RESET_APPROVED" ||
+          e.data?.type === "PASSWORD_RESET_REJECTED"
+        ) {
+          loadResetRequests();
+        }
+      };
+    } catch {}
+
     return () => {
       window.removeEventListener("hkn_users_updated", loadUsers);
       window.removeEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
+      window.removeEventListener("hkn_password_reset_requests_updated", handleResetUpdate);
+      window.removeEventListener("storage", handleResetUpdate);
+      if (channel) channel.close();
     };
   }, []);
+
+  const handleApproveReset = async () => {
+    if (!approvingReq) return;
+    setIsApprovingLoading(true);
+    try {
+      const activeAdmin = getActiveUserName() || "Yönetici";
+      await approvePasswordResetRequest(approvingReq.id, activeAdmin, tempPasswordInput.trim());
+      showToast(`"${approvingReq.userFullName}" için geçici şifre (${tempPasswordInput.trim()}) onaylandı.`);
+      setApprovingReq(null);
+      loadResetRequests();
+      loadUsers();
+    } catch {
+      showToast("Şifre sıfırlanırken hata oluştu.");
+    } finally {
+      setIsApprovingLoading(false);
+    }
+  };
+
+  const handleRejectReset = (req: PasswordResetRequest) => {
+    const activeAdmin = getActiveUserName() || "Yönetici";
+    rejectPasswordResetRequest(req.id, activeAdmin, "Yönetici tarafından reddedildi.");
+    showToast(`"${req.userFullName}" şifre sıfırlama talebi reddedildi.`);
+    loadResetRequests();
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -288,6 +353,87 @@ export default function AdminUsersPage() {
           <span>Yeni Personel Ekle</span>
         </Button>
       </div>
+
+      {/* ── YÖNETİCİ ONAYLI ŞİFRE SIFIRLAMA TALEPLERİ PANELİ ── */}
+      {resetRequests.filter((r) => r.status === "PENDING").length > 0 && (
+        <div className="p-6 rounded-3xl bg-amber-500/10 border-2 border-amber-500/30 text-slate-900 shadow-xl animate-in slide-in-from-top-2 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md shadow-amber-500/25">
+                <KeyRound className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-black text-slate-950">
+                    Bekleyen Şifre Sıfırlama Talepleri
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-mono font-black animate-pulse">
+                    {resetRequests.filter((r) => r.status === "PENDING").length} Yeni Talep
+                  </span>
+                </div>
+                <p className="text-xs text-amber-900/80 font-medium">
+                  Personel giriş ekranından şifre sıfırlama talebinde bulundu. Geçici şifre atayarak onaylayabilirsiniz.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {resetRequests
+              .filter((r) => r.status === "PENDING")
+              .map((req) => (
+                <div
+                  key={req.id}
+                  className="p-4 rounded-2xl bg-white border border-amber-200 shadow-sm flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <span>{req.userFullName}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                          {req.userRoleName}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono mt-0.5">
+                        Kullanıcı: <strong>@{req.userEmail}</strong>
+                        {req.userPhone && ` • Tel: ${req.userPhone}`}
+                      </div>
+                      {req.note && (
+                        <p className="text-xs text-amber-950 bg-amber-50 p-2 rounded-xl mt-2 border border-amber-100 italic">
+                          "{req.note}"
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400 whitespace-nowrap">
+                      {new Date(req.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApprovingReq(req);
+                        setTempPasswordInput("1234");
+                      }}
+                      className="flex-1 h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>Onayla & Şifre Ata</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRejectReset(req)}
+                      className="h-9 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 transition-all active:scale-95"
+                    >
+                      Reddet
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Personel Tablosu */}
       <div className="rounded-3xl liquid-glass-card overflow-hidden">
@@ -768,6 +914,94 @@ export default function AdminUsersPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── ŞİFRE SIFIRLAMA ONAY VE GEÇİCİ ŞİFRE BELİRLEME MODALI ── */}
+      {approvingReq && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">
+                    Şifre Sıfırlamayı Onayla
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {approvingReq.userFullName} ({approvingReq.userRoleName})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApprovingReq(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div>Personel: <strong>{approvingReq.userFullName}</strong></div>
+                <div>Kullanıcı Adı: <strong className="font-mono text-slate-800">@{approvingReq.userEmail}</strong></div>
+                {approvingReq.note && (
+                  <div className="italic text-slate-500 pt-1 border-t border-slate-200">
+                    "{approvingReq.note}"
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                  Personele Atanacak Geçici Şifre *
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="text"
+                    required
+                    value={tempPasswordInput}
+                    onChange={(e) => setTempPasswordInput(e.target.value)}
+                    placeholder="Örn: 1234"
+                    className="h-11 rounded-xl text-base font-mono font-black text-slate-900 border-slate-300 focus:border-emerald-500 text-center"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setTempPasswordInput(Math.floor(1000 + Math.random() * 9000).toString())}
+                    className="h-11 px-3 text-xs font-bold rounded-xl whitespace-nowrap bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700"
+                  >
+                    Rastgele
+                  </Button>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Onayladığınızda personelin şifresi anında bu şifreyle güncellenecek ve personelin ekranına yansıtılacaktır.
+                </p>
+              </div>
+
+              <div className="flex gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setApprovingReq(null)}
+                  className="w-1/3 h-11 rounded-xl bg-white border-slate-200 text-xs font-bold text-slate-600"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isApprovingLoading || !tempPasswordInput.trim()}
+                  onClick={handleApproveReset}
+                  className="w-2/3 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20"
+                >
+                  {isApprovingLoading ? "Onaylanıyor..." : "Onayla & Şifreyi Ata"}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}
