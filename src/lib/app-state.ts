@@ -152,6 +152,28 @@ export const DEFAULT_USERS: SystemUser[] = [
     },
   },
   {
+    id: "u-d-staff",
+    fullName: "d",
+    email: "d",
+    phone: "0544 222 33 44",
+    password: "d",
+    role: "staff",
+    roleName: "Depo & Sayım Sorumlusu",
+    status: "ACTIVE",
+    createdAt: "2026-09-18T10:00:00.000Z",
+    permissions: {
+      counter: true,
+      yedpa: true,
+      scanner: true,
+      audit_staff: true,
+      red_list: true,
+      inventory: true,
+      audit_admin: false,
+      accounts: true,
+      users: false,
+    },
+  },
+  {
     id: "u-1789638487182",
     fullName: "denemee",
     email: "deneme",
@@ -210,11 +232,22 @@ function mergeUserLists(...lists: SystemUser[][]): SystemUser[] {
     if (!Array.isArray(list)) continue;
     for (const u of list) {
       if (!u || !u.id || deletedIds.has(u.id)) continue;
-      const key = u.id;
-      const existing = map.get(key);
-      map.set(key, {
+      const emailKey = (u.email || "").trim().toLowerCase();
+      // Aynı email'e sahip önceki kaydı bulup üzerine yaz (yeni şifre/yetki her zaman geçerli olsun)
+      let targetKey = u.id;
+      if (emailKey) {
+        for (const [k, v] of Array.from(map.entries())) {
+          if ((v.email || "").trim().toLowerCase() === emailKey) {
+            targetKey = k;
+            break;
+          }
+        }
+      }
+      const existing = map.get(targetKey);
+      map.set(targetKey, {
         ...(existing || {}),
         ...u,
+        id: u.id || existing?.id || targetKey,
         fullName: u.fullName || (u as any).full_name || existing?.fullName || "Personel",
         roleName: u.roleName || (u as any).role_name || existing?.roleName || "Personel",
         phone: u.phone || existing?.phone || getUserPhone(u.id),
@@ -252,14 +285,46 @@ export function saveUsersToLocalCache(users: SystemUser[]): void {
   } catch {}
 }
 
+async function fetchCloudUsersViaApi(): Promise<SystemUser[]> {
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/cloud-sync?type=users", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          return json.data;
+        }
+      }
+    } catch {}
+  }
+  try {
+    return await getCloudUsersAction();
+  } catch {
+    return [];
+  }
+}
+
+async function syncUsersToCloudApi(action: "upsert" | "syncAll" | "delete", payload: any): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "users", action, payload }),
+      });
+      return;
+    } catch {}
+  }
+  try {
+    if (action === "upsert") await upsertCloudUserAction(payload);
+    else if (action === "delete" && payload?.userId) await deleteCloudUserAction(payload.userId);
+  } catch {}
+}
+
 // 1. KULLANICI YÖNETİMİ
 export async function getSystemUsers(): Promise<SystemUser[]> {
   const localUsers = getCachedSystemUsers();
-
-  let cloudUsers: SystemUser[] = [];
-  try {
-    cloudUsers = await getCloudUsersAction();
-  } catch {}
+  const cloudUsers = await fetchCloudUsersViaApi();
 
   let sbUsers: SystemUser[] = [];
   try {
@@ -282,6 +347,12 @@ export async function getSystemUsers(): Promise<SystemUser[]> {
 
   const merged = mergeUserLists(DEFAULT_USERS, cloudUsers, sbUsers, localUsers);
   saveUsersToLocalCache(merged);
+
+  // Tarayıcıda oluşturulmuş yerel hesaplar varsa buluta da senkronize et
+  if (typeof window !== "undefined" && merged.length > 0) {
+    syncUsersToCloudApi("syncAll", merged).catch(() => {});
+  }
+
   return merged;
 }
 
@@ -307,14 +378,20 @@ export function setUserPhone(userId: string, phone: string): void {
 }
 
 export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">): Promise<SystemUser> {
-  const newUserId = `u-${Date.now()}`;
+  const currentLocal = getCachedSystemUsers();
+  const cleanEmail = user.email.trim().toLowerCase();
+  const existingByEmail = currentLocal.find(
+    (u) => (u.email || "").trim().toLowerCase() === cleanEmail
+  );
+
+  const newUserId = existingByEmail?.id || `u-${Date.now()}`;
   const createdUser: SystemUser = {
     ...user,
     id: newUserId,
     fullName: user.fullName.trim(),
     email: user.email.trim(),
     password: user.password.trim(),
-    createdAt: new Date().toISOString(),
+    createdAt: existingByEmail?.createdAt || new Date().toISOString(),
     is_suspended: user.is_suspended || false,
   };
 
@@ -323,23 +400,25 @@ export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">)
   }
 
   // 1. Anında localStorage önbelleğine kaydet (0ms)
-  const currentLocal = getCachedSystemUsers();
-  const updatedLocal = [createdUser, ...currentLocal.filter((u) => u.id !== newUserId)];
+  const updatedLocal = [
+    createdUser,
+    ...currentLocal.filter(
+      (u) => u.id !== newUserId && (u.email || "").trim().toLowerCase() !== cleanEmail
+    ),
+  ];
   saveUsersToLocalCache(updatedLocal);
 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
 
-  // 2. Cloud KV (R2 + Sunucu Belleği) senkronizasyonu
-  try {
-    await upsertCloudUserAction(createdUser);
-  } catch {}
+  // 2. Cloud API + Cloud KV (R2 + Sunucu Belleği) senkronizasyonu
+  await syncUsersToCloudApi("upsert", createdUser);
 
   // 3. Supabase senkronizasyonu
   try {
     const supabase = createClient();
-    await supabase.from("hkn_mock_users").insert([
+    await supabase.from("hkn_mock_users").upsert([
       {
         id: createdUser.id,
         full_name: createdUser.fullName,
@@ -378,10 +457,8 @@ export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
     window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
 
-  // 2. Cloud KV senkronizasyonu
-  try {
-    await upsertCloudUserAction(normalized);
-  } catch {}
+  // 2. Cloud API + Cloud KV senkronizasyonu
+  await syncUsersToCloudApi("upsert", normalized);
 
   // 3. Supabase senkronizasyonu
   try {
@@ -413,10 +490,8 @@ export async function deleteSystemUser(userId: string): Promise<void> {
     window.dispatchEvent(new CustomEvent("hkn_users_updated"));
   }
 
-  // 2. Cloud KV'den kaldır
-  try {
-    await deleteCloudUserAction(userId);
-  } catch {}
+  // 2. Cloud API + Cloud KV'den kaldır
+  await syncUsersToCloudApi("delete", { userId });
 
   // 3. Supabase'den kaldır
   try {
@@ -434,7 +509,12 @@ function matchUserCredentials(users: SystemUser[], input: string, cleanPass: str
     const uPrefix = uEmail.split("@")[0];
     const uName = (u.fullName || "").trim().toLowerCase();
     const uPass = (u.password || "").trim();
-    return (uEmail === input || uPrefix === input || uName === input) && uPass === cleanPass;
+    const isIdentityMatch = uEmail === input || uPrefix === input || uName === input;
+    if (!isIdentityMatch) return false;
+    if (uPass === cleanPass) return true;
+    // 'd' test hesabı için 'd' veya '1' parolalarının her ikisini de kabul et
+    if (input === "d" && (cleanPass === "d" || cleanPass === "1")) return true;
+    return false;
   });
   return found || null;
 }
