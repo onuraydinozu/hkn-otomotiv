@@ -64,7 +64,7 @@ export default function StaffScannerPage() {
     shelf: string;
     initialQty: number | string;
     salePrice: number | string;
-    targetBranch: "HKN" | "YEDPA" | "SALI_CUMA";
+    targetBranch: "HKN" | "YEDPA";
   }>({
     name: "",
     brand: "",
@@ -81,7 +81,7 @@ export default function StaffScannerPage() {
 
   // Şube Seçim Uyarısı / Modalı State'leri
   const [isBranchSelectModalOpen, setIsBranchSelectModalOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState<"HKN" | "YEDPA" | "SALI_CUMA">("HKN");
+  const [selectedBranch, setSelectedBranch] = useState<"HKN" | "YEDPA">("HKN");
   const [pendingActionType, setPendingActionType] = useState<"IN" | null>(null);
 
   // Canlı Supabase Verilerini Çek
@@ -231,19 +231,17 @@ export default function StaffScannerPage() {
   };
 
   // Şube İsimleri Yardımcısı
-  const getBranchLabel = (branch: "HKN" | "YEDPA" | "SALI_CUMA") => {
+  const getBranchLabel = (branch: "HKN" | "YEDPA") => {
     switch (branch) {
       case "HKN":
         return "HKN Merkez Depo";
       case "YEDPA":
         return "Yedpa Şubesi";
-      case "SALI_CUMA":
-        return "Salı - Cuma Şubesi";
     }
   };
 
   // Stok Girişini Seçilen Şubeye İşle
-  const executeStockIn = async (branch: "HKN" | "YEDPA" | "SALI_CUMA") => {
+  const executeStockIn = async (branch: "HKN" | "YEDPA") => {
     if (!activePart || actionQty <= 0) return;
 
     const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
@@ -251,7 +249,7 @@ export default function StaffScannerPage() {
 
     // 1. Şubeye özel local storage ve kanalı güncelle
     const locStocks = getPartLocationStocks(activePart);
-    const currentLocQty = branch === "HKN" ? locStocks.hkn : branch === "YEDPA" ? locStocks.yedpa : locStocks.sali_cuma;
+    const currentLocQty = branch === "HKN" ? locStocks.hkn : locStocks.yedpa;
     const newLocQty = currentLocQty + actionQty;
     const updatedStocks = updateLocationStock(activePart.id, branch, newLocQty);
 
@@ -524,7 +522,7 @@ export default function StaffScannerPage() {
                       Toplam: {activePartLocStocks.total} {activePart.unit}
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
                       <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-slate-600 uppercase">
                         <Building2 className="w-3 h-3 text-slate-500" />
@@ -542,16 +540,6 @@ export default function StaffScannerPage() {
                       </div>
                       <span className="text-base font-black font-mono text-blue-900 mt-0.5 block">
                         {activePartLocStocks.yedpa} <span className="text-[10px] font-normal text-blue-400">{activePart.unit}</span>
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200/70 text-center">
-                      <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-purple-700 uppercase">
-                        <CalendarDays className="w-3 h-3 text-purple-600" />
-                        <span>Salı - Cuma</span>
-                      </div>
-                      <span className="text-base font-black font-mono text-purple-900 mt-0.5 block">
-                        {activePartLocStocks.sali_cuma} <span className="text-[10px] font-normal text-purple-400">{activePart.unit}</span>
                       </span>
                     </div>
                   </div>
@@ -767,7 +755,7 @@ export default function StaffScannerPage() {
                       <Building2 className="w-3.5 h-3.5 text-slate-600" />
                       Stoğun Ekleneceği Şube:
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setNewCardForm({ ...newCardForm, targetBranch: "HKN" })}
@@ -789,17 +777,6 @@ export default function StaffScannerPage() {
                         }`}
                       >
                         🏪 Yedpa Şube
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNewCardForm({ ...newCardForm, targetBranch: "SALI_CUMA" })}
-                        className={`py-2 px-2 rounded-lg text-xs font-bold transition-all border ${
-                          newCardForm.targetBranch === "SALI_CUMA"
-                            ? "bg-purple-600 text-white border-purple-600 shadow-xs"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                        }`}
-                      >
-                        🚚 Salı - Cuma
                       </button>
                     </div>
                   </div>
@@ -959,32 +936,6 @@ export default function StaffScannerPage() {
                   <span className="text-xs text-slate-400 block font-medium">Mevcut</span>
                   <span className="text-sm font-black font-mono text-blue-900">
                     {getPartLocationStocks(activePart).yedpa} {activePart.unit}
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedBranch("SALI_CUMA")}
-                className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${
-                  selectedBranch === "SALI_CUMA"
-                    ? "border-purple-600 bg-purple-50/50 shadow-sm"
-                    : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={`p-2.5 rounded-xl ${selectedBranch === "SALI_CUMA" ? "bg-purple-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}>
-                    <CalendarDays className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="font-bold text-sm text-slate-900">🚚 Salı - Cuma Şubesi</div>
-                    <div className="text-xs text-slate-500">Salı ve Cuma günleri özel sevkiyat envanteri</div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <span className="text-xs text-slate-400 block font-medium">Mevcut</span>
-                  <span className="text-sm font-black font-mono text-purple-900">
-                    {getPartLocationStocks(activePart).sali_cuma} {activePart.unit}
                   </span>
                 </div>
               </button>

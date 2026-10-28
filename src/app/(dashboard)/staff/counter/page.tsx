@@ -493,7 +493,7 @@ export default function CounterAndStockEntryPage() {
     setTransactions((prev) => [newTx, ...prev]);
 
     playBeep();
-    showToast(`Stok güncellendi: ${activePart.name} (${stockAdjustNewQty} Adet - ${targetLoc === "YEDPA" ? "Yedpa" : targetLoc === "SALI_CUMA" ? "Salı-Cuma" : "Merkez"})`);
+    showToast(`Stok güncellendi: ${activePart.name} (${stockAdjustNewQty} Adet - ${targetLoc === "YEDPA" ? "Yedpa" : "Merkez"})`);
     setIsStockAdjustModalOpen(false);
   };
 
@@ -633,7 +633,7 @@ export default function CounterAndStockEntryPage() {
     const curLocQty = targetLoc === "YEDPA" ? curLoc.yedpa : targetLoc === "SALI_CUMA" ? curLoc.sali_cuma : curLoc.hkn;
 
     if (curLocQty < numSaleQty) {
-      showToast(`Yetersiz stok! ${targetLoc === "YEDPA" ? "Yedpa Şubesi" : targetLoc === "SALI_CUMA" ? "Salı-Cuma Şubesi" : "Merkez (HKN)"} stoğunda sadece ${curLocQty} adet mevcut.`);
+      showToast(`Yetersiz stok! ${targetLoc === "YEDPA" ? "Yedpa Şubesi" : "Merkez (HKN)"} stoğunda sadece ${curLocQty} adet mevcut.`);
       return;
     }
 
@@ -1078,7 +1078,6 @@ export default function CounterAndStockEntryPage() {
               { id: "ALL", label: "🌐 Tüm Depolar", activeClass: "bg-slate-900 text-white shadow-sm" },
               { id: "HKN", label: "🏢 Merkez (HKN)", activeClass: "bg-indigo-600 text-white shadow-sm" },
               { id: "YEDPA", label: "🏪 Yedpa Şubesi", activeClass: "bg-blue-600 text-white shadow-sm" },
-              { id: "SALI_CUMA", label: "🚚 Salı - Cuma", activeClass: "bg-emerald-600 text-white shadow-sm" },
             ].map((btn) => (
               <button
                 key={btn.id}
@@ -1268,14 +1267,12 @@ export default function CounterAndStockEntryPage() {
                                   >
                                     {locationFilter === "ALL"
                                       ? `Toplam Stok: ${locs.total} ${p.unit || "Adet"}`
-                                      : `${locationFilter === "HKN" ? "Merkez" : locationFilter === "YEDPA" ? "Yedpa" : "Salı-Cuma"}: ${curStock} ${p.unit || "Adet"}`}
+                                      : `${locationFilter === "HKN" ? "Merkez" : "Yedpa"}: ${curStock} ${p.unit || "Adet"}`}
                                   </span>
                                   <div className="flex items-center gap-1 text-[9px] font-semibold text-slate-500 font-mono">
                                     <span className="text-indigo-600">M: {locs.hkn}</span>
                                     <span>•</span>
                                     <span className="text-blue-600">Y: {locs.yedpa}</span>
-                                    <span>•</span>
-                                    <span className="text-emerald-600">SC: {locs.sali_cuma}</span>
                                   </div>
                                 </div>
                               );
@@ -1448,9 +1445,7 @@ export default function CounterAndStockEntryPage() {
                               ? "Kullanılabilir Stok (Toplam)"
                               : locationFilter === "HKN"
                               ? "Kullanılabilir Stok (Merkez / HKN)"
-                              : locationFilter === "YEDPA"
-                              ? "Kullanılabilir Stok (Yedpa Şubesi)"
-                              : "Kullanılabilir Stok (Salı - Cuma Şubesi)"}
+                              : "Kullanılabilir Stok (Yedpa Şubesi)"}
                           </span>
                           <button
                             type="button"
@@ -1518,7 +1513,7 @@ export default function CounterAndStockEntryPage() {
                           </div>
                         </div>
 
-                        {/* 3 Konum Detay Rozetleri (Merkez / Yedpa / Salı-Cuma / Toplam) */}
+                        {/* 2 Konum Detay Rozetleri (Merkez / Yedpa / Toplam) */}
                         <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
                           <span className="text-[10px] font-bold text-slate-400 uppercase">Dağılım:</span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
@@ -1526,9 +1521,6 @@ export default function CounterAndStockEntryPage() {
                           </span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60">
                             Yedpa: <strong className="font-mono">{locs.yedpa}</strong>
-                          </span>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                            Salı-Cuma: <strong className="font-mono">{locs.sali_cuma}</strong>
                           </span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                             Toplam: <strong className="font-mono">{locs.total}</strong>
@@ -2408,7 +2400,7 @@ export default function CounterAndStockEntryPage() {
               </div>
               <div className="text-slate-700 pt-1 font-semibold flex items-center justify-between">
                 <span>
-                  Mevcut Stok ({locationFilter === "ALL" ? "Merkez / Genel" : locationFilter === "HKN" ? "Merkez" : locationFilter === "YEDPA" ? "Yedpa" : "Salı-Cuma"}):
+                  Mevcut Stok ({locationFilter === "ALL" ? "Merkez / Genel" : locationFilter === "HKN" ? "Merkez" : "Yedpa"}):
                 </span>
                 <strong className="font-mono text-slate-900">
                   {getStockForLocation(activePart, locationFilter, hknStocks, yedpaStocks, saliCumaStocks)} {activePart.unit}

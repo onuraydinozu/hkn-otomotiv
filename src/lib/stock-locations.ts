@@ -53,11 +53,12 @@ export function getPartLocationStocks(
       ? part.available_stock
       : 0;
 
-  // 1. Yedpa stoğu: Eğer haritada tanımlıysa haritadan, yoksa 0
-  const yedpa = yMap[part.id] !== undefined ? Math.max(0, yMap[part.id]) : 0;
+  // 1. Yedpa stoğu: Varsa eski Salı-Cuma bakiyesini de Yedpa'ya güvenle dahil et
+  const legacySaliCuma = scMap[part.id] !== undefined ? Math.max(0, scMap[part.id]) : 0;
+  const yedpa = (yMap[part.id] !== undefined ? Math.max(0, yMap[part.id]) : 0) + legacySaliCuma;
 
-  // 2. Salı-Cuma stoğu: Eğer haritada tanımlıysa haritadan, yoksa 0
-  const sali_cuma = scMap[part.id] !== undefined ? Math.max(0, scMap[part.id]) : 0;
+  // 2. Salı-Cuma şubesi kaldırıldığı için her zaman 0
+  const sali_cuma = 0;
 
   // 3. HKN (Merkez) stoğu: Eğer haritada varsa haritadan, yoksa taban stoktan diğerlerini düş veya taban stoğu al
   let hkn: number;
@@ -65,18 +66,18 @@ export function getPartLocationStocks(
     hkn = Math.max(0, hMap[part.id]);
   } else {
     // Eğer şubeler henüz ayrılmamışsa veya harita boşsa, taban stok merkez stoğu kabul edilir
-    hkn = Math.max(0, baseDbStock - yedpa - sali_cuma);
-    if (hkn === 0 && baseDbStock > 0 && yedpa === 0 && sali_cuma === 0) {
+    hkn = Math.max(0, baseDbStock - yedpa);
+    if (hkn === 0 && baseDbStock > 0 && yedpa === 0) {
       hkn = baseDbStock;
     }
   }
 
-  const total = hkn + yedpa + sali_cuma;
+  const total = hkn + yedpa;
 
   return {
     hkn,
     yedpa,
-    sali_cuma,
+    sali_cuma: 0,
     total,
   };
 }

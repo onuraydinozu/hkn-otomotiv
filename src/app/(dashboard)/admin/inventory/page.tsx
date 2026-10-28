@@ -259,7 +259,6 @@ export default function AdminInventoryPage() {
         "Raf Konumu",
         "Merkez (HKN) Stoğu",
         "Yedpa Şube Stoğu",
-        "Salı - Cuma Stoğu",
         "Toplam Mevcut Stok",
         "Kritik Eşik",
         "Satış Fiyatı (TL)",
@@ -278,7 +277,6 @@ export default function AdminInventoryPage() {
           item.locations[0]?.location_code ?? "GENEL",
           loc.hkn,
           loc.yedpa,
-          loc.sali_cuma,
           loc.total,
           item.critical_stock_threshold,
           item.sale_price_try || item.sale_price || 0,
@@ -331,7 +329,7 @@ export default function AdminInventoryPage() {
     const totalQty = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).total, 0);
     const totalValue = items.reduce((sum, p) => sum + getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks).total * (p.sale_price_try || p.sale_price || 0), 0);
 
-    const headers = ["SKU / OEM", "Parça Adı", "Marka", "Raf", "Merkez", "Yedpa", "Salı-Cuma", "Toplam", "Birim Fiyat"];
+    const headers = ["SKU / OEM", "Parça Adı", "Marka", "Raf", "Merkez", "Yedpa", "Toplam", "Birim Fiyat"];
     const rows = items.map((p) => {
       const loc = getPartLocationStocks(p, hknStocks, yedpaStocks, saliCumaStocks);
       return [
@@ -341,7 +339,6 @@ export default function AdminInventoryPage() {
         p.locations[0]?.location_code ?? "GENEL",
         loc.hkn,
         loc.yedpa,
-        loc.sali_cuma,
         loc.total,
         `${(p.sale_price_try || p.sale_price || 0).toLocaleString("tr-TR")} ₺`,
       ];
@@ -578,16 +575,6 @@ export default function AdminInventoryPage() {
               >
                 Yedpa: {loc.yedpa}
               </span>
-              <span
-                className={`px-2 py-0.5 rounded border font-semibold ${
-                  locationFilter === "SALI_CUMA"
-                    ? "bg-emerald-600 text-white border-emerald-700 shadow-sm"
-                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                }`}
-                title="Salı - Cuma Şube Stoğu"
-              >
-                Salı-Cuma: {loc.sali_cuma}
-              </span>
             </div>
           );
         },
@@ -604,9 +591,7 @@ export default function AdminInventoryPage() {
                 ? "Toplam Stok"
                 : locationFilter === "HKN"
                 ? "Merkez Stoğu"
-                : locationFilter === "YEDPA"
-                ? "Yedpa Stoğu"
-                : "Salı-Cuma Stoğu"}
+                : "Yedpa Stoğu"}
             </span>
             <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
           </button>
@@ -811,7 +796,6 @@ export default function AdminInventoryPage() {
               { id: "ALL", label: "🌐 Tüm Depolar & Şubeler", activeClass: "bg-slate-900 text-white shadow-sm" },
               { id: "HKN", label: "🏢 HKN Merkez Depo", activeClass: "bg-indigo-600 text-white shadow-sm" },
               { id: "YEDPA", label: "🏪 Yedpa Şubesi", activeClass: "bg-blue-600 text-white shadow-sm" },
-              { id: "SALI_CUMA", label: "🚚 Salı - Cuma Şubesi", activeClass: "bg-emerald-600 text-white shadow-sm" },
             ].map((locBtn) => (
               <button
                 key={locBtn.id}
@@ -1134,7 +1118,7 @@ export default function AdminInventoryPage() {
               const loc = getPartLocationStocks(selectedPart, hknStocks, yedpaStocks, saliCumaStocks);
               return (
                 <>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     <div className="p-2.5 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-center">
                       <span className="text-[10px] text-indigo-700 block font-bold uppercase">🏢 Merkez</span>
                       <span className="text-xl font-black font-mono text-indigo-950">{loc.hkn}</span>
@@ -1142,10 +1126,6 @@ export default function AdminInventoryPage() {
                     <div className="p-2.5 rounded-2xl bg-blue-50/80 border border-blue-200 text-center">
                       <span className="text-[10px] text-blue-700 block font-bold uppercase">🏪 Yedpa</span>
                       <span className="text-xl font-black font-mono text-blue-950">{loc.yedpa}</span>
-                    </div>
-                    <div className="p-2.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-center">
-                      <span className="text-[10px] text-emerald-700 block font-bold uppercase">🚚 Salı-Cuma</span>
-                      <span className="text-xl font-black font-mono text-emerald-950">{loc.sali_cuma}</span>
                     </div>
                     <div className="p-2.5 rounded-2xl bg-slate-100 border border-slate-200 text-center">
                       <span className="text-[10px] text-slate-600 block font-bold uppercase">🌐 Toplam</span>
@@ -1156,7 +1136,7 @@ export default function AdminInventoryPage() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-slate-700">
-                        Canlı Stok Adedi Ayarla ({locationFilter === "ALL" ? "Merkez / Genel" : locationFilter === "HKN" ? "Merkez" : locationFilter === "YEDPA" ? "Yedpa" : "Salı-Cuma"})
+                        Canlı Stok Adedi Ayarla ({locationFilter === "ALL" ? "Merkez / Genel" : locationFilter === "HKN" ? "Merkez" : "Yedpa"})
                       </label>
                       <span className="text-[11px] text-slate-400 font-mono">
                         Seçili Konum: <strong>{locationFilter === "ALL" ? "HKN (Merkez)" : locationFilter}</strong>

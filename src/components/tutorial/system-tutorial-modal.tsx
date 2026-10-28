@@ -61,7 +61,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     ],
     tips: [
       "Barkod okuyucunuz her zaman aktiftir; sayfa fark etmeksizin barkod okutulduğunda sesli geri bildirim alırsınız.",
-      "Sistem çok şubeli çalışır; Merkez (HKN), Yedpa Şubesi ve Salı-Cuma şubelerinin stokları bağımsız takip edilir.",
+      "Sistem çok şubeli çalışır; HKN Merkez Depo ve Yedpa Şubesi stokları bağımsız olarak takip edilir.",
     ],
   },
   {
@@ -156,17 +156,16 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "yedpa-sube",
-    title: "Yedpa Şubesi & Salı-Cuma Şubeleri",
+    title: "Yedpa Şubesi Envanteri",
     category: "Çoklu Şube & Transfer",
     badge: "Şube Yönetimi",
     badgeColor: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
-    icon: CalendarDays,
+    icon: Store,
     iconBg: "bg-gradient-to-tr from-sky-500 to-blue-600 shadow-sky-500/25",
-    summary: "Merkez harici şubelerin (Yedpa ve Salı-Cuma pazar günleri) bağımsız stok ve transfer yönetimidir.",
-    whatIsIt: "HKN Merkez depodan Yedpa Şubesine veya Salı-Cuma günleri açılan ek satış noktasına giden parçaların ayrı stok havuzunda tutulmasını sağlayan sistemdir.",
+    summary: "HKN Merkez haricindeki Yedpa Şubesi'nin bağımsız stok ve transfer yönetimidir.",
+    whatIsIt: "HKN Merkez depodan Yedpa Şubesine giden parçaların ayrı stok havuzunda tutulmasını ve şube içi satışların izlenmesini sağlayan sistemdir.",
     howToUse: [
-      "Haftanın gününü sistem otomatik algılar (Salı ve Cuma günleri sistem hazır statüsüne geçer).",
-      "Şube Stoğu Arama: Arama kutusuna parça yazarak yalnızca o şubede bulunan stok miktarını görün.",
+      "Şube Stoğu Arama: Arama kutusuna parça yazarak yalnızca Yedpa şubesinde bulunan stok miktarını görün.",
       "Transfer Ekleme: Merkezden şubeye parça gönderildiğinde 'Stok Ekle / Transfer' butonunu kullanın.",
       "Şube Satışı / Eksiltme: Şubeden yapılan satış veya çıkışları 'Stok Düşür' ile işleyin.",
       "PDF ve Excel butonlarıyla şubenin güncel envanter listesini tek tıkla indirin.",
@@ -175,8 +174,8 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       "Merkez stok ile şube stokları kesinlikle birbirine karışmaz, her şube kendi bağımsız adedine sahiptir.",
       "Filtre menüsünden 'Yalnızca Stokta Olanlar' veya 'Tükenenler' filtresi uygulayabilirsiniz.",
     ],
-    linkHref: "/staff/yedpa-days",
-    linkText: "Salı-Cuma Şube Sayfasına Git",
+    linkHref: "/staff/yedpa",
+    linkText: "Yedpa Şube Sayfasına Git",
   },
   {
     id: "barcode-scanner",

@@ -53,7 +53,6 @@ const ALL_NAV_ITEMS = [
   { title: "Canlı Yoklama (Yönetici)", href: "/admin/attendance", icon: Clock,        permKey: "users" as keyof UserPermissions },
   { title: "Kasa & Cari İşlemleri",    href: "/staff/cash-desk",icon: Wallet,         permKey: "counter" as keyof UserPermissions },
   { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa",    icon: Store,          permKey: "yedpa" as keyof UserPermissions },
-  { title: "Yedpa Şube (Salı - Cuma)", href: "/staff/yedpa-days", icon: CalendarDays, permKey: "yedpa" as keyof UserPermissions },
   { title: "Barkodlu Stok Girişi",     href: "/staff/scanner",  icon: QrCode,         permKey: "scanner" as keyof UserPermissions },
   { title: "Kritik Stoklar (Sipariş)", href: "/admin/red-list", icon: Flame,          permKey: "red_list" as keyof UserPermissions },
   { title: "Stok Listesi & Envanter",  href: "/admin/inventory",icon: Package,        permKey: "inventory" as keyof UserPermissions },
@@ -103,12 +102,11 @@ const NOVA_WORKSPACES: NovaWorkspace[] = [
   },
   {
     id: "branches",
-    name: "Yedpa Şubeleri",
-    shortName: "Şubeler",
+    name: "Yedpa Şubesi",
+    shortName: "Yedpa",
     icon: Building2,
     items: [
-      { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa", icon: Store, permKey: "yedpa" as keyof UserPermissions, description: "Yedpa ticaret merkezi şube envanter ekranı" },
-      { title: "Yedpa Salı - Cuma Şube", href: "/staff/yedpa-days", icon: CalendarDays, permKey: "yedpa" as keyof UserPermissions, description: "Salı ve Cuma günleri sevkiyat & özel stok dökümü" },
+      { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa", icon: Store, permKey: "yedpa" as keyof UserPermissions, description: "Yedpa ticaret merkezi şube envanter ve stok transfer ekranı" },
     ],
   },
   {

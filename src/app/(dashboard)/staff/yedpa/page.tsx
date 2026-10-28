@@ -297,7 +297,7 @@ export default function YedpaBranchPage() {
 
   // Şube Stoğunu Sıfırla (0 Yap - Merkez ve Salı-Cuma stoklarına dokunmadan sadece Yedpa stoğunu boşaltır)
   const handleZeroStock = async (part: PartWithInventory) => {
-    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasının Yedpa şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?\n\n(Merkez ve Salı-Cuma depolarındaki stoklar korunur, sadece Yedpa şube stoğu 0 yapılır)`;
+    const confirmMsg = `"${part.name}" (${part.oem_number}) parçasının Yedpa şube stoğunu SIFIRLAMAK (0 Adet) istediğinize emin misiniz?\n\n(Merkez deposundaki stok korunur, sadece Yedpa şube stoğu 0 yapılır)`;
     if (!window.confirm(confirmMsg)) return;
 
     try {
@@ -434,7 +434,6 @@ export default function YedpaBranchPage() {
       "SKU",
       "Kategori",
       "Yedpa Şube Stoğu",
-      "Salı - Cuma Stoğu",
       "Merkez (HKN) Stoğu",
       "Toplam Stok",
       "Satış Fiyatı (TL)",
@@ -448,7 +447,6 @@ export default function YedpaBranchPage() {
         p.sku || p.hkn_sku || "-",
         p.category || "Genel",
         loc.yedpa,
-        loc.sali_cuma,
         loc.hkn,
         loc.total,
         p.sale_price || p.sale_price_try || 0,
@@ -873,14 +871,10 @@ export default function YedpaBranchPage() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2 pt-1">
                     <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-center">
                       <span className="text-[10px] uppercase font-bold text-indigo-700 block">🏢 HKN Merkez</span>
                       <span className="text-base font-black font-mono text-indigo-900">{loc.hkn}</span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 text-center">
-                      <span className="text-[10px] uppercase font-bold text-emerald-700 block">🚚 Salı - Cuma</span>
-                      <span className="text-base font-black font-mono text-emerald-900">{loc.sali_cuma}</span>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-center">
                       <span className="text-[10px] uppercase font-bold text-slate-600 block">🌐 Toplam</span>
@@ -998,7 +992,6 @@ export default function YedpaBranchPage() {
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
               {[
                 { id: "YEDPA", label: "🏪 Yedpa", activeClass: "bg-blue-600 text-white shadow-sm" },
-                { id: "SALI_CUMA", label: "🚚 Salı-Cuma", activeClass: "bg-emerald-600 text-white shadow-sm" },
                 { id: "HKN", label: "🏢 Merkez", activeClass: "bg-indigo-600 text-white shadow-sm" },
                 { id: "ALL", label: "🌐 Tümü", activeClass: "bg-slate-900 text-white shadow-sm" },
               ].map((btn) => (
@@ -1114,9 +1107,6 @@ export default function YedpaBranchPage() {
                         <div className="flex flex-wrap items-center gap-1 text-[11px]">
                           <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold" title="Merkez (HKN) Depo Stoğu">
                             Merkez: {loc.hkn}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold" title="Salı - Cuma Şube Stoğu">
-                            Salı-Cuma: {loc.sali_cuma}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200 font-black" title="Tüm Depolar Toplam Stoğu">
                             Toplam: {loc.total}
@@ -1326,7 +1316,7 @@ export default function YedpaBranchPage() {
                 </div>
                 <div>
                   <h3 className="text-lg font-black text-slate-900">
-                    {exportTargetType === "EXCEL" ? "Excel (.csv) İndirme Filtresi" : "PDF / Yazdırma Filtresi"}
+                    {exportTargetType === "EXCEL" ? "Excel (.xlsx) İndirme Filtresi" : "PDF / Yazdırma Filtresi"}
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">İndirmeden önce stok adedine göre döküm alın</p>
                 </div>
