@@ -18,10 +18,12 @@ export async function removeDeviceLock(staffName: string) {
     );
     await writeCloudJson(DEVICE_LOCKS_CLOUD_KEY, nextLocks);
 
-    try {
-      const supabase = await createClient();
-      await supabase.from("device_locks").delete().ilike("staff_name", clean);
-    } catch {}
+    void (async () => {
+      try {
+        const supabase = await createClient();
+        await supabase.from("device_locks").delete().ilike("staff_name", clean);
+      } catch {}
+    })();
 
     return { success: true };
   } catch (err: any) {
@@ -43,14 +45,16 @@ export async function forceRebindDevice(staffName: string, newDeviceId: string) 
     ];
     await writeCloudJson(DEVICE_LOCKS_CLOUD_KEY, nextLocks);
 
-    try {
-      const supabase = await createClient();
-      await supabase.from("device_locks").delete().ilike("staff_name", clean);
-      await (supabase as any).from("device_locks").insert({
-        staff_name: clean,
-        device_id: newDeviceId,
-      });
-    } catch {}
+    void (async () => {
+      try {
+        const supabase = await createClient();
+        await supabase.from("device_locks").delete().ilike("staff_name", clean);
+        await (supabase as any).from("device_locks").insert({
+          staff_name: clean,
+          device_id: newDeviceId,
+        });
+      } catch {}
+    })();
 
     return { success: true };
   } catch (err: any) {
@@ -61,17 +65,8 @@ export async function forceRebindDevice(staffName: string, newDeviceId: string) 
 export async function getAllDeviceLocks() {
   try {
     const cloudLocks = await readCloudJson<DeviceLockItem[]>(DEVICE_LOCKS_CLOUD_KEY, []);
-    let sbLocks: DeviceLockItem[] = [];
-    try {
-      const supabase = await createClient();
-      const { data, error } = await supabase.from("device_locks").select("*");
-      if (!error && Array.isArray(data)) {
-        sbLocks = data as DeviceLockItem[];
-      }
-    } catch {}
-
     const map = new Map<string, DeviceLockItem>();
-    for (const item of [...cloudLocks, ...sbLocks]) {
+    for (const item of cloudLocks) {
       if (item && item.staff_name) {
         map.set(item.staff_name.trim().toLowerCase(), item);
       }
@@ -98,14 +93,16 @@ export async function resetAttendanceToday(staffName: string) {
     );
     await writeCloudJson(ATTENDANCE_CLOUD_KEY, nextRecords);
 
-    try {
-      const supabase = await createClient();
-      await supabase
-        .from("attendance")
-        .delete()
-        .ilike("staff_name", clean)
-        .eq("work_date", today);
-    } catch {}
+    void (async () => {
+      try {
+        const supabase = await createClient();
+        await supabase
+          .from("attendance")
+          .delete()
+          .ilike("staff_name", clean)
+          .eq("work_date", today);
+      } catch {}
+    })();
 
     return { success: true };
   } catch (err: any) {

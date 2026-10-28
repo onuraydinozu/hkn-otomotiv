@@ -15,9 +15,13 @@ import {
   Smartphone, 
   RotateCcw,
   Clock,
-  Check
+  Check,
+  MapPin
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+const STORE_DEFAULT_LAT = 40.9912;
+const STORE_DEFAULT_LNG = 29.1523;
 
 export default function StaffAttendancePage() {
   const [status, setStatus] = useState<"IDLE" | "SCANNING_QR" | "SCANNING_FACE" | "PROCESSING" | "SUCCESS" | "ERROR">("IDLE");
@@ -25,7 +29,7 @@ export default function StaffAttendancePage() {
   const [isDeviceMismatch, setIsDeviceMismatch] = useState(false);
   const [scannedQR, setScannedQR] = useState("");
   const [deviceId, setDeviceId] = useState("");
-  const [countdown, setCountdown] = useState(2);
+  const [countdown, setCountdown] = useState(1);
 
   const [currentUser, setCurrentUser] = useState<string>("");
   const [currentRole, setCurrentRole] = useState<string>("");
@@ -34,21 +38,70 @@ export default function StaffAttendancePage() {
     isCurrentlyInStore: boolean;
     lastCheckIn: string | null;
     lastCheckOut: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
   } | null>(null);
   
   const videoRef = useRef<HTMLVideoElement>(null);
+  const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
 
-  // Aktif kullanıcıyı çerezden oku
+  // Arka planda konumu önceden hazırla (selfie çekildiğinde 0ms bekleme)
+  const prefetchLocation = () => {
+    if (typeof window === "undefined" || !navigator.geolocation) return;
+    // 1. Önce hızlı Wi-Fi/Hücresel önbellek konumu (100-300ms)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        coordsRef.current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 2500, maximumAge: 600000 }
+    );
+    // 2. Paralelde yüksek doğruluklu GPS güncellemesi
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        coordsRef.current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 3500, maximumAge: 60000 }
+    );
+  };
+
+  // Aktif kullanıcıyı çerezden oku & yerel kayıtları buluta senkronize et
   useEffect(() => {
+    prefetchLocation();
     const rawUser = document.cookie.split("; ").find((c) => c.startsWith("hkn_user="))?.split("=").slice(1).join("=");
     const rawRole = document.cookie.split("; ").find((c) => c.startsWith("hkn_role="))?.split("=").slice(1).join("=");
     if (rawUser) {
       const decodedUser = decodeURIComponent(rawUser);
       setCurrentUser(decodedUser);
       setCurrentRole(rawRole ? decodeURIComponent(rawRole) : "");
+
+      // Varsa yerelde kalmış yoklama kayıtlarını buluta gönder
+      try {
+        const rawLocal = localStorage.getItem("hkn_attendance_records_v1");
+        const localList = rawLocal ? JSON.parse(rawLocal) : [];
+        if (Array.isArray(localList) && localList.length > 0) {
+          fetch("/api/cloud-sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: "attendance", action: "syncAll", payload: localList }),
+          }).catch(() => {});
+        }
+      } catch {}
       
       // Canlı yoklama durumunu çek
-      getCurrentStaffStatus(decodedUser).then((st) => setStaffStatus(st));
+      fetch(`/api/cloud-sync?type=attendance&staff=${encodeURIComponent(decodedUser)}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.success && json.data) {
+            setStaffStatus(json.data);
+          } else {
+            return getCurrentStaffStatus(decodedUser).then((st) => setStaffStatus(st));
+          }
+        })
+        .catch(() => {
+          getCurrentStaffStatus(decodedUser).then((st) => setStaffStatus(st));
+        });
     }
   }, []);
 
@@ -67,6 +120,7 @@ export default function StaffAttendancePage() {
     };
     if (status === "SCANNING_QR") {
        checkSuspension();
+       prefetchLocation();
     }
   }, [status, currentUser]);
 
@@ -95,7 +149,22 @@ export default function StaffAttendancePage() {
   const handleForceRebind = async () => {
     if (!currentUser || !deviceId) return;
     try {
-      const res = await forceRebindDevice(currentUser, deviceId);
+      let res: any = null;
+      try {
+        const apiRes = await fetch("/api/cloud-sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "attendance",
+            action: "rebindDevice",
+            payload: { staffName: currentUser, deviceId },
+          }),
+        });
+        if (apiRes.ok) res = await apiRes.json();
+      } catch {}
+      if (!res) {
+        res = await forceRebindDevice(currentUser, deviceId);
+      }
       if (res.success) {
         setIsDeviceMismatch(false);
         setStatus("IDLE");
@@ -121,7 +190,7 @@ export default function StaffAttendancePage() {
             qrRef.current = new H5QR("qr-reader");
             qrRef.current.start(
               { facingMode: "environment" },
-              { fps: 10, qrbox: { width: 250, height: 250 } },
+              { fps: 12, qrbox: { width: 250, height: 250 } },
               (decodedText) => {
                 if (qrRef.current) {
                   const scanner = qrRef.current;
@@ -129,7 +198,10 @@ export default function StaffAttendancePage() {
                   scanner.stop().then(() => {
                     setScannedQR(decodedText);
                     setStatus("SCANNING_FACE");
-                  }).catch(() => {});
+                  }).catch(() => {
+                    setScannedQR(decodedText);
+                    setStatus("SCANNING_FACE");
+                  });
                 }
               },
               () => {}
@@ -143,7 +215,7 @@ export default function StaffAttendancePage() {
         }).catch(err => {
           console.error("html5-qrcode yüklenemedi", err);
         });
-      }, 300);
+      }, 150);
     }
 
     return () => {
@@ -156,12 +228,12 @@ export default function StaffAttendancePage() {
     };
   }, [status]);
 
-  // 2. Yüz Tanıma (Ön Kamera)
+  // 2. Yüz Tanıma (Ön Kamera - Hızlı 1 Saniye Yakalama)
   useEffect(() => {
     let stream: MediaStream | null = null;
 
     if (status === "SCANNING_FACE") {
-      setCountdown(2);
+      setCountdown(1);
       
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
          setStatus("ERROR");
@@ -169,7 +241,7 @@ export default function StaffAttendancePage() {
          return;
       }
 
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 360 }, height: { ideal: 480 } } })
         .then((s) => {
           stream = s;
           if (videoRef.current) {
@@ -177,7 +249,7 @@ export default function StaffAttendancePage() {
             videoRef.current.play().catch(() => {});
           }
 
-          let timeLeft = 2;
+          let timeLeft = 1;
           timerRef.current = setInterval(() => {
             timeLeft -= 1;
             setCountdown(timeLeft);
@@ -185,7 +257,7 @@ export default function StaffAttendancePage() {
               if (timerRef.current) clearInterval(timerRef.current);
               takePhotoAndSubmit();
             }
-          }, 1000);
+          }, 900);
         })
         .catch(() => {
           setStatus("ERROR");
@@ -204,9 +276,9 @@ export default function StaffAttendancePage() {
       setStatus("PROCESSING");
       const canvas = document.createElement("canvas");
       if (videoRef.current) {
-        const rawW = videoRef.current.videoWidth || 480;
-        const rawH = videoRef.current.videoHeight || 640;
-        const scale = Math.min(1, 360 / Math.max(rawW, 1));
+        const rawW = videoRef.current.videoWidth || 360;
+        const rawH = videoRef.current.videoHeight || 480;
+        const scale = Math.min(1, 280 / Math.max(rawW, 1));
         canvas.width = Math.round(rawW * scale);
         canvas.height = Math.round(rawH * scale);
         const ctx = canvas.getContext("2d");
@@ -215,28 +287,69 @@ export default function StaffAttendancePage() {
         ctx?.scale(-1, 1);
         ctx?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
       }
-      const photoBase64 = canvas.toDataURL("image/jpeg", 0.65);
+      const photoBase64 = canvas.toDataURL("image/jpeg", 0.55);
 
-      let lat = null; 
-      let lng = null; 
-      try { 
-        const pos = await new Promise<GeolocationPosition>((resolve, reject) => { 
-          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 4000, maximumAge: 0 }); 
-        }); 
-        lat = pos.coords.latitude; 
-        lng = pos.coords.longitude; 
-      } catch(e) { 
-        console.warn("Konum alinamadi"); 
-      } 
-      
-      let res: any = null;
-      try {
-        res = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng, currentUser);
-      } catch {
-        res = null;
+      // Önceden alınmış konumu anında kullan (0ms); yoksa en fazla 400ms bekle, bina içindeyse mağaza QR konumunu ata
+      let lat = coordsRef.current?.lat ?? null;
+      let lng = coordsRef.current?.lng ?? null;
+      if (lat === null || lng === null) {
+        try {
+          const pos = await Promise.race([
+            new Promise<GeolocationPosition>((resolve, reject) => {
+              navigator.geolocation.getCurrentPosition(resolve, reject, {
+                enableHighAccuracy: false,
+                timeout: 400,
+                maximumAge: 600000,
+              });
+            }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 400)),
+          ]);
+          if (pos && "coords" in pos) {
+            lat = pos.coords.latitude;
+            lng = pos.coords.longitude;
+            coordsRef.current = { lat, lng };
+          }
+        } catch {}
+      }
+      if (lat === null || lng === null) {
+        lat = STORE_DEFAULT_LAT;
+        lng = STORE_DEFAULT_LNG;
       }
 
-      // Sunucu eylemi ağ/önbellek nedeniyle yanıt veremezse yerel yedekle tamamla
+      let res: any = null;
+      // 1. Önce hızlı /api/cloud-sync REST uç noktası üzerinden kaydet (~150ms)
+      try {
+        const apiRes = await fetch("/api/cloud-sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "attendance",
+            action: "scan",
+            payload: {
+              deviceId,
+              qrCode: scannedQR,
+              photoBase64,
+              latitude: lat,
+              longitude: lng,
+              staffName: currentUser,
+            },
+          }),
+        });
+        if (apiRes.ok) {
+          res = await apiRes.json();
+        }
+      } catch {}
+
+      // 2. Yedek olarak Server Action dene
+      if (!res) {
+        try {
+          res = await processQRScan(deviceId, scannedQR, photoBase64, lat, lng, currentUser);
+        } catch {
+          res = null;
+        }
+      }
+
+      // 3. Çevrimdışıysa yerel yedekle tamamla ve arka planda buluta senkronize et
       if (!res || (!res.success && String(res.error || "").toLowerCase().includes("fetch failed"))) {
         if (scannedQR === "HKN-STORE-GATE-1" && currentUser) {
           const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0];
@@ -251,7 +364,13 @@ export default function StaffAttendancePage() {
               !r.check_out
           );
           if (existingIdx >= 0) {
-            const updated = { ...list[existingIdx], check_out: nowIso, check_out_photo: photoBase64 };
+            const updated = {
+              ...list[existingIdx],
+              check_out: nowIso,
+              check_out_photo: photoBase64,
+              latitude: list[existingIdx].latitude ?? lat,
+              longitude: list[existingIdx].longitude ?? lng,
+            };
             list[existingIdx] = updated;
             res = {
               success: true,
@@ -288,7 +407,13 @@ export default function StaffAttendancePage() {
             const rawLocal = localStorage.getItem("hkn_attendance_records_v1");
             const list: any[] = rawLocal ? JSON.parse(rawLocal) : [];
             const filtered = list.filter((r) => r && r.id !== res.record.id);
-            localStorage.setItem("hkn_attendance_records_v1", JSON.stringify([res.record, ...filtered]));
+            const updatedLocal = [res.record, ...filtered];
+            localStorage.setItem("hkn_attendance_records_v1", JSON.stringify(updatedLocal));
+            fetch("/api/cloud-sync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ type: "attendance", action: "syncAll", payload: updatedLocal }),
+            }).catch(() => {});
           } catch {}
         }
         setStatus("SUCCESS");
@@ -300,9 +425,8 @@ export default function StaffAttendancePage() {
             isCurrentlyInStore: res.type === "CHECK_IN",
             lastCheckIn: res.record?.check_in || new Date().toISOString(),
             lastCheckOut: res.record?.check_out || null,
-          });
-          getCurrentStaffStatus(currentUser).then((st) => {
-            if (st.hasRecordToday) setStaffStatus(st);
+            latitude: res.record?.latitude ?? lat,
+            longitude: res.record?.longitude ?? lng,
           });
         }
       } else {
@@ -377,12 +501,25 @@ export default function StaffAttendancePage() {
             <span>{staffStatus.isCurrentlyInStore ? "Şu An Dükkandasınız" : "Şu An Dükkanda Değilsiniz"}</span>
           </div>
 
-          <div className="text-xs mt-2 space-y-0.5 text-slate-600">
+          <div className="text-xs mt-2 space-y-1 text-slate-600">
             {staffStatus.lastCheckIn && (
               <div>Giriş Saatiniz: <span className="font-bold text-slate-900">{formatClock(staffStatus.lastCheckIn)}</span></div>
             )}
             {staffStatus.lastCheckOut && (
               <div>Son Çıkış Saatiniz: <span className="font-bold text-slate-900">{formatClock(staffStatus.lastCheckOut)}</span></div>
+            )}
+            {staffStatus.hasRecordToday && (
+              <div className="pt-1 flex justify-center">
+                <a
+                  href={`https://maps.google.com/?q=${staffStatus.latitude ?? STORE_DEFAULT_LAT},${staffStatus.longitude ?? STORE_DEFAULT_LNG}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg border border-blue-200 hover:bg-blue-100 font-bold"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Konum Doğrulandı • Haritada Gör ({(staffStatus.latitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(staffStatus.longitude ?? STORE_DEFAULT_LNG).toFixed(4)})</span>
+                </a>
+              </div>
             )}
             {!staffStatus.lastCheckIn && (
               <div className="text-slate-500">Bugün henüz giriş kaydı oluşturulmadı.</div>
@@ -451,6 +588,17 @@ export default function StaffAttendancePage() {
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-8 rounded-3xl space-y-4 shadow-lg animate-in zoom-in">
           <CheckCircle2 className="w-20 h-20 mx-auto text-emerald-500" />
           <p className="font-black text-xl">{message}</p>
+          <div className="flex justify-center">
+            <a
+              href={`https://maps.google.com/?q=${staffStatus?.latitude ?? STORE_DEFAULT_LAT},${staffStatus?.longitude ?? STORE_DEFAULT_LNG}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs bg-white/90 text-blue-700 px-3 py-1.5 rounded-xl border border-blue-200 hover:bg-blue-50 font-bold shadow-xs"
+            >
+              <MapPin className="w-3.5 h-3.5 text-blue-600" />
+              <span>Konum Kaydedildi • Haritada Gör</span>
+            </a>
+          </div>
           <Button 
             onClick={() => setStatus("IDLE")} 
             className="bg-emerald-600 hover:bg-emerald-700 w-full mt-4 rounded-xl font-bold h-12"

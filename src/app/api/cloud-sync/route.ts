@@ -16,6 +16,17 @@ import {
   getCloudTransactionsAction,
   appendCloudTransactionAction,
 } from "@/app/actions/cloudStore";
+import {
+  getMergedAttendanceRecords,
+  syncAttendanceRecordsAction,
+  processQRScan,
+  deleteAttendanceRecord,
+  getCurrentStaffStatus,
+} from "@/app/actions/attendance";
+import {
+  resetAttendanceToday,
+  forceRebindDevice,
+} from "@/app/actions/deviceLocks";
 import { writeCloudJson } from "@/lib/cloud-kv";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +51,15 @@ export async function GET(req: NextRequest) {
     }
     if (type === "transactions") {
       const data = await getCloudTransactionsAction();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "attendance") {
+      const staff = searchParams.get("staff");
+      if (staff) {
+        const status = await getCurrentStaffStatus(staff);
+        return NextResponse.json({ success: true, data: status });
+      }
+      const data = await getMergedAttendanceRecords();
       return NextResponse.json({ success: true, data });
     }
     return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });
@@ -117,6 +137,36 @@ export async function POST(req: NextRequest) {
       if (action === "append" && payload) {
         const data = await appendCloudTransactionAction(payload);
         return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "attendance") {
+      if (action === "scan" && payload) {
+        const res = await processQRScan(
+          payload.deviceId || "",
+          payload.qrCode || "",
+          payload.photoBase64 || "",
+          payload.latitude ?? null,
+          payload.longitude ?? null,
+          payload.staffName || ""
+        );
+        return NextResponse.json(res);
+      }
+      if (action === "syncAll" && Array.isArray(payload)) {
+        const data = await syncAttendanceRecordsAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "delete" && payload?.recordId) {
+        const res = await deleteAttendanceRecord(payload.recordId);
+        return NextResponse.json(res);
+      }
+      if (action === "resetToday" && payload?.staffName) {
+        const res = await resetAttendanceToday(payload.staffName);
+        return NextResponse.json(res);
+      }
+      if (action === "rebindDevice" && payload?.staffName && payload?.deviceId) {
+        const res = await forceRebindDevice(payload.staffName, payload.deviceId);
+        return NextResponse.json(res);
       }
     }
 

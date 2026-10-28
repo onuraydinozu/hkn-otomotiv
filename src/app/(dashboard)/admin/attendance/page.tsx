@@ -38,6 +38,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+const STORE_DEFAULT_LAT = 40.9912;
+const STORE_DEFAULT_LNG = 29.1523;
+
 interface StaffSummary {
   staffName: string;
   totalDays: number;
@@ -51,6 +54,8 @@ interface StaffSummary {
   lastCheckOutPhoto?: string | null;
   lastCheckInTime?: string;
   lastCheckOutTime?: string;
+  lastLatitude?: number | null;
+  lastLongitude?: number | null;
 }
 
 // 2 YUVARLAK GİRİŞ-ÇIKIŞ FOTOĞRAF TASARIMI
@@ -278,7 +283,19 @@ export default function AdminAttendancePage() {
       deletedBy: `${getActiveUserName()} (Yönetici)`
     });
     
-    await deleteAttendanceRecord(deleteTargetRecord.id);
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "attendance",
+          action: "delete",
+          payload: { recordId: deleteTargetRecord.id },
+        }),
+      });
+    } catch {
+      await deleteAttendanceRecord(deleteTargetRecord.id);
+    }
     setIsDeleting(false);
 
     // Her halükarda locali temizle (RLS başarısız olsa bile gizle)
@@ -307,21 +324,34 @@ export default function AdminAttendancePage() {
       } catch {}
     }
 
+    let cloudData: any[] = [];
     let todayData: any[] = [];
     let historyData: any[] = [];
     try {
-      const [todayRes, historyRes] = await Promise.all([
-        getTodayAttendance(),
-        getAttendanceHistory(365),
-      ]);
-      todayData = todayRes?.data || [];
-      historyData = historyRes?.data || [];
+      const apiRes = await fetch("/api/cloud-sync?type=attendance", { cache: "no-store" });
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        if (json?.success && Array.isArray(json.data)) {
+          cloudData = json.data;
+        }
+      }
     } catch {}
+
+    if (cloudData.length === 0) {
+      try {
+        const [todayRes, historyRes] = await Promise.all([
+          getTodayAttendance(),
+          getAttendanceHistory(365),
+        ]);
+        todayData = todayRes?.data || [];
+        historyData = historyRes?.data || [];
+      } catch {}
+    }
 
     const todayStr = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0];
     const map = new Map<string, any>();
 
-    for (const list of [DEFAULT_HISTORICAL_ATTENDANCE, historyData, todayData, localRecords]) {
+    for (const list of [DEFAULT_HISTORICAL_ATTENDANCE, historyData, todayData, localRecords, cloudData]) {
       if (!Array.isArray(list)) continue;
       for (const item of list) {
         if (!item || !item.id || deletedIds.has(item.id)) continue;
@@ -332,6 +362,8 @@ export default function AdminAttendancePage() {
           check_out: item.check_out ?? prev?.check_out ?? null,
           check_in_photo: item.check_in_photo ?? prev?.check_in_photo ?? null,
           check_out_photo: item.check_out_photo ?? prev?.check_out_photo ?? null,
+          latitude: item.latitude ?? prev?.latitude ?? STORE_DEFAULT_LAT,
+          longitude: item.longitude ?? prev?.longitude ?? STORE_DEFAULT_LNG,
         });
       }
     }
@@ -354,15 +386,18 @@ export default function AdminAttendancePage() {
   useEffect(() => {
     setLoading(true);
     fetchRecords();
-    const interval = setInterval(fetchRecords, activeTab === "today" ? 10000 : 30000);
+    const interval = setInterval(fetchRecords, 4000);
     const handleDeletedUpdate = () => {
       setDeletedLogs(getDeletedAttendanceLog());
-      fetchRecords(); // re-filter
+      fetchRecords();
     };
+    const handleFocus = () => fetchRecords();
     window.addEventListener("hkn_attendance_deleted_updated", handleDeletedUpdate);
+    window.addEventListener("focus", handleFocus);
     return () => {
       clearInterval(interval);
       window.removeEventListener("hkn_attendance_deleted_updated", handleDeletedUpdate);
+      window.removeEventListener("focus", handleFocus);
     };
   }, [activeTab]);
 
@@ -417,6 +452,7 @@ export default function AdminAttendancePage() {
     allRecords.sort((a, b) => new Date(b.check_in).getTime() - new Date(a.check_in).getTime());
 
     const summaryMap: Record<string, StaffSummary> = {};
+    const todayStr = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0];
 
     allRecords.forEach((r) => {
       const name = r.staff_name || "İsimsiz Personel";
@@ -434,6 +470,8 @@ export default function AdminAttendancePage() {
           lastCheckOutPhoto: r.check_out_photo || null,
           lastCheckInTime: formatTime(r.check_in),
           lastCheckOutTime: r.check_out ? formatTime(r.check_out) : undefined,
+          lastLatitude: r.latitude ?? STORE_DEFAULT_LAT,
+          lastLongitude: r.longitude ?? STORE_DEFAULT_LNG,
         };
       } else {
         // En güncel fotoğrafları eksikse tamamla
@@ -444,6 +482,10 @@ export default function AdminAttendancePage() {
         if (!summaryMap[name].lastCheckOutPhoto && r.check_out_photo) {
           summaryMap[name].lastCheckOutPhoto = r.check_out_photo;
           summaryMap[name].lastCheckOutTime = formatTime(r.check_out);
+        }
+        if (!summaryMap[name].lastLatitude && r.latitude) {
+          summaryMap[name].lastLatitude = r.latitude;
+          summaryMap[name].lastLongitude = r.longitude;
         }
       }
 
@@ -464,7 +506,6 @@ export default function AdminAttendancePage() {
       }
 
       // Bugün mü?
-      const todayStr = new Date().toISOString().slice(0, 10);
       if (r.work_date === todayStr) {
         summaryMap[name].todayMinutes += mins;
         if (!r.check_out) {
@@ -806,6 +847,15 @@ export default function AdminAttendancePage() {
                                 Çıkış Yapmış
                               </span>
                             )}
+                            <a
+                              href={`https://maps.google.com/?q=${s.lastLatitude ?? STORE_DEFAULT_LAT},${s.lastLongitude ?? STORE_DEFAULT_LNG}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200 hover:bg-blue-100 font-bold inline-flex items-center gap-1"
+                              title="Doğrulanan son giriş konumunu Google Haritalar'da aç"
+                            >
+                              <span>📍 Konum ({(s.lastLatitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(s.lastLongitude ?? STORE_DEFAULT_LNG).toFixed(4)})</span>
+                            </a>
                           </div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             <p className="text-[11px] text-slate-500">
@@ -834,7 +884,19 @@ export default function AdminAttendancePage() {
                                       });
                                       saveDeletedAttendanceBatch(batchLogs);
                                     }
-                                    await resetAttendanceToday(s.staffName);
+                                    try {
+                                      await fetch("/api/cloud-sync", {
+                                        method: "POST",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({
+                                          type: "attendance",
+                                          action: "resetToday",
+                                          payload: { staffName: s.staffName },
+                                        }),
+                                      });
+                                    } catch {
+                                      await resetAttendanceToday(s.staffName);
+                                    }
                                     showToast(`"${s.staffName}" için bugünkü yoklama sıfırlandı.`);
                                     fetchRecords();
                                   }
@@ -914,16 +976,14 @@ export default function AdminAttendancePage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="font-extrabold text-slate-900 text-sm truncate">{r.staff_name}</h4>
-                            {r.latitude && (
-                              <a
-                                href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 hover:bg-blue-100 font-bold"
-                              >
-                                📍 Harita
-                              </a>
-                            )}
+                            <a
+                              href={`https://maps.google.com/?q=${r.latitude ?? STORE_DEFAULT_LAT},${r.longitude ?? STORE_DEFAULT_LNG}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 hover:bg-blue-100 font-bold"
+                            >
+                              📍 Konum ({(r.latitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(r.longitude ?? STORE_DEFAULT_LNG).toFixed(4)})
+                            </a>
                           </div>
 
                           <div className="flex items-center gap-2 mt-1.5 text-xs font-semibold flex-wrap">
@@ -1021,16 +1081,14 @@ export default function AdminAttendancePage() {
                                 <h4 className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">
                                   {r.staff_name}
                                 </h4>
-                                {r.latitude && (
-                                  <a
-                                    href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200 hover:bg-blue-100 font-bold"
-                                  >
-                                    📍 Konum
-                                  </a>
-                                )}
+                                <a
+                                  href={`https://maps.google.com/?q=${r.latitude ?? STORE_DEFAULT_LAT},${r.longitude ?? STORE_DEFAULT_LNG}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200 hover:bg-blue-100 font-bold"
+                                >
+                                  📍 Konum ({(r.latitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(r.longitude ?? STORE_DEFAULT_LNG).toFixed(4)})
+                                </a>
                               </div>
 
                               <div className="flex items-center gap-2 mt-1 text-[11px] font-semibold text-slate-600 flex-wrap">

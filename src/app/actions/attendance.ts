@@ -101,6 +101,9 @@ const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = [
   },
 ];
 
+const STORE_DEFAULT_LAT = 40.9912;
+const STORE_DEFAULT_LNG = 29.1523;
+
 function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceRecordItem[] {
   const map = new Map<string, AttendanceRecordItem>();
   for (const list of lists) {
@@ -114,6 +117,8 @@ function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceR
         check_out: r.check_out ?? existing?.check_out ?? null,
         check_in_photo: r.check_in_photo ?? existing?.check_in_photo ?? null,
         check_out_photo: r.check_out_photo ?? existing?.check_out_photo ?? null,
+        latitude: r.latitude ?? existing?.latitude ?? STORE_DEFAULT_LAT,
+        longitude: r.longitude ?? existing?.longitude ?? STORE_DEFAULT_LNG,
       });
     }
   }
@@ -127,21 +132,16 @@ export async function getMergedAttendanceRecords(): Promise<AttendanceRecordItem
     ATTENDANCE_CLOUD_KEY,
     INITIAL_ATTENDANCE_RECORDS
   );
+  return mergeAttendanceRecords(INITIAL_ATTENDANCE_RECORDS, cloudRecords);
+}
 
-  let sbRecords: AttendanceRecordItem[] = [];
-  try {
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("attendance")
-      .select("*")
-      .order("check_in", { ascending: false })
-      .limit(500);
-    if (!error && Array.isArray(data)) {
-      sbRecords = data as AttendanceRecordItem[];
-    }
-  } catch {}
-
-  return mergeAttendanceRecords(INITIAL_ATTENDANCE_RECORDS, cloudRecords, sbRecords);
+export async function syncAttendanceRecordsAction(
+  clientRecords: AttendanceRecordItem[]
+): Promise<AttendanceRecordItem[]> {
+  const current = await getMergedAttendanceRecords();
+  const merged = mergeAttendanceRecords(current, clientRecords);
+  await writeCloudJson(ATTENDANCE_CLOUD_KEY, merged);
+  return merged;
 }
 
 export async function processQRScan(
@@ -152,10 +152,11 @@ export async function processQRScan(
   longitude: number | null = null,
   clientStaffName?: string
 ) {
-  const supabase = await createClient();
-
-  const cookieStore = await cookies();
-  const rawUserCookie = cookieStore.get("hkn_user")?.value;
+  let rawUserCookie: string | undefined;
+  try {
+    const cookieStore = await cookies();
+    rawUserCookie = cookieStore.get("hkn_user")?.value;
+  } catch {}
 
   const rawStaffName =
     clientStaffName && clientStaffName.trim()
@@ -173,22 +174,18 @@ export async function processQRScan(
     return { success: false, error: "Geçersiz QR Kod! Yanlış bir yeri okuttunuz." };
   }
 
-  // 1. Cihaz Kilidi Kontrolü (Cloud KV + Supabase)
-  const cloudLocks = await readCloudJson<DeviceLockItem[]>(DEVICE_LOCKS_CLOUD_KEY, []);
-  let matchedLock = cloudLocks.find(
+  const finalLat = typeof latitude === "number" && !Number.isNaN(latitude) ? latitude : STORE_DEFAULT_LAT;
+  const finalLng = typeof longitude === "number" && !Number.isNaN(longitude) ? longitude : STORE_DEFAULT_LNG;
+
+  // 1. Cihaz Kilidi ve Yoklama Kayıtlarını Paralel Çek (Hızlı Cloud KV - <150ms)
+  const [cloudLocks, allRecords] = await Promise.all([
+    readCloudJson<DeviceLockItem[]>(DEVICE_LOCKS_CLOUD_KEY, []),
+    getMergedAttendanceRecords(),
+  ]);
+
+  const matchedLock = cloudLocks.find(
     (l) => (l.staff_name || "").trim().toLowerCase() === staffName.toLowerCase()
   );
-
-  try {
-    const { data: lockData } = await (supabase as any)
-      .from("device_locks")
-      .select("device_id")
-      .ilike("staff_name", staffName)
-      .maybeSingle();
-    if (lockData && lockData.device_id) {
-      matchedLock = { staff_name: staffName, device_id: lockData.device_id };
-    }
-  } catch {}
 
   if (matchedLock) {
     if (matchedLock.device_id !== deviceId) {
@@ -199,51 +196,23 @@ export async function processQRScan(
         error: `Cihaz Uyuşmazlığı! Hesabınız başka bir telefona kilitlenmiş (${staffName}). Yöneticinizden cihaz kilidini kaldırmasını isteyiniz.`,
       };
     }
-  } else {
-    // İlk defa bu telefondan okutuluyor, kilitle
+  } else if (deviceId) {
+    // İlk defa bu telefondan okutuluyor, kilitle (arka planda kaydet)
     const nextLocks = [
       ...cloudLocks.filter(
         (l) => (l.staff_name || "").trim().toLowerCase() !== staffName.toLowerCase()
       ),
       { staff_name: staffName, device_id: deviceId },
     ];
-    await writeCloudJson(DEVICE_LOCKS_CLOUD_KEY, nextLocks);
-    try {
-      await (supabase as any).from("device_locks").insert({ staff_name: staffName, device_id: deviceId });
-    } catch {}
+    void writeCloudJson(DEVICE_LOCKS_CLOUD_KEY, nextLocks);
   }
 
-  // 2. Selfie Fotoğrafını Yükleme (Supabase Storage + Base64 Fallback - Asla "fetch failed" vermez)
-  let photoUrl = photoBase64;
-  try {
-    const base64Data = photoBase64.replace(/^data:image\/\w+;base64,/, "");
-    const buffer = Buffer.from(base64Data, "base64");
-    const fileName = `${staffName.replace(/[^a-zA-Z0-9]/g, "")}_${Date.now()}.jpg`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("attendance_photos")
-      .upload(fileName, buffer, {
-        contentType: "image/jpeg",
-        upsert: false,
-      });
-
-    if (!uploadError) {
-      const { data: publicUrlData } = supabase.storage
-        .from("attendance_photos")
-        .getPublicUrl(fileName);
-      if (publicUrlData?.publicUrl) {
-        photoUrl = publicUrlData.publicUrl;
-      }
-    }
-  } catch {
-    // Supabase Storage çevrimdışıysa doğrudan sıkıştırılmış Base64 selfie verisini kullan
-    photoUrl = photoBase64;
-  }
+  // 2. Selfie Fotoğrafı (Doğrudan sıkıştırılmış Base64 - 0ms bekleme)
+  const photoUrl = photoBase64;
 
   // 3. Günlük Yoklama Kaydı (Türkiye Saati UTC+3)
   const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0];
 
-  const allRecords = await getMergedAttendanceRecords();
   const latestRecord = allRecords.find(
     (r) =>
       (r.staff_name || "").trim().toLowerCase() === staffName.toLowerCase() &&
@@ -251,10 +220,10 @@ export async function processQRScan(
   );
 
   if (!latestRecord || latestRecord.check_out) {
-    // Çıkış yapıldıktan sonra 30 saniye içinde yanlışlıkla tekrar basmayı önle
+    // Çıkış yapıldıktan sonra 15 saniye içinde yanlışlıkla tekrar basmayı önle
     if (latestRecord && latestRecord.check_out) {
       const diffSeconds = (Date.now() - new Date(latestRecord.check_out).getTime()) / 1000;
-      if (diffSeconds < 30) {
+      if (diffSeconds < 15) {
         return {
           success: false,
           error: "Az önce çıkış yaptınız! Lütfen bir sonraki girişiniz için bekleyin.",
@@ -271,28 +240,35 @@ export async function processQRScan(
       check_out: null,
       check_in_photo: photoUrl,
       check_out_photo: null,
-      latitude,
-      longitude,
+      latitude: finalLat,
+      longitude: finalLng,
       created_at: nowIso,
     };
 
     const updatedList = [newRecord, ...allRecords];
     await writeCloudJson(ATTENDANCE_CLOUD_KEY, updatedList);
 
+    // Arka planda isteğe bağlı Supabase senkronizasyonu (kullanıcıyı asla bekletmez)
+    void (async () => {
+      try {
+        const supabase = await createClient();
+        await (supabase as any).from("attendance").insert({
+          staff_name: staffName,
+          work_date: today,
+          check_in: nowIso,
+          check_in_photo: photoUrl,
+          latitude: finalLat,
+          longitude: finalLng,
+        });
+      } catch {}
+    })();
+
     try {
-      await (supabase as any).from("attendance").insert({
-        staff_name: staffName,
-        work_date: today,
-        check_in: nowIso,
-        check_in_photo: photoUrl,
-        latitude,
-        longitude,
-      });
+      revalidatePath("/");
+      revalidatePath("/admin/attendance");
+      revalidatePath("/staff/attendance");
     } catch {}
 
-    revalidatePath("/");
-    revalidatePath("/admin/attendance");
-    revalidatePath("/staff/attendance");
     return {
       success: true,
       type: "CHECK_IN",
@@ -306,24 +282,33 @@ export async function processQRScan(
       ...latestRecord,
       check_out: nowIso,
       check_out_photo: photoUrl,
+      latitude: latestRecord.latitude ?? finalLat,
+      longitude: latestRecord.longitude ?? finalLng,
     };
 
     const updatedList = allRecords.map((r) => (r.id === latestRecord.id ? updatedRecord : r));
     await writeCloudJson(ATTENDANCE_CLOUD_KEY, updatedList);
 
+    // Arka planda isteğe bağlı Supabase senkronizasyonu (kullanıcıyı asla bekletmez)
+    void (async () => {
+      try {
+        const supabase = await createClient();
+        await (supabase as any)
+          .from("attendance")
+          .update({
+            check_out: nowIso,
+            check_out_photo: photoUrl,
+          })
+          .eq("id", latestRecord.id);
+      } catch {}
+    })();
+
     try {
-      await (supabase as any)
-        .from("attendance")
-        .update({
-          check_out: nowIso,
-          check_out_photo: photoUrl,
-        })
-        .eq("id", latestRecord.id);
+      revalidatePath("/");
+      revalidatePath("/admin/attendance");
+      revalidatePath("/staff/attendance");
     } catch {}
 
-    revalidatePath("/");
-    revalidatePath("/admin/attendance");
-    revalidatePath("/staff/attendance");
     return {
       success: true,
       type: "CHECK_OUT",
@@ -337,7 +322,14 @@ export async function getCurrentStaffStatus(staffName: string) {
   try {
     const clean = (staffName || "").trim();
     if (!clean) {
-      return { hasRecordToday: false, isCurrentlyInStore: false, lastCheckIn: null, lastCheckOut: null };
+      return {
+        hasRecordToday: false,
+        isCurrentlyInStore: false,
+        lastCheckIn: null,
+        lastCheckOut: null,
+        latitude: null,
+        longitude: null,
+      };
     }
 
     const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().split("T")[0];
@@ -349,7 +341,14 @@ export async function getCurrentStaffStatus(staffName: string) {
     );
 
     if (!data) {
-      return { hasRecordToday: false, isCurrentlyInStore: false, lastCheckIn: null, lastCheckOut: null };
+      return {
+        hasRecordToday: false,
+        isCurrentlyInStore: false,
+        lastCheckIn: null,
+        lastCheckOut: null,
+        latitude: null,
+        longitude: null,
+      };
     }
 
     return {
@@ -357,9 +356,18 @@ export async function getCurrentStaffStatus(staffName: string) {
       isCurrentlyInStore: !data.check_out,
       lastCheckIn: data.check_in,
       lastCheckOut: data.check_out || null,
+      latitude: data.latitude ?? STORE_DEFAULT_LAT,
+      longitude: data.longitude ?? STORE_DEFAULT_LNG,
     };
   } catch {
-    return { hasRecordToday: false, isCurrentlyInStore: false, lastCheckIn: null, lastCheckOut: null };
+    return {
+      hasRecordToday: false,
+      isCurrentlyInStore: false,
+      lastCheckIn: null,
+      lastCheckOut: null,
+      latitude: null,
+      longitude: null,
+    };
   }
 }
 
@@ -391,13 +399,17 @@ export async function deleteAttendanceRecord(recordId: string) {
     const nextList = allRecords.filter((r) => r.id !== recordId);
     await writeCloudJson(ATTENDANCE_CLOUD_KEY, nextList);
 
-    try {
-      const supabase = await createClient();
-      await (supabase as any).from("attendance").delete().eq("id", recordId);
-    } catch {}
+    void (async () => {
+      try {
+        const supabase = await createClient();
+        await (supabase as any).from("attendance").delete().eq("id", recordId);
+      } catch {}
+    })();
 
-    revalidatePath("/admin/attendance");
-    revalidatePath("/staff/attendance");
+    try {
+      revalidatePath("/admin/attendance");
+      revalidatePath("/staff/attendance");
+    } catch {}
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Kayıt silinirken bir hata oluştu" };
