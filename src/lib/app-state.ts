@@ -746,9 +746,9 @@ export function getPasswordResetRequests(): PasswordResetRequest[] {
   }
 }
 
-export function savePasswordResetRequest(
+export async function savePasswordResetRequest(
   req: Omit<PasswordResetRequest, "id" | "requestedAt" | "status">
-): PasswordResetRequest {
+): Promise<PasswordResetRequest> {
   const newReq: PasswordResetRequest = {
     ...req,
     id: `pwd-reset-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -768,13 +768,21 @@ export function savePasswordResetRequest(
     channel.close();
   } catch {}
 
-  // Bulut KV'ye hemen gönder (Farklı cihazlar ve yöneticiler için)
+  // Bulut KV'ye hemen gönder ve yanıtı bekle
   if (typeof window !== "undefined") {
-    fetch("/api/cloud-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "password_reset", action: "request", payload: newReq }),
-    }).catch(() => {});
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "password_reset", action: "request", payload: newReq }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) {
+          return json.data;
+        }
+      }
+    } catch {}
   }
 
   return newReq;

@@ -236,13 +236,13 @@ export default function ForgotPasswordPage() {
   };
 
   // ── 2. YÖNETİCİYE ŞİFRE SIFIRLAMA TALEBİ GÖNDER ──
-  const handleSendResetRequest = () => {
+  const handleSendResetRequest = async () => {
     if (!matchedUser) return;
     setLoading(true);
     setError(null);
 
     try {
-      const newReq = savePasswordResetRequest({
+      const newReq = await savePasswordResetRequest({
         userId: matchedUser.id,
         userFullName: matchedUser.fullName,
         userEmail: matchedUser.email,
