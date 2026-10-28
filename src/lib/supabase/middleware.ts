@@ -14,7 +14,7 @@ export async function updateSession(request: NextRequest) {
     const isAuthenticated = Boolean(demoRole);
     const activeRole = demoRole || "staff";
 
-    const isAuthRoute = path === "/login";
+    const isAuthRoute = path === "/login" || path === "/forgot-password";
     if (!isAuthenticated && !isAuthRoute) {
       url.pathname = "/login";
       if (path !== "/") {
@@ -23,7 +23,7 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    if (isAuthenticated && (isAuthRoute || path === "/")) {
+    if (isAuthenticated && (path === "/login" || path === "/")) {
       url.pathname = activeRole === "admin" ? "/admin/inventory" : "/staff/counter";
       return NextResponse.redirect(url);
     }

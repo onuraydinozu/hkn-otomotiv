@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import {
   Wrench,
   AlertCircle,
@@ -634,13 +635,12 @@ export default function LoginPage() {
                       <label htmlFor="passwordInput" className="tracking-wider uppercase font-semibold">
                         PAROLA
                       </label>
-                      <button
-                        type="button"
-                        onClick={notifyReset}
+                      <Link
+                        href="/forgot-password"
                         className="text-[11px] text-[#FF5400] hover:underline font-sans font-medium"
                       >
                         Şifremi Unuttum
-                      </button>
+                      </Link>
                     </div>
                     <div className="flex items-center relative">
                       <input
