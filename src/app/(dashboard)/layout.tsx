@@ -85,6 +85,80 @@ const ALL_NAV_ITEMS = [
   { title: "Profil & Ayarlar",         href: "/settings",       icon: Settings,       permKey: "counter" as keyof UserPermissions },
 ];
 
+const MODULE_APPLE_STYLES: Record<string, { gradient: string; shadow: string; border: string }> = {
+  "/staff/counter": {
+    gradient: "from-sky-500 via-blue-600 to-indigo-600",
+    shadow: "shadow-[0_4px_12px_rgba(37,99,235,0.28)]",
+    border: "border-sky-300/40",
+  },
+  "/staff/attendance": {
+    gradient: "from-purple-500 via-violet-600 to-fuchsia-600",
+    shadow: "shadow-[0_4px_12px_rgba(147,51,234,0.28)]",
+    border: "border-purple-300/40",
+  },
+  "/admin/attendance": {
+    gradient: "from-teal-400 via-teal-500 to-emerald-600",
+    shadow: "shadow-[0_4px_12px_rgba(20,184,166,0.28)]",
+    border: "border-teal-300/40",
+  },
+  "/staff/cash-desk": {
+    gradient: "from-emerald-400 via-emerald-500 to-teal-600",
+    shadow: "shadow-[0_4px_12px_rgba(16,185,129,0.28)]",
+    border: "border-emerald-300/40",
+  },
+  "/staff/yedpa": {
+    gradient: "from-amber-400 via-orange-500 to-amber-600",
+    shadow: "shadow-[0_4px_12px_rgba(245,158,11,0.28)]",
+    border: "border-amber-300/40",
+  },
+  "/staff/scanner": {
+    gradient: "from-fuchsia-500 via-pink-600 to-rose-600",
+    shadow: "shadow-[0_4px_12px_rgba(217,70,239,0.28)]",
+    border: "border-pink-300/40",
+  },
+  "/admin/red-list": {
+    gradient: "from-rose-500 via-red-500 to-orange-600",
+    shadow: "shadow-[0_4px_12px_rgba(244,63,94,0.32)]",
+    border: "border-rose-300/40",
+  },
+  "/admin/inventory": {
+    gradient: "from-sky-500 via-blue-600 to-cyan-600",
+    shadow: "shadow-[0_4px_12px_rgba(14,165,233,0.28)]",
+    border: "border-cyan-300/40",
+  },
+  "/staff/audit": {
+    gradient: "from-indigo-600 via-indigo-700 to-slate-800",
+    shadow: "shadow-[0_4px_12px_rgba(79,70,229,0.28)]",
+    border: "border-indigo-300/40",
+  },
+  "/admin/audit": {
+    gradient: "from-orange-500 via-amber-500 to-yellow-600",
+    shadow: "shadow-[0_4px_12px_rgba(249,115,22,0.28)]",
+    border: "border-orange-300/40",
+  },
+  "/admin/accounts": {
+    gradient: "from-teal-500 via-emerald-600 to-green-700",
+    shadow: "shadow-[0_4px_12px_rgba(13,148,136,0.28)]",
+    border: "border-teal-300/40",
+  },
+  "/admin/users": {
+    gradient: "from-blue-600 via-indigo-600 to-purple-600",
+    shadow: "shadow-[0_4px_12px_rgba(99,102,241,0.28)]",
+    border: "border-blue-300/40",
+  },
+  "/settings": {
+    gradient: "from-slate-500 via-slate-600 to-zinc-700",
+    shadow: "shadow-[0_4px_12px_rgba(100,116,139,0.28)]",
+    border: "border-slate-300/40",
+  },
+};
+
+const DEFAULT_APPLE_STYLE = {
+  gradient: "from-slate-600 to-slate-800",
+  shadow: "shadow-[0_4px_12px_rgba(71,85,105,0.25)]",
+  border: "border-slate-300/40",
+};
+
 export interface NovaWorkspace {
   id: string;
   name: string;
@@ -752,26 +826,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   // ── YÖNETİCİ BİLDİRİM ZİLİ BUTONU (ASLA KAYMAZ, YALNIZCA ÇEKMECEYİ AÇAR) ──
-  const renderNotificationBell = (theme: "dark" | "light" = "dark") => {
+  const renderNotificationBell = (theme: "dark" | "light" | "apple" = "dark") => {
     if (!isManager) return null;
-    const isLight = theme === "light";
+    const isLightOrApple = theme === "light" || theme === "apple";
 
     return (
       <button
         type="button"
         onClick={() => setBellDrawerOpen(true)}
-        className={`relative p-2.5 rounded-xl border transition-all flex items-center justify-center cursor-pointer ${
+        className={`relative w-9 h-9 rounded-[13px] border transition-all flex items-center justify-center cursor-pointer active:scale-95 ${
           totalPendingCount > 0
-            ? "bg-amber-500/20 text-amber-400 border-amber-500/50 hover:bg-amber-500/30 shadow-md shadow-amber-500/20"
-            : isLight
-            ? "bg-slate-100 text-slate-500 hover:text-slate-800 border-slate-200 hover:bg-slate-200/60"
+            ? "bg-amber-500/20 text-amber-500 border-amber-400/50 hover:bg-amber-500/30 shadow-md shadow-amber-500/20 backdrop-blur-xl"
+            : isLightOrApple
+            ? "bg-white/60 text-slate-600 hover:text-slate-900 border-white/80 hover:bg-white/95 shadow-xs backdrop-blur-xl hover:shadow-sm"
             : "bg-slate-900/90 text-slate-400 hover:text-slate-200 border-slate-800 hover:border-slate-700"
         }`}
         title="Yönetici Bildirimleri (Yeni Hesap ve Şifre Talepleri)"
       >
         <Bell className={`w-4 h-4 ${totalPendingCount > 0 ? "animate-bounce text-amber-500" : ""}`} />
         {totalPendingCount > 0 && (
-          <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-md">
+          <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse shadow-md shadow-rose-500/30 border border-white/70">
             {totalPendingCount}
           </span>
         )}
@@ -2294,60 +2368,88 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen liquid-mesh text-slate-900 relative">
       <BarcodeListener onScan={handleGlobalScan} />
 
-      {/* Sol Sidebar (Desktop) - Sticky / Fixed */}
-      <aside className="hidden lg:flex flex-col w-[260px] bg-white/70 backdrop-blur-2xl border-r border-slate-200/60 z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] sticky top-0 h-screen">
-        <div className="flex h-[76px] items-center justify-between px-6 border-b border-slate-200/50 bg-white/40 flex-shrink-0">
+      {/* Sol Sidebar (Desktop) - Apple Liquid Glass Aesthetic */}
+      <aside className="hidden lg:flex flex-col w-[276px] bg-white/70 backdrop-blur-3xl border-r border-white/60 z-20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.8),_4px_0_32px_rgba(0,0,0,0.03)] sticky top-0 h-screen select-none">
+        {/* Apple Liquid Glass Header (Brand & Bell) */}
+        <div className="flex h-[76px] items-center justify-between px-5 border-b border-white/60 bg-white/40 backdrop-blur-xl flex-shrink-0 shadow-[inset_0_-1px_0_rgba(226,232,240,0.4)]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-[20px] bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
-              <Wrench className="h-5 w-5 stroke-[2.2]" />
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-[16px] bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-500 text-white shadow-[0_8px_20px_-4px_rgba(249,115,22,0.4)] ring-1 ring-white/50 flex-shrink-0 overflow-hidden group">
+              <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
+              <Wrench className="h-5 w-5 stroke-[2.2] relative z-10 drop-shadow-xs group-hover:rotate-12 transition-transform duration-300" />
             </div>
             <div>
-              <div className="text-base font-black tracking-widest text-slate-900 drop-shadow-sm">
-                HKN <span className="text-orange-600">PORTAL</span>
+              <div className="text-base font-black tracking-wider text-slate-900 drop-shadow-xs">
+                HKN <span className="bg-gradient-to-r from-orange-600 to-rose-600 bg-clip-text text-transparent">PORTAL</span>
               </div>
-              <div className="text-[10px] text-slate-500 font-bold tracking-wider">PREMIUM SYSTEM</div>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+                <span className="text-[9.5px] font-extrabold tracking-[0.16em] text-slate-400 uppercase">LIQUID GLASS</span>
+              </div>
             </div>
           </div>
-          {renderNotificationBell("light")}
+          {renderNotificationBell("apple")}
         </div>
 
-        <div className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto custom-scrollbar">
-          <div className="px-3 pb-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">
-            Operasyonel Modüller
+        {/* Scrollable Navigation List */}
+        <div className="flex-1 px-3 py-3.5 space-y-1 overflow-y-auto custom-scrollbar">
+          <div className="flex items-center justify-between px-3 pb-2 pt-1 text-[10px] font-extrabold text-slate-400/90 uppercase tracking-[0.16em]">
+            <span>Operasyonel Modüller</span>
+            <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100/90 text-slate-500 border border-slate-200/50">
+              {visibleNavItems.length}
+            </span>
           </div>
+
           {visibleNavItems.map((item) => {
             const isActive = pathname.startsWith(item.href);
             const Icon = item.icon;
+            const appStyle = MODULE_APPLE_STYLES[item.href] || DEFAULT_APPLE_STYLE;
+
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all duration-200 ${
+                className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-[13px] transition-all duration-200 ${
                   isActive
-                    ? "bg-white shadow-sm shadow-slate-200/60 border border-slate-200/70 text-slate-900"
-                    : "text-slate-500 hover:text-slate-800 hover:bg-white/80 rounded-2xl"
+                    ? "bg-white/85 backdrop-blur-xl border border-white/95 shadow-[0_4px_16px_rgba(0,0,0,0.06),_inset_0_1px_1px_rgba(255,255,255,1)] text-slate-900 font-extrabold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/50 hover:backdrop-blur-md border border-transparent hover:border-white/60 font-semibold"
                 }`}
               >
-                <div className={`flex items-center justify-center w-9 h-9 rounded-xl ${isActive ? 'bg-gradient-to-br from-orange-100 to-rose-50 text-orange-600 border border-orange-200/60 shadow-xs' : 'bg-slate-100/80 text-slate-400 border border-slate-200/50 group-hover:bg-slate-200/50 group-hover:text-slate-600'}`}>
-                  <Icon className="w-4 h-4 stroke-[2.2]" />
+                {/* Apple Liquid Active Accent Pill */}
+                {isActive && (
+                  <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-gradient-to-b from-orange-500 to-rose-500 shadow-[0_0_8px_rgba(249,115,22,0.7)]" />
+                )}
+
+                {/* Apple Squircle App Icon */}
+                <div
+                  className={`relative flex items-center justify-center w-[34px] h-[34px] rounded-[11px] bg-gradient-to-tr ${appStyle.gradient} text-white ${appStyle.shadow} ${appStyle.border} border flex-shrink-0 transition-transform duration-200 group-hover:scale-105 overflow-hidden`}
+                >
+                  <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
+                  <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
                 </div>
-                <span>{item.title}</span>
+
+                <span className="truncate">{item.title}</span>
+
                 {item.href === "/staff/audit" && hasAuditRejection && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-sm">
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white backdrop-blur-md border border-rose-400/50 shadow-[0_2px_8px_rgba(244,63,94,0.4)] animate-pulse flex-shrink-0">
                     Yeniden Say!
                   </span>
                 )}
                 {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white animate-pulse shadow-sm">
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white backdrop-blur-md border border-amber-400/50 shadow-[0_2px_8px_rgba(245,158,11,0.4)] animate-pulse flex-shrink-0">
                     {pendingPasswordResetCount} Şifre
                   </span>
+                )}
+
+                {isActive && (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400/80 ml-auto flex-shrink-0" />
                 )}
               </Link>
             );
           })}
         </div>
 
-        <div className="p-4 border-t border-slate-200/50 bg-white/40 space-y-3 flex-shrink-0">
+        {/* Bottom Panel with Apple Liquid Controls */}
+        <div className="p-3.5 border-t border-white/60 bg-white/40 backdrop-blur-xl space-y-2.5 flex-shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]">
           {/* Supabase Bulut Veritabanı Canlılık & Ping Göstergesi */}
           <div
             onClick={runDatabasePing}
@@ -2356,55 +2458,54 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 ? `Supabase Bulut Veritabanı: Çevrimiçi\nYanıt Süresi: ${dbHealth.latencyMs} ms\nSon Kontrol: ${dbHealth.lastChecked}\n(Yeniden test etmek için tıklayın)`
                 : `Supabase Bulut Veritabanı: BAĞLANTI HATASI!\n${dbHealth.error || "Sunucuya ulaşılamıyor"}\n(Tekrar denemek için tıklayın)`
             }
-            className={`flex items-center justify-between p-3.5 rounded-2xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
+            className={`flex items-center justify-between p-2.5 px-3 rounded-2xl border text-xs cursor-pointer transition-all duration-200 select-none ${
               dbHealth.isOnline
-                ? "bg-white border-slate-200/70 hover:border-slate-300 hover:bg-slate-50/50"
-                : "bg-rose-50 border-rose-200 hover:bg-rose-100/60"
+                ? "bg-white/65 hover:bg-white/90 border-white/80 hover:border-white shadow-xs hover:shadow-sm"
+                : "bg-rose-50/80 border-rose-200 hover:bg-rose-100/80"
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              {dbHealth.isOnline ? (
-                <Radio className={`w-3.5 h-3.5 flex-shrink-0 ${isPinging ? "text-blue-500 animate-spin" : "text-emerald-600 animate-pulse"}`} />
-              ) : (
-                <AlertCircle className="w-3.5 h-3.5 text-rose-600 animate-bounce flex-shrink-0" />
-              )}
-              <div className="flex items-baseline gap-1.5 min-w-0">
-                <span className={`text-[11px] font-bold truncate ${dbHealth.isOnline ? "text-emerald-700" : "text-rose-700 font-extrabold"}`}>
-                  {dbHealth.isOnline ? "Terminal: Hazır" : "Terminal: Veritabanı Hatası"}
-                </span>
-                {dbHealth.isOnline && dbHealth.latencyMs !== null && (
-                  <span className="text-[10px] font-mono text-slate-400 font-medium">
-                    ({dbHealth.latencyMs} ms)
-                  </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+                {dbHealth.isOnline ? (
+                  <>
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                  </>
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 animate-bounce flex-shrink-0" />
                 )}
+              </span>
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className={`text-[11.5px] font-bold truncate ${dbHealth.isOnline ? "text-slate-700" : "text-rose-700 font-extrabold"}`}>
+                  {dbHealth.isOnline ? "Terminal Hazır" : "Veritabanı Hatası"}
+                </span>
               </div>
             </div>
-            <span
-              className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                dbHealth.isOnline
-                  ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
-                  : "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.6)] animate-ping"
-              }`}
-            />
+            {dbHealth.isOnline && dbHealth.latencyMs !== null && (
+              <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-500/12 border border-emerald-500/20 px-2 py-0.5 rounded-full flex-shrink-0">
+                {dbHealth.latencyMs} ms
+              </span>
+            )}
           </div>
 
           {/* Yeni Nesil Komuta Arayüzüne Geçiş Butonu */}
           <button
             type="button"
             onClick={() => setUiDesignMode("nova")}
-            className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-orange-700 bg-orange-50/80 hover:bg-orange-100/90 border border-orange-200 transition-all shadow-xs active:scale-[0.98]"
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-orange-700 bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-rose-500/10 hover:from-orange-500/20 hover:to-rose-500/20 border border-orange-500/25 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
             title="Tasarım 2: Yeni Nesil Komuta & Mobil Dock Arayüzüne geç"
           >
             <Palette className="w-3.5 h-3.5 text-orange-600" />
-            <span>Yeni Nesil Tasarımına Geç</span>
+            <span>Yeni Nesil Tasarım</span>
           </button>
 
+          {/* Sistemden Çıkış Yap Butonu */}
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center justify-center gap-2 w-full py-3 px-3 rounded-2xl text-xs font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200/80 bg-white hover:border-rose-200 transition-all shadow-sm active:scale-[0.98]"
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-600 hover:text-rose-600 bg-white/50 hover:bg-rose-50/80 border border-white/80 hover:border-rose-200/80 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-3.5 h-3.5" />
             <span>Sistemden Çıkış Yap</span>
           </button>
         </div>
@@ -2412,22 +2513,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       {/* Sağ İçerik Alanı - tam sayfanın doğal scroll'u çalışır */}
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
-        {/* Mobil Üst Bar - Sticky */}
-        <header className="lg:hidden flex items-center justify-between h-[72px] px-4 bg-white/80 backdrop-blur-2xl border-b border-slate-200/60 sticky top-0 z-30 shadow-sm">
+        {/* Mobil Üst Bar - Apple Liquid Glass */}
+        <header className="lg:hidden flex items-center justify-between h-[72px] px-4 bg-white/75 backdrop-blur-3xl border-b border-white/60 sticky top-0 z-30 shadow-xs">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
-              <Wrench className="h-5 w-5 stroke-[2.2]" />
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-500 text-white shadow-lg shadow-orange-500/20 ring-1 ring-white/50 overflow-hidden flex-shrink-0">
+              <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
+              <Wrench className="h-4.5 w-4.5 stroke-[2.2] relative z-10" />
             </div>
-            <div className="text-base font-black tracking-widest text-slate-900 drop-shadow-sm">
-              HKN <span className="text-orange-600">PORTAL</span>
+            <div>
+              <div className="text-base font-black tracking-wider text-slate-900 drop-shadow-xs">
+                HKN <span className="bg-gradient-to-r from-orange-600 to-rose-600 bg-clip-text text-transparent">PORTAL</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[9px] text-slate-400 font-extrabold tracking-wider uppercase">LIQUID GLASS</span>
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {renderNotificationBell("light")}
+            {renderNotificationBell("apple")}
             <button
               type="button"
               onClick={() => setUiDesignMode("nova")}
-              className="px-2.5 py-1.5 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 text-[11px] font-bold flex items-center gap-1 active:scale-95"
+              className="px-2.5 py-1.5 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-700 text-[11px] font-bold flex items-center gap-1 active:scale-95 backdrop-blur-md shadow-xs"
               title="Yeni Nesil Komuta Arayüzüne geç"
             >
               <Palette className="w-3 h-3 text-orange-600" />
@@ -2435,107 +2543,121 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </button>
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="p-2 -mr-2 text-slate-500 hover:text-slate-800 transition-colors"
+              className="p-2 text-slate-600 hover:text-slate-900 bg-white/60 border border-white/80 rounded-xl backdrop-blur-md transition-colors"
             >
-              <Menu className="w-6 h-6" />
+              <Menu className="w-5 h-5" />
             </button>
           </div>
         </header>
 
-        {/* Mobil Menü Çekmecesi - LIGHT */}
+        {/* Mobil Menü Çekmecesi - Apple Liquid Glass */}
         {mobileMenuOpen && (
           <div className="lg:hidden fixed inset-0 z-40">
             <div
-              className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm transition-opacity"
+              className="absolute inset-0 bg-slate-900/30 backdrop-blur-md transition-opacity"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <div className="fixed inset-y-0 right-0 w-[280px] bg-white shadow-2xl border-l border-slate-200/60 transform transition-transform duration-300 ease-in-out z-50 flex flex-col">
-              <div className="flex items-center justify-between h-[72px] px-6 border-b border-slate-100 bg-slate-50/50">
-                <span className="text-sm font-black text-slate-800 tracking-widest uppercase">Portal Menü</span>
+            <div className="fixed inset-y-0 right-0 w-[300px] bg-white/85 backdrop-blur-3xl border-l border-white/70 shadow-2xl transform transition-transform duration-300 ease-in-out z-50 flex flex-col">
+              <div className="flex items-center justify-between h-[72px] px-5 border-b border-white/60 bg-white/40 backdrop-blur-xl">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+                  <span className="text-xs font-black text-slate-800 tracking-widest uppercase">Portal Menü</span>
+                </div>
                 <button
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors"
+                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-white/70 rounded-xl transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto custom-scrollbar bg-white">
+              <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
                 {visibleNavItems.map((item) => {
                   const isActive = pathname.startsWith(item.href);
                   const Icon = item.icon;
+                  const appStyle = MODULE_APPLE_STYLES[item.href] || DEFAULT_APPLE_STYLE;
+
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all duration-200 ${
+                      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-[13px] transition-all duration-200 ${
                         isActive
-                          ? "bg-slate-50 shadow-sm border border-slate-200/70 text-slate-900"
-                          : "text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-2xl"
+                          ? "bg-white/85 backdrop-blur-xl border border-white/95 shadow-[0_4px_16px_rgba(0,0,0,0.06),_inset_0_1px_1px_rgba(255,255,255,1)] text-slate-900 font-extrabold"
+                          : "text-slate-600 hover:text-slate-900 hover:bg-white/50 hover:backdrop-blur-md border border-transparent hover:border-white/60 font-semibold"
                       }`}
                     >
-                      <div className={`flex items-center justify-center w-9 h-9 rounded-xl ${isActive ? 'bg-gradient-to-br from-orange-100 to-rose-50 text-orange-600 border border-orange-200/60' : 'bg-slate-100/80 text-slate-400 border border-slate-200/50'}`}>
-                        <Icon className="w-4 h-4 stroke-[2.2]" />
+                      {isActive && (
+                        <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-gradient-to-b from-orange-500 to-rose-500 shadow-[0_0_8px_rgba(249,115,22,0.7)]" />
+                      )}
+
+                      <div
+                        className={`relative flex items-center justify-center w-[34px] h-[34px] rounded-[11px] bg-gradient-to-tr ${appStyle.gradient} text-white ${appStyle.shadow} ${appStyle.border} border flex-shrink-0 overflow-hidden`}
+                      >
+                        <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
+                        <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
                       </div>
-                      <span>{item.title}</span>
+
+                      <span className="truncate">{item.title}</span>
+
                       {item.href === "/staff/audit" && hasAuditRejection && (
-                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white animate-pulse shadow-sm">
+                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-sm animate-pulse flex-shrink-0">
                           Yeniden Say!
                         </span>
                       )}
                       {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
-                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white animate-pulse shadow-sm">
+                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shadow-sm animate-pulse flex-shrink-0">
                           {pendingPasswordResetCount} Şifre
                         </span>
+                      )}
+
+                      {isActive && (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400/80 ml-auto flex-shrink-0" />
                       )}
                     </Link>
                   );
                 })}
               </div>
 
-              <div className="p-4 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
+              <div className="p-3.5 border-t border-white/60 bg-white/40 backdrop-blur-xl space-y-2.5">
                 {/* Supabase Bulut Veritabanı Canlılık & Ping Göstergesi (Mobil) */}
                 <div
                   onClick={runDatabasePing}
-                  className={`flex items-center justify-between p-3.5 rounded-2xl border shadow-sm text-xs cursor-pointer transition-all select-none ${
+                  className={`flex items-center justify-between p-2.5 px-3 rounded-2xl border text-xs cursor-pointer transition-all select-none ${
                     dbHealth.isOnline
-                      ? "bg-white border-slate-200/70"
+                      ? "bg-white/65 border-white/80"
                       : "bg-rose-50 border-rose-200"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    {dbHealth.isOnline ? (
-                      <Radio className={`w-3.5 h-3.5 flex-shrink-0 ${isPinging ? "text-blue-500 animate-spin" : "text-emerald-600 animate-pulse"}`} />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 animate-bounce flex-shrink-0" />
-                    )}
-                    <div className="flex items-baseline gap-1.5 min-w-0">
-                      <span className={`text-[11px] font-bold truncate ${dbHealth.isOnline ? "text-emerald-700" : "text-rose-700 font-extrabold"}`}>
-                        {dbHealth.isOnline ? "Terminal: Hazır" : "Terminal: Veritabanı Hatası"}
-                      </span>
-                      {dbHealth.isOnline && dbHealth.latencyMs !== null && (
-                        <span className="text-[10px] font-mono text-slate-400 font-medium">
-                          ({dbHealth.latencyMs} ms)
-                        </span>
+                    <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+                      {dbHealth.isOnline ? (
+                        <>
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                        </>
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-600 animate-bounce flex-shrink-0" />
                       )}
-                    </div>
+                    </span>
+                    <span className={`text-[11.5px] font-bold truncate ${dbHealth.isOnline ? "text-slate-700" : "text-rose-700 font-extrabold"}`}>
+                      {dbHealth.isOnline ? "Terminal Hazır" : "Veritabanı Hatası"}
+                    </span>
                   </div>
-                  <span
-                    className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                      dbHealth.isOnline
-                        ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
-                        : "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.6)] animate-ping"
-                    }`}
-                  />
+                  {dbHealth.isOnline && dbHealth.latencyMs !== null && (
+                    <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-500/12 border border-emerald-500/20 px-2 py-0.5 rounded-full flex-shrink-0">
+                      {dbHealth.latencyMs} ms
+                    </span>
+                  )}
                 </div>
 
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex items-center justify-center gap-2 w-full py-3.5 px-3 rounded-2xl text-sm font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 bg-white transition-all shadow-sm active:scale-[0.98]"
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-600 hover:text-rose-600 bg-white/50 hover:bg-rose-50/80 border border-white/80 hover:border-rose-200/80 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-3.5 h-3.5" />
                   <span>Sistemden Çıkış Yap</span>
                 </button>
               </div>
