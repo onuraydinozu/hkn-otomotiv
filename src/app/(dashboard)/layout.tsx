@@ -1338,18 +1338,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* ── YÜZEN YÖNETİCİ BİLDİRİM KARTI: YENİ HESAP AÇMA TALEBİ TOAST ── */}
         {isManager && floatingAccountReq && !dismissedReqIds.has(floatingAccountReq.id) && (
-          <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E1116]/95 backdrop-blur-2xl border border-slate-700 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
-            <div className="flex items-start justify-between gap-3 mb-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-orange-500/15 text-orange-400 border border-orange-500/30 flex items-center justify-center shadow-md animate-bounce">
-                  <UserPlus className="w-4 h-4 stroke-[2.5]" />
+          <div className="fixed bottom-6 right-6 z-50 w-[420px] max-w-[calc(100vw-2rem)] bg-[#0E1116]/95 backdrop-blur-2xl border border-slate-700 text-white rounded-3xl shadow-2xl p-5 animate-in slide-in-from-bottom-5 duration-300">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-orange-500/15 text-orange-400 border border-orange-500/30 flex items-center justify-center shadow-md shrink-0">
+                  <UserPlus className="w-5 h-5 stroke-[2.2]" />
                 </div>
-                <div>
-                  <div className="text-xs font-black text-white uppercase tracking-wider">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white uppercase tracking-wider truncate">
                     Yeni Hesap Açma Talebi
                   </div>
-                  <div className="text-[10px] text-slate-400">
-                    {new Date(floatingAccountReq.requestedAt).toLocaleTimeString("tr-TR")} • Canlı Bildirim
+                  <div className="text-[11px] text-slate-400 font-medium">
+                    {new Date(floatingAccountReq.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} • Canlı Bildirim
                   </div>
                 </div>
               </div>
@@ -1359,58 +1359,58 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   setDismissedReqIds((prev) => new Set(prev).add(floatingAccountReq.id));
                   setFloatingAccountReq(null);
                 }}
-                className="text-slate-400 hover:text-white p-1 rounded-xl hover:bg-slate-800 transition-colors"
+                className="text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-slate-800 transition-colors shrink-0"
                 title="Kapat"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="mb-3.5 p-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1">
-              <div className="font-bold text-white flex items-center justify-between">
-                <span className="text-sm font-black">{floatingAccountReq.fullName}</span>
-                <span className="text-[10px] font-mono text-slate-400">@{floatingAccountReq.username}</span>
+            <div className="mb-3.5 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs space-y-1.5">
+              <div className="font-bold text-white flex items-center justify-between gap-2">
+                <span className="text-sm font-black truncate">{floatingAccountReq.fullName}</span>
+                <span className="text-[10px] font-mono text-orange-400 shrink-0 font-bold">@{floatingAccountReq.username}</span>
               </div>
-              <div className="text-[11px] text-slate-300 font-semibold flex items-center gap-1">
-                <Building2 className="w-3 h-3 text-slate-400" />
-                <span>{floatingAccountReq.companyName}</span>
-                <span className="text-slate-500">•</span>
-                <span className="text-slate-400 font-normal">{floatingAccountReq.department}</span>
+              <div className="text-[11px] text-slate-300 font-semibold flex items-center gap-1.5 truncate">
+                <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{floatingAccountReq.companyName}</span>
+                <span className="text-slate-500 shrink-0">•</span>
+                <span className="text-slate-400 font-normal shrink-0">{floatingAccountReq.department}</span>
               </div>
               <div className="text-[11px] text-slate-400 font-mono">
                 İletişim: {floatingAccountReq.phone}
               </div>
               <div className="text-[10px] text-emerald-400/90 flex items-center gap-1 pt-0.5">
-                <Lock className="w-2.5 h-2.5" />
+                <Lock className="w-2.5 h-2.5 shrink-0" />
                 <span>Şifre gizlidir ve yöneticiye gösterilmez</span>
               </div>
               {floatingAccountReq.note && (
-                <div className="text-[11px] text-slate-300 italic pt-1 border-t border-slate-800">
+                <div className="text-xs text-slate-300 italic pt-1.5 border-t border-slate-800/80 leading-relaxed break-words">
                   "{floatingAccountReq.note}"
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setQuickApproveAccountReq(floatingAccountReq);
                   setAssignedRoleForReq("staff");
                 }}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                className="flex-1 h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer whitespace-nowrap"
               >
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                İncele & Onayla
+                <Check className="w-4 h-4 stroke-[2.5]" />
+                <span>İncele & Onayla</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleRejectAccount(floatingAccountReq)}
-                className="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                className="h-10 px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap"
                 title="Başvuruyu Reddet"
               >
                 <X className="w-3.5 h-3.5" />
-                Reddet
+                <span>Reddet</span>
               </button>
             </div>
           </div>
@@ -1418,18 +1418,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* ── YÜZEN YÖNETİCİ BİLDİRİM KARTI: ŞİFRE SIFIRLAMA TALEBİ TOAST ── */}
         {isManager && !floatingAccountReq && floatingAlertReq && !dismissedReqIds.has(floatingAlertReq.id) && (
-          <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E1116]/95 backdrop-blur-2xl border border-slate-700 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
-            <div className="flex items-start justify-between gap-3 mb-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-md shadow-orange-500/30 animate-bounce">
-                  <Bell className="w-4 h-4 stroke-[2.5]" />
+          <div className="fixed bottom-6 right-6 z-50 w-[420px] max-w-[calc(100vw-2rem)] bg-[#0E1116]/95 backdrop-blur-2xl border border-slate-700 text-white rounded-3xl shadow-2xl p-5 animate-in slide-in-from-bottom-5 duration-300">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-lg shadow-orange-500/30 shrink-0">
+                  <Bell className="w-5 h-5 stroke-[2.2]" />
                 </div>
-                <div>
-                  <div className="text-xs font-black text-orange-400 uppercase tracking-wider">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-orange-400 uppercase tracking-wider truncate">
                     Şifre Sıfırlama Talebi
                   </div>
-                  <div className="text-[10px] text-slate-400">
-                    {new Date(floatingAlertReq.requestedAt).toLocaleTimeString("tr-TR")} • Canlı Bildirim
+                  <div className="text-[11px] text-slate-400 font-medium">
+                    {new Date(floatingAlertReq.requestedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} • Canlı Bildirim
                   </div>
                 </div>
               </div>
@@ -1439,17 +1439,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   setDismissedReqIds((prev) => new Set(prev).add(floatingAlertReq.id));
                   setFloatingAlertReq(null);
                 }}
-                className="text-slate-400 hover:text-white p-1 rounded-xl hover:bg-slate-800 transition-colors"
+                className="text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-slate-800 transition-colors shrink-0"
                 title="Kapat"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="mb-3.5 p-3 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs space-y-1">
-              <div className="font-bold text-white flex items-center justify-between">
-                <span className="text-sm font-black">{floatingAlertReq.userFullName}</span>
-                <span className="text-[10px] font-bold text-orange-400 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-500/30">
+            <div className="mb-3.5 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs space-y-1.5">
+              <div className="font-bold text-white flex items-center justify-between gap-2.5">
+                <span className="text-sm font-black truncate">{floatingAlertReq.userFullName}</span>
+                <span className="text-[10px] font-bold text-orange-400 px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/30 shrink-0 whitespace-nowrap">
                   {floatingAlertReq.userRoleName || "Personel"}
                 </span>
               </div>
@@ -1459,32 +1459,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
               )}
               {floatingAlertReq.note && (
-                <div className="text-[11px] text-slate-300 italic pt-1 border-t border-slate-800">
+                <div className="text-xs text-slate-300 italic pt-1.5 border-t border-slate-800/80 leading-relaxed break-words">
                   "{floatingAlertReq.note}"
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setQuickApproveReq(floatingAlertReq);
                   setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString());
                 }}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                className="flex-1 h-10 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black transition-all shadow-md shadow-emerald-600/25 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer whitespace-nowrap"
               >
-                <Check className="w-3.5 h-3.5" />
-                Hemen Onayla
+                <Check className="w-4 h-4 stroke-[2.5]" />
+                <span>Hemen Onayla</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickReject(floatingAlertReq)}
-                className="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                className="h-10 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap"
                 title="Talebi Reddet"
               >
                 <X className="w-3.5 h-3.5" />
-                Reddet
+                <span>Reddet</span>
               </button>
               <Link
                 href="/admin/users"
@@ -1492,7 +1492,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   setDismissedReqIds((prev) => new Set(prev).add(floatingAlertReq.id));
                   setFloatingAlertReq(null);
                 }}
-                className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 flex items-center justify-center"
+                className="h-10 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 flex items-center justify-center whitespace-nowrap"
               >
                 Detaylar
               </Link>
