@@ -36,12 +36,14 @@ import {
   SystemUser,
   UserProfileChangeRequest,
   getSystemUsers,
+  getCachedSystemUsers,
   updateSystemUser,
   getProfileChangeRequests,
   saveProfileChangeRequest,
   approveProfileChangeRequest,
   rejectProfileChangeRequest,
   cancelProfileChangeRequest,
+  DEFAULT_USERS,
 } from "@/lib/app-state";
 import {
   getDeleteSecurityPin,
@@ -228,35 +230,101 @@ export default function SettingsProfilePage() {
     // Read cookie for role
     const roleMatch = document.cookie.match(/hkn_role=([^;]+)/);
     const role = roleMatch ? roleMatch[1] : "staff";
-    setIsAdmin(role === "admin");
+    const currentIsAdmin = role === "admin";
+    setIsAdmin(currentIsAdmin);
 
     // Read active user name/id
     const userMatch = document.cookie.match(/hkn_user=([^;]+)/);
     const userName = userMatch ? decodeURIComponent(userMatch[1]) : "";
 
-    const users = await getSystemUsers();
-    // Match by fullName or role
-    let found = users.find((u) => u.fullName.toLowerCase() === userName.toLowerCase());
-    if (!found && role === "admin") {
-      found = users.find((u) => u.role === "admin") || users[0];
-    } else if (!found) {
-      found = users.find((u) => u.role === "staff") || users[0];
+    // 1. ANINDA SENKRON OLARAK YEREL ÖNBELLEKTEN VE ÇEREZDEN YÜKLE (0ms Gecikme)
+    const localUsers = getCachedSystemUsers();
+    let found: SystemUser | undefined = undefined;
+
+    if (userName) {
+      found = localUsers.find(
+        (u) =>
+          u.fullName.toLowerCase() === userName.toLowerCase() ||
+          u.email.toLowerCase() === userName.toLowerCase()
+      );
     }
 
-    if (found) {
-      setActiveUser(found);
-      setFullName(found.fullName);
-      setEmail(found.email || "");
-      setPhone(found.phone || "");
+    if (!found && currentIsAdmin) {
+      found = localUsers.find((u) => u.role === "admin") || DEFAULT_USERS.find((u) => u.role === "admin");
+    } else if (!found) {
+      found = localUsers.find((u) => u.role === "staff") || DEFAULT_USERS[0];
+    }
 
-      // Check requests
+    // Hala bulunamadıysa (örneğin ilk giriş veya temiz çerez), role göre varsayılan kullanıcı ata
+    if (!found) {
+      found = currentIsAdmin
+        ? {
+            id: "u-1",
+            fullName: userName || "Onur Aydın",
+            email: "onur@hkn-otomotiv.com",
+            phone: "0532 000 58 58",
+            password: "",
+            role: "admin",
+            roleName: "Sistem Yöneticisi",
+            status: "ACTIVE",
+            createdAt: "2026-01-01",
+            permissions: (DEFAULT_USERS[0]?.permissions as any) || {},
+          }
+        : {
+            id: "u-staff",
+            fullName: userName || "Personel",
+            email: "",
+            phone: "",
+            password: "",
+            role: "staff",
+            roleName: "Personel",
+            status: "ACTIVE",
+            createdAt: "2026-01-01",
+            permissions: (DEFAULT_USERS.find((u) => u.role === "staff")?.permissions as any) || {},
+          };
+    }
+
+    // Anında state'i doldur
+    setActiveUser(found);
+    setFullName(found.fullName);
+    setEmail(found.email || "");
+    setPhone(found.phone || "");
+
+    // Talepleri yükle
+    try {
       const requests = getProfileChangeRequests();
       setAllRequests(requests);
 
       const myPending = requests.find(
-        (r) => (r.userId === found.id || r.currentFullName === found.fullName) && r.status === "PENDING"
+        (r) => (r.userId === found?.id || r.currentFullName === found?.fullName) && r.status === "PENDING"
       );
       setActivePendingRequest(myPending || null);
+    } catch {}
+
+    // 2. ARKA PLANDA BULUT VERİLERİNİ GÜNCELLE (HATA VERSE DE ARAYÜZÜ ASLA BOZMAZ)
+    try {
+      const cloudUsers = await getSystemUsers();
+      if (Array.isArray(cloudUsers) && cloudUsers.length > 0) {
+        let fresh: SystemUser | undefined = undefined;
+        if (userName) {
+          fresh = cloudUsers.find(
+            (u) =>
+              u.fullName.toLowerCase() === userName.toLowerCase() ||
+              u.email.toLowerCase() === userName.toLowerCase()
+          );
+        }
+        if (!fresh && currentIsAdmin) {
+          fresh = cloudUsers.find((u) => u.role === "admin");
+        }
+        if (fresh) {
+          setActiveUser(fresh);
+          setFullName(fresh.fullName);
+          setEmail(fresh.email || "");
+          setPhone(fresh.phone || "");
+        }
+      }
+    } catch (err) {
+      console.warn("Could not sync cloud users in settings:", err);
     }
   };
 
@@ -291,17 +359,29 @@ export default function SettingsProfilePage() {
   // Admin Direct Save
   const handleAdminSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeUser) return;
     if (!fullName.trim()) {
       setMessage({ type: "error", text: "İsim ve soyisim alanı boş bırakılamaz." });
       return;
     }
 
+    const userToSave: SystemUser = activeUser || {
+      id: "u-1",
+      fullName: fullName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      password: "",
+      role: "admin",
+      roleName: "Sistem Yöneticisi",
+      status: "ACTIVE",
+      createdAt: "2026-01-01",
+      permissions: (DEFAULT_USERS[0]?.permissions as any) || {},
+    };
+
     setSubmitting(true);
     setMessage(null);
     try {
       await updateSystemUser({
-        ...activeUser,
+        ...userToSave,
         fullName: fullName.trim(),
         email: email.trim(),
         phone: phone.trim(),
@@ -540,33 +620,39 @@ export default function SettingsProfilePage() {
           <div className="lg:col-span-1 space-y-6">
             <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm text-center">
               <div className="relative inline-block mb-4">
-                <div className="w-24 h-24 rounded-[24px] bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-600 text-white flex items-center justify-center text-3xl font-extrabold shadow-xl shadow-indigo-500/20 mx-auto">
-                  {fullName ? fullName.charAt(0).toUpperCase() : "U"}
+                <div className="w-24 h-24 rounded-[24px] bg-gradient-to-tr from-[#FF5400] via-orange-500 to-amber-500 text-white flex items-center justify-center text-3xl font-extrabold shadow-xl shadow-orange-500/20 mx-auto">
+                  {fullName
+                    ? fullName.charAt(0).toUpperCase()
+                    : activeUser?.fullName
+                    ? activeUser.fullName.charAt(0).toUpperCase()
+                    : isAdmin
+                    ? "O"
+                    : "P"}
                 </div>
                 <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-xl bg-emerald-500 border-2 border-white dark:border-slate-900 flex items-center justify-center text-white" title="Aktif Kullanıcı">
-                  <Check className="w-4 h-4" />
+                  <Check className="w-4 h-4 stroke-[3]" />
                 </div>
               </div>
 
               <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
-                {activeUser?.fullName || "Kullanıcı"}
+                {fullName || activeUser?.fullName || (isAdmin ? "Onur Aydın" : "Personel")}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {activeUser?.role === "admin" ? "Sistem Yöneticisi" : "Personel"}
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
+                {isAdmin || activeUser?.role === "admin" ? "Sistem Yöneticisi" : "Personel"}
               </p>
 
               <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800/80 text-left space-y-3">
                 <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
-                  <Mail className="w-4 h-4 text-slate-400" />
-                  <span className="truncate">{activeUser?.email || "E-posta girilmedi"}</span>
+                  <Mail className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span className="truncate">{email || activeUser?.email || (isAdmin ? "onur@hkn-otomotiv.com" : "E-posta girilmedi")}</span>
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
-                  <Phone className="w-4 h-4 text-slate-400" />
-                  <span>{activeUser?.phone || "Telefon girilmedi"}</span>
+                  <Phone className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span>{phone || activeUser?.phone || (isAdmin ? "0532 000 58 58" : "Telefon girilmedi")}</span>
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
-                  <Shield className="w-4 h-4 text-slate-400" />
-                  <span>Yetki Düzeyi: {activeUser?.role === "admin" ? "Tam Yetkili" : "Standart Personel"}</span>
+                  <Shield className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span>Yetki Düzeyi: {isAdmin || activeUser?.role === "admin" ? "Tam Yetkili (Yönetici)" : "Standart Personel"}</span>
                 </div>
               </div>
             </div>
@@ -636,7 +722,7 @@ export default function SettingsProfilePage() {
             <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
               <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
                 <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-indigo-500" />
+                  <Sparkles className="w-5 h-5 text-[#FF5400]" />
                   Bilgileri Düzenle
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -659,7 +745,7 @@ export default function SettingsProfilePage() {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Örn: Ahmet Yılmaz"
-                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF5400] transition-all"
                   />
                 </div>
 
@@ -674,7 +760,7 @@ export default function SettingsProfilePage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Örn: ahmet@hakanoto.com"
-                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF5400] transition-all"
                   />
                 </div>
 
@@ -689,7 +775,7 @@ export default function SettingsProfilePage() {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="Örn: 0532 123 45 67"
-                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF5400] transition-all"
                   />
                 </div>
 
@@ -709,16 +795,16 @@ export default function SettingsProfilePage() {
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-slate-900 to-indigo-900 hover:from-slate-800 hover:to-indigo-800 text-white font-semibold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
+                      className="px-6 py-3 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
                     >
-                      <Save className="w-4 h-4" />
+                      <Save className="w-4 h-4 text-[#FF5400]" />
                       {submitting ? "Kaydediliyor..." : "Değişiklikleri Kaydet (Anında Uygula)"}
                     </button>
                   ) : (
                     <button
                       type="submit"
                       disabled={submitting || !!activePendingRequest}
-                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
+                      className="px-6 py-3 rounded-2xl bg-[#FF5400] hover:bg-orange-600 text-white font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
                     >
                       <Send className="w-4 h-4" />
                       {submitting
