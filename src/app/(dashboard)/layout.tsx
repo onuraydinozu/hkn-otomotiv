@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -319,6 +319,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [bellDrawerOpen, setBellDrawerOpen] = useState(false);
   const [commandSearchQuery, setCommandSearchQuery] = useState("");
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
+  const sidebarSearchInputRef = useRef<HTMLInputElement>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState("");
 
@@ -349,17 +351,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
-        setCommandPaletteOpen((prev) => !prev);
+        if (uiMode === "classic") {
+          sidebarSearchInputRef.current?.focus();
+          sidebarSearchInputRef.current?.select();
+        } else {
+          setCommandPaletteOpen((prev) => !prev);
+        }
       }
       if (e.key === "Escape") {
         setCommandPaletteOpen(false);
         setNovaLauncherOpen(false);
         setBellDrawerOpen(false);
+        if (sidebarSearchQuery) {
+          setSidebarSearchQuery("");
+          sidebarSearchInputRef.current?.blur();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [uiMode, sidebarSearchQuery]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -785,6 +796,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if ((item as any).adminOnly) return false;
     if (!permissions) return true; // cookie yoksa tümünü göster (geçiş dönemi)
     return permissions[item.permKey] === true;
+  });
+
+  // Sol panel için anlık modül arama filtresi
+  const filteredSidebarNavItems = visibleNavItems.filter((item) => {
+    if (!sidebarSearchQuery.trim()) return true;
+    const q = sidebarSearchQuery.toLowerCase().trim();
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.href.toLowerCase().includes(q)
+    );
   });
 
   // Sayfa erişim koruması — Yalnızca kullanıcı yetkileri senkronize edildikten sonra kontrol et (sayfa sıçramalarını önler)
@@ -2390,62 +2411,117 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {renderNotificationBell("apple")}
         </div>
 
+        {/* Apple Liquid Glass Modül Arama Kutusu */}
+        <div className="px-3 pt-3 pb-1 flex-shrink-0">
+          <div className="relative flex items-center">
+            <Search className="absolute left-3 w-3.5 h-3.5 text-slate-400 pointer-events-none stroke-[2.2]" />
+            <input
+              ref={sidebarSearchInputRef}
+              type="text"
+              value={sidebarSearchQuery}
+              onChange={(e) => setSidebarSearchQuery(e.target.value)}
+              placeholder="Modül ara..."
+              className="w-full pl-8.5 pr-8 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 bg-white/60 hover:bg-white/80 focus:bg-white border border-white/80 focus:border-orange-400/70 rounded-xl shadow-[inset_0_1px_1px_rgba(255,255,255,1),_0_1px_3px_rgba(0,0,0,0.03)] backdrop-blur-xl focus:outline-none focus:ring-2 focus:ring-orange-500/20 transition-all"
+            />
+            {sidebarSearchQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarSearchQuery("");
+                  sidebarSearchInputRef.current?.focus();
+                }}
+                className="absolute right-2 p-1 text-slate-400 hover:text-slate-700 rounded-md transition-colors"
+                title="Aramayı Temizle"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <kbd className="absolute right-2 px-1.5 py-0.5 text-[9px] font-mono font-bold text-slate-400 bg-white/70 border border-slate-200/60 rounded-md pointer-events-none shadow-xs">
+                ⌘K
+              </kbd>
+            )}
+          </div>
+        </div>
+
         {/* Scrollable Navigation List */}
-        <div className="flex-1 px-3 py-3.5 space-y-1 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 px-3 py-2 space-y-1 overflow-y-auto custom-scrollbar">
           <div className="flex items-center justify-between px-3 pb-2 pt-1 text-[10px] font-extrabold text-slate-400/90 uppercase tracking-[0.16em]">
-            <span>Operasyonel Modüller</span>
-            <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100/90 text-slate-500 border border-slate-200/50">
-              {visibleNavItems.length}
+            <span>{sidebarSearchQuery.trim() ? "Arama Sonuçları" : "Operasyonel Modüller"}</span>
+            <span
+              className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded-md border ${
+                sidebarSearchQuery.trim()
+                  ? "bg-orange-100 text-orange-700 border-orange-200"
+                  : "bg-slate-100/90 text-slate-500 border-slate-200/50"
+              }`}
+            >
+              {filteredSidebarNavItems.length}
             </span>
           </div>
 
-          {visibleNavItems.map((item) => {
-            const isActive = pathname.startsWith(item.href);
-            const Icon = item.icon;
-            const appStyle = MODULE_APPLE_STYLES[item.href] || DEFAULT_APPLE_STYLE;
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-[13px] transition-all duration-200 ${
-                  isActive
-                    ? "bg-white/85 backdrop-blur-xl border border-white/95 shadow-[0_4px_16px_rgba(0,0,0,0.06),_inset_0_1px_1px_rgba(255,255,255,1)] text-slate-900 font-extrabold"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-white/50 hover:backdrop-blur-md border border-transparent hover:border-white/60 font-semibold"
-                }`}
+          {filteredSidebarNavItems.length === 0 ? (
+            <div className="py-8 px-4 text-center">
+              <div className="w-10 h-10 mx-auto rounded-2xl bg-white/70 border border-white/80 shadow-xs flex items-center justify-center text-slate-400 mb-2">
+                <Search className="w-4 h-4 stroke-[2]" />
+              </div>
+              <p className="text-xs font-bold text-slate-700">Sonuç bulunamadı</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">"{sidebarSearchQuery}" ile eşleşen modül yok</p>
+              <button
+                type="button"
+                onClick={() => setSidebarSearchQuery("")}
+                className="mt-3 px-3 py-1.5 text-xs font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 border border-orange-200/60 rounded-xl transition-all shadow-xs"
               >
-                {/* Apple Liquid Active Accent Pill */}
-                {isActive && (
-                  <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-gradient-to-b from-orange-500 to-rose-500 shadow-[0_0_8px_rgba(249,115,22,0.7)]" />
-                )}
+                Aramayı Temizle
+              </button>
+            </div>
+          ) : (
+            filteredSidebarNavItems.map((item) => {
+              const isActive = pathname.startsWith(item.href);
+              const Icon = item.icon;
+              const appStyle = MODULE_APPLE_STYLES[item.href] || DEFAULT_APPLE_STYLE;
 
-                {/* Apple Squircle App Icon */}
-                <div
-                  className={`relative flex items-center justify-center w-[34px] h-[34px] rounded-[11px] bg-gradient-to-tr ${appStyle.gradient} text-white ${appStyle.shadow} ${appStyle.border} border flex-shrink-0 transition-transform duration-200 group-hover:scale-105 overflow-hidden`}
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-[13px] transition-all duration-200 ${
+                    isActive
+                      ? "bg-white/85 backdrop-blur-xl border border-white/95 shadow-[0_4px_16px_rgba(0,0,0,0.06),_inset_0_1px_1px_rgba(255,255,255,1)] text-slate-900 font-extrabold"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-white/50 hover:backdrop-blur-md border border-transparent hover:border-white/60 font-semibold"
+                  }`}
                 >
-                  <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
-                  <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
-                </div>
+                  {/* Apple Liquid Active Accent Pill */}
+                  {isActive && (
+                    <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-gradient-to-b from-orange-500 to-rose-500 shadow-[0_0_8px_rgba(249,115,22,0.7)]" />
+                  )}
 
-                <span className="truncate">{item.title}</span>
+                  {/* Apple Squircle App Icon */}
+                  <div
+                    className={`relative flex items-center justify-center w-[34px] h-[34px] rounded-[11px] bg-gradient-to-tr ${appStyle.gradient} text-white ${appStyle.shadow} ${appStyle.border} border flex-shrink-0 transition-transform duration-200 group-hover:scale-105 overflow-hidden`}
+                  >
+                    <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
+                    <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
+                  </div>
 
-                {item.href === "/staff/audit" && hasAuditRejection && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white backdrop-blur-md border border-rose-400/50 shadow-[0_2px_8px_rgba(244,63,94,0.4)] animate-pulse flex-shrink-0">
-                    Yeniden Say!
-                  </span>
-                )}
-                {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white backdrop-blur-md border border-amber-400/50 shadow-[0_2px_8px_rgba(245,158,11,0.4)] animate-pulse flex-shrink-0">
-                    {pendingPasswordResetCount} Şifre
-                  </span>
-                )}
+                  <span className="truncate">{item.title}</span>
 
-                {isActive && (
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400/80 ml-auto flex-shrink-0" />
-                )}
-              </Link>
-            );
-          })}
+                  {item.href === "/staff/audit" && hasAuditRejection && (
+                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white backdrop-blur-md border border-rose-400/50 shadow-[0_2px_8px_rgba(244,63,94,0.4)] animate-pulse flex-shrink-0">
+                      Yeniden Say!
+                    </span>
+                  )}
+                  {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
+                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white backdrop-blur-md border border-amber-400/50 shadow-[0_2px_8px_rgba(245,158,11,0.4)] animate-pulse flex-shrink-0">
+                      {pendingPasswordResetCount} Şifre
+                    </span>
+                  )}
+
+                  {isActive && (
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400/80 ml-auto flex-shrink-0" />
+                  )}
+                </Link>
+              );
+            })
+          )}
         </div>
 
         {/* Bottom Panel with Apple Liquid Controls */}
@@ -2571,53 +2647,91 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </button>
               </div>
 
-              <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
-                {visibleNavItems.map((item) => {
-                  const isActive = pathname.startsWith(item.href);
-                  const Icon = item.icon;
-                  const appStyle = MODULE_APPLE_STYLES[item.href] || DEFAULT_APPLE_STYLE;
-
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-[13px] transition-all duration-200 ${
-                        isActive
-                          ? "bg-white/85 backdrop-blur-xl border border-white/95 shadow-[0_4px_16px_rgba(0,0,0,0.06),_inset_0_1px_1px_rgba(255,255,255,1)] text-slate-900 font-extrabold"
-                          : "text-slate-600 hover:text-slate-900 hover:bg-white/50 hover:backdrop-blur-md border border-transparent hover:border-white/60 font-semibold"
-                      }`}
+              {/* Mobil Modül Arama Kutusu */}
+              <div className="px-3 pt-3 pb-1 flex-shrink-0">
+                <div className="relative flex items-center">
+                  <Search className="absolute left-3 w-3.5 h-3.5 text-slate-400 pointer-events-none stroke-[2.2]" />
+                  <input
+                    type="text"
+                    value={sidebarSearchQuery}
+                    onChange={(e) => setSidebarSearchQuery(e.target.value)}
+                    placeholder="Modüllerde ara..."
+                    className="w-full pl-8.5 pr-8 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 bg-white/60 hover:bg-white/80 focus:bg-white border border-white/80 focus:border-orange-400/70 rounded-xl shadow-xs backdrop-blur-xl focus:outline-none focus:ring-2 focus:ring-orange-500/20 transition-all"
+                  />
+                  {sidebarSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarSearchQuery("")}
+                      className="absolute right-2 p-1 text-slate-400 hover:text-slate-700 rounded-md transition-colors"
+                      title="Aramayı Temizle"
                     >
-                      {isActive && (
-                        <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-gradient-to-b from-orange-500 to-rose-500 shadow-[0_0_8px_rgba(249,115,22,0.7)]" />
-                      )}
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
 
-                      <div
-                        className={`relative flex items-center justify-center w-[34px] h-[34px] rounded-[11px] bg-gradient-to-tr ${appStyle.gradient} text-white ${appStyle.shadow} ${appStyle.border} border flex-shrink-0 overflow-hidden`}
+              <div className="flex-1 px-3 py-2 space-y-1 overflow-y-auto custom-scrollbar">
+                {filteredSidebarNavItems.length === 0 ? (
+                  <div className="py-8 px-4 text-center">
+                    <p className="text-xs font-bold text-slate-700">Sonuç bulunamadı</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">"{sidebarSearchQuery}" ile eşleşen modül yok</p>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarSearchQuery("")}
+                      className="mt-3 px-3 py-1.5 text-xs font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 border border-orange-200/60 rounded-xl transition-all shadow-xs"
+                    >
+                      Aramayı Temizle
+                    </button>
+                  </div>
+                ) : (
+                  filteredSidebarNavItems.map((item) => {
+                    const isActive = pathname.startsWith(item.href);
+                    const Icon = item.icon;
+                    const appStyle = MODULE_APPLE_STYLES[item.href] || DEFAULT_APPLE_STYLE;
+
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-[13px] transition-all duration-200 ${
+                          isActive
+                            ? "bg-white/85 backdrop-blur-xl border border-white/95 shadow-[0_4px_16px_rgba(0,0,0,0.06),_inset_0_1px_1px_rgba(255,255,255,1)] text-slate-900 font-extrabold"
+                            : "text-slate-600 hover:text-slate-900 hover:bg-white/50 hover:backdrop-blur-md border border-transparent hover:border-white/60 font-semibold"
+                        }`}
                       >
-                        <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
-                        <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
-                      </div>
+                        {isActive && (
+                          <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-gradient-to-b from-orange-500 to-rose-500 shadow-[0_0_8px_rgba(249,115,22,0.7)]" />
+                        )}
 
-                      <span className="truncate">{item.title}</span>
+                        <div
+                          className={`relative flex items-center justify-center w-[34px] h-[34px] rounded-[11px] bg-gradient-to-tr ${appStyle.gradient} text-white ${appStyle.shadow} ${appStyle.border} border flex-shrink-0 overflow-hidden`}
+                        >
+                          <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-transparent to-transparent pointer-events-none" />
+                          <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
+                        </div>
 
-                      {item.href === "/staff/audit" && hasAuditRejection && (
-                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-sm animate-pulse flex-shrink-0">
-                          Yeniden Say!
-                        </span>
-                      )}
-                      {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
-                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shadow-sm animate-pulse flex-shrink-0">
-                          {pendingPasswordResetCount} Şifre
-                        </span>
-                      )}
+                        <span className="truncate">{item.title}</span>
 
-                      {isActive && (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400/80 ml-auto flex-shrink-0" />
-                      )}
-                    </Link>
-                  );
-                })}
+                        {item.href === "/staff/audit" && hasAuditRejection && (
+                          <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-sm animate-pulse flex-shrink-0">
+                            Yeniden Say!
+                          </span>
+                        )}
+                        {item.href === "/admin/users" && pendingPasswordResetCount > 0 && (
+                          <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shadow-sm animate-pulse flex-shrink-0">
+                            {pendingPasswordResetCount} Şifre
+                          </span>
+                        )}
+
+                        {isActive && (
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400/80 ml-auto flex-shrink-0" />
+                        )}
+                      </Link>
+                    );
+                  })
+                )}
               </div>
 
               <div className="p-3.5 border-t border-white/60 bg-white/40 backdrop-blur-xl space-y-2.5">
