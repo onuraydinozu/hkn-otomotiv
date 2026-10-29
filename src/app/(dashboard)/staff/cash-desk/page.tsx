@@ -709,7 +709,7 @@ export default function StaffCashDeskPage() {
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Müşteri / Firma Adı</label>
                   <Input
-                    placeholder="Örn: Ahmet Bey veya Plaka (34 AB 123)"
+                    placeholder="Müşteri adı veya araç plakası (Opsiyonel)"
                     value={paymentForm.accountName}
                     onChange={(e) => setPaymentForm({ ...paymentForm, accountName: e.target.value })}
                     className="h-10 liquid-glass-input text-xs"
@@ -925,7 +925,7 @@ export default function StaffCashDeskPage() {
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Müşteri / Firma Adı (Opsiyonel)</label>
                   <Input
-                    placeholder="Örn: Genel İskonto veya Müşteri Adı"
+                    placeholder="İskonto başlığı veya müşteri"
                     value={deductionForm.accountName}
                     onChange={(e) => setDeductionForm({ ...deductionForm, accountName: e.target.value })}
                     className="h-10 liquid-glass-input text-xs"

@@ -726,11 +726,11 @@ export default function AdminUsersPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Personel Adı Soyadı *</label>
-                  <Input required placeholder="Örn: Caner Yılmaz" value={formData.fullName} onChange={(e) => setFormData({ ...formData, fullName: e.target.value })} className="h-10 liquid-glass-input text-xs" />
+                  <Input required placeholder="Ad ve soyad giriniz" value={formData.fullName} onChange={(e) => setFormData({ ...formData, fullName: e.target.value })} className="h-10 liquid-glass-input text-xs" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Kullanıcı Adı / E-Posta *</label>
-                  <Input required placeholder="caner veya caner@hknotomotiv.com" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="h-10 liquid-glass-input text-xs font-mono" />
+                  <Input required placeholder="Kullanıcı adı veya e-posta" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="h-10 liquid-glass-input text-xs font-mono" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Giriş Parolası *</label>
@@ -976,7 +976,7 @@ export default function AdminUsersPage() {
                     required
                     value={tempPasswordInput}
                     onChange={(e) => setTempPasswordInput(e.target.value)}
-                    placeholder="Örn: 1234"
+                    placeholder="Geçici şifre belirleyin"
                     className="h-11 rounded-xl text-base font-mono font-black text-slate-900 border-slate-300 focus:border-emerald-500 text-center"
                   />
                   <Button

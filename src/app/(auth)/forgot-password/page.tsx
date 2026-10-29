@@ -471,7 +471,7 @@ export default function ForgotPasswordPage() {
                   Şifre Sıfırlama Talebi
                 </h2>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Şifrenizi unuttuysanız sistem yöneticinize (Onur Aydın / Hakan Aydın) tek tıkla resmi şifre sıfırlama talebi iletebilirsiniz.
+                  Şifrenizi unuttuysanız sistem yöneticinize tek tıkla resmi şifre sıfırlama talebi iletebilirsiniz.
                 </p>
               </div>
 
@@ -486,7 +486,7 @@ export default function ForgotPasswordPage() {
                       required
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="Örn: nurbanu, yedpa veya onur"
+                      placeholder="Kullanıcı adı veya e-posta adresi"
                       autoFocus
                       className="w-full h-12 px-4 rounded-2xl bg-slate-50 border border-slate-200 focus:border-[#FF5400] focus:bg-white text-sm font-semibold text-slate-900 outline-none transition-all"
                     />
@@ -548,7 +548,7 @@ export default function ForgotPasswordPage() {
                       type="text"
                       value={requestNote}
                       onChange={(e) => setRequestNote(e.target.value)}
-                      placeholder="Örn: Şifremi hatırlayamıyorum, sıfırlanmasını rica ederim."
+                      placeholder="Yöneticiye iletmek istediğiniz notu yazabilirsiniz..."
                       className="w-full h-12 px-4 rounded-2xl bg-slate-50 border border-slate-200 focus:border-[#FF5400] focus:bg-white text-xs font-medium text-slate-900 outline-none transition-all"
                     />
                   </div>
@@ -607,8 +607,8 @@ export default function ForgotPasswordPage() {
                   <span className="font-mono font-bold text-slate-700">{activeRequest.id}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400 font-semibold">Hedef Yöneticiler:</span>
-                  <span className="font-bold text-slate-800">Onur Aydın / Hakan Aydın</span>
+                  <span className="text-slate-400 font-semibold">Hedef Yetkili:</span>
+                  <span className="font-bold text-slate-800">Sistem Yöneticisi</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-semibold">Durum:</span>

@@ -366,7 +366,7 @@ export default function RequestAccountPage() {
                         required
                         value={companyName}
                         onChange={(e) => setCompanyName(e.target.value)}
-                        placeholder="Örn: HKN İkitelli Şube"
+                        placeholder="Firma veya şube unvanı"
                         className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all"
                       />
                     </div>
@@ -399,7 +399,7 @@ export default function RequestAccountPage() {
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Örn: Ahmet Yılmaz"
+                        placeholder="Yetkili ad soyad"
                         className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all"
                       />
                     </div>
@@ -413,7 +413,7 @@ export default function RequestAccountPage() {
                         required
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Örn: 0532 123 45 67"
+                        placeholder="05XX XXX XX XX"
                         className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all"
                       />
                     </div>
@@ -437,7 +437,7 @@ export default function RequestAccountPage() {
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Örn: ahmet.depo"
+                        placeholder="Kullanıcı adı belirleyiniz"
                         className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all font-mono"
                       />
                     </div>
@@ -450,7 +450,7 @@ export default function RequestAccountPage() {
                         type="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Örn: ahmet@firma.com"
+                        placeholder="E-posta adresi"
                         className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all"
                       />
                     </div>
@@ -513,7 +513,7 @@ export default function RequestAccountPage() {
                     type="text"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    placeholder="Örn: İkitelli şubesi yedek parça sayım ve barkod okuma işlemleri için talep ediyorum."
+                    placeholder="Talep gerekçesi veya departman bilgisi..."
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-medium text-slate-900 outline-none transition-all"
                   />
                 </div>
@@ -571,7 +571,7 @@ export default function RequestAccountPage() {
                 Hesap Başvurunuz Yöneticiye İletildi
               </h2>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                Şirket yöneticisi (Onur Aydın / Hakan Aydın) panel üzerinden talebinizi inceleyip onayladığında ekranınız <strong>otomatik olarak güncellenecektir.</strong>
+                Şirket yöneticisi panel üzerinden talebinizi inceleyip onayladığında ekranınız <strong>otomatik olarak güncellenecektir.</strong>
               </p>
 
               {/* Başvuru Özeti */}

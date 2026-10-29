@@ -744,7 +744,7 @@ export default function SettingsProfilePage() {
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Örn: Ahmet Yılmaz"
+                    placeholder="Ad ve soyad"
                     className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF5400] transition-all"
                   />
                 </div>
@@ -759,7 +759,7 @@ export default function SettingsProfilePage() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Örn: ahmet@hakanoto.com"
+                    placeholder="E-posta adresi"
                     className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF5400] transition-all"
                   />
                 </div>
@@ -774,7 +774,7 @@ export default function SettingsProfilePage() {
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="Örn: 0532 123 45 67"
+                    placeholder="05XX XXX XX XX"
                     className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF5400] transition-all"
                   />
                 </div>

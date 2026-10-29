@@ -1825,7 +1825,7 @@ export default function AdminAccountsPage() {
                 <label className="text-xs font-bold text-slate-700">Firma Resmi Ünvanı *</label>
                 <Input
                   required
-                  placeholder="Örn: Anadolu Oto Servis Ltd. Şti."
+                  placeholder="Firma / cari unvanını giriniz"
                   value={newAcc.name}
                   onChange={(e) => setNewAcc({ ...newAcc, name: e.target.value })}
                   className="h-10 liquid-glass-input text-xs"
@@ -1957,7 +1957,7 @@ export default function AdminAccountsPage() {
                 <Input
                   autoFocus
                   required
-                  placeholder="Örn: Hakan Aydın"
+                  placeholder="Yetkili ad ve soyadını giriniz"
                   value={deleteAuthorizedName}
                   onChange={(e) => setDeleteAuthorizedName(e.target.value)}
                   className="h-11 rounded-xl text-xs font-semibold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
@@ -2080,7 +2080,7 @@ export default function AdminAccountsPage() {
                 <Input
                   autoFocus
                   required
-                  placeholder="Örn: Hakan Aydın"
+                  placeholder="Yetkili ad ve soyadını giriniz"
                   value={deleteAccountAuthName}
                   onChange={(e) => setDeleteAccountAuthName(e.target.value)}
                   className="h-11 rounded-xl text-xs font-semibold border-slate-300 focus:border-rose-500 focus:ring-rose-500/20"
