@@ -572,78 +572,68 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Sağ Sütun: Akrilik Giriş Kartı */}
-        <div className="w-full max-w-[440px] relative">
-          {/* Üst Dekoratif Rozet */}
-          <div className="absolute -top-3 left-8 px-3.5 py-1 bg-[#0E1116] text-[#EAE6DF] rounded-lg text-[10px] font-mono tracking-widest shadow-md z-20 flex items-center gap-1.5 border border-slate-700">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#FF5400]" />
-            HKN DEPO GİRİŞ PORTALI
-          </div>
-
-          {/* Ana Yüzen Akrilik Kart */}
-          <div className="hkn-acrylic-card rounded-3xl p-8 sm:p-10 relative overflow-hidden border border-white/80">
+        {/* Sağ Sütun: Giriş Kartı */}
+        <div className="w-full max-w-[420px] relative">
+          {/* Ana Yüzen Kart */}
+          <div className="hkn-acrylic-card rounded-3xl p-7 sm:p-9 relative overflow-hidden border border-white/80 shadow-2xl">
             {loginStep === "credentials" ? (
               <>
                 {/* Kart İçi Başlık */}
-                <div className="flex items-center justify-between mb-7">
-                  <div>
-                    <h3 className="text-lg font-bold text-[#0E1116] tracking-tight">
-                      Yetkili Personel Girişi
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Yedek Parça & Depo Yönetim Konsolu
-                    </p>
+                <div className="mb-6">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-500/10 border border-orange-500/20 text-[#FF5400] text-[11px] font-bold mb-3">
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>Yetkili Personel Portalı</span>
                   </div>
-                  <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-200/60 flex items-center justify-center text-[#FF5400] shadow-sm">
-                    <Wrench className="w-5 h-5" />
-                  </div>
+                  <h3 className="text-2xl font-black text-[#0E1116] tracking-tight">
+                    Giriş Yap
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Yedek parça ve depo yönetim sistemine erişin
+                  </p>
                 </div>
 
                 {error && (
-                  <div className="mb-5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-700 text-xs flex items-start gap-2.5 animate-in fade-in duration-200">
+                  <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-700 text-xs flex items-start gap-2.5 animate-in fade-in duration-200">
                     <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
                     <span className="font-semibold leading-relaxed">{error}</span>
                   </div>
                 )}
 
-                <form onSubmit={handleLogin} className="space-y-5">
+                <form onSubmit={handleLogin} className="space-y-4">
                   {/* Kullanıcı Adı / E-Posta */}
-                  <div className="relative group">
-                    <div className="flex justify-between items-center text-xs font-mono text-slate-500 mb-1">
-                      <label htmlFor="usernameInput" className="tracking-wider uppercase font-semibold">
-                        E-POSTA / KULLANICI ADI
-                      </label>
-                      <span className="text-[10px] text-slate-400 font-mono">Örn: onur</span>
-                    </div>
-                    <div className="flex items-center relative">
+                  <div>
+                    <label htmlFor="usernameInput" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Kullanıcı Adı veya E-posta
+                    </label>
+                    <div className="relative flex items-center">
                       <input
                         id="usernameInput"
                         type="text"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Kullanıcı adı veya e-posta"
+                        placeholder="Kullanıcı adınızı girin"
                         autoComplete="username"
-                        className="hkn-editorial-input w-full py-2.5 pr-7 text-sm font-semibold text-[#0E1116] placeholder:text-slate-400 placeholder:font-normal"
+                        className="w-full px-3.5 py-2.5 pr-10 text-sm font-medium text-slate-900 bg-white/90 border border-slate-200/90 rounded-xl focus:outline-none focus:border-[#FF5400] focus:ring-2 focus:ring-orange-500/15 transition-all placeholder:text-slate-400 shadow-2xs"
                       />
-                      <User className="w-4 h-4 text-slate-400 absolute right-1 pointer-events-none group-focus-within:text-[#FF5400] transition-colors" />
+                      <User className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
                     </div>
                   </div>
 
                   {/* Parola */}
-                  <div className="relative group">
-                    <div className="flex justify-between items-center text-xs font-mono text-slate-500 mb-1">
-                      <label htmlFor="passwordInput" className="tracking-wider uppercase font-semibold">
-                        PAROLA
+                  <div>
+                    <div className="flex justify-between items-center mb-1.5">
+                      <label htmlFor="passwordInput" className="text-xs font-semibold text-slate-700">
+                        Şifre
                       </label>
                       <Link
                         href="/forgot-password"
-                        className="text-[11px] text-[#FF5400] hover:underline font-sans font-medium"
+                        className="text-xs text-[#FF5400] hover:text-orange-700 font-medium hover:underline transition-colors"
                       >
                         Şifremi Unuttum
                       </Link>
                     </div>
-                    <div className="flex items-center relative">
+                    <div className="relative flex items-center">
                       <input
                         id="passwordInput"
                         type={showPassword ? "text" : "password"}
@@ -652,14 +642,14 @@ export default function LoginPage() {
                         onChange={(e) => setPassword(e.target.value)}
                         onKeyUp={handleKeyEvent}
                         onKeyDown={handleKeyEvent}
-                        placeholder="Parolanızı girin"
+                        placeholder="••••••••"
                         autoComplete="current-password"
-                        className="hkn-editorial-input w-full py-2.5 pr-8 text-sm font-mono text-[#0E1116] placeholder:text-slate-400"
+                        className="w-full px-3.5 py-2.5 pr-10 text-sm font-medium text-slate-900 bg-white/90 border border-slate-200/90 rounded-xl focus:outline-none focus:border-[#FF5400] focus:ring-2 focus:ring-orange-500/15 transition-all placeholder:text-slate-400 shadow-2xs"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-1 text-slate-400 hover:text-slate-800 transition p-1"
+                        className="absolute right-2.5 text-slate-400 hover:text-slate-700 transition p-1 cursor-pointer"
                         title="Şifreyi Göster/Gizle"
                         tabIndex={-1}
                       >
@@ -679,73 +669,28 @@ export default function LoginPage() {
                     )}
                   </div>
 
-                  {/* Beni Hatırla & SSL Rozeti */}
-                  <div className="flex items-center justify-between text-xs py-1">
-                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  {/* Beni Hatırla */}
+                  <div className="flex items-center justify-between pt-1">
+                    <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600 font-medium">
                       <input
                         type="checkbox"
                         checked={rememberMe}
                         onChange={(e) => setRememberMe(e.target.checked)}
-                        className="sr-only peer"
+                        className="w-4 h-4 rounded border-slate-300 text-[#FF5400] focus:ring-orange-500 focus:ring-offset-0 cursor-pointer accent-[#FF5400]"
                       />
-                      <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#0E1116] relative" />
-                      <span className="text-slate-600 font-medium">Beni Hatırla</span>
+                      <span>Beni Hatırla</span>
                     </label>
-                    <span className="font-mono text-[11px] text-emerald-600 flex items-center gap-1">
-                      <Shield className="w-3.5 h-3.5" /> SSL Korumalı
-                    </span>
                   </div>
 
-                  {/* Arayüz Tasarımı Seçimi (Klasik vs Yeni Nesil) */}
-                  <div className="pt-1">
-                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 mb-1.5">
-                      <span>ARAYÜZ SEÇİMİ:</span>
-                      <span className="text-[#FF5400] font-bold">
-                        {selectedUiMode === "nova" ? "Tasarım 2 (Yeni Nesil)" : "Tasarım 1 (Klasik)"}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100/90 rounded-2xl border border-slate-200">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedUiMode("classic");
-                          setUiDesignMode("classic");
-                        }}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                          selectedUiMode === "classic"
-                            ? "bg-white text-slate-900 shadow-sm border border-slate-200/80 font-black"
-                            : "text-slate-500 hover:text-slate-800"
-                        }`}
-                      >
-                        <Layout className="w-3.5 h-3.5 text-slate-600" />
-                        <span>1. Klasik</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedUiMode("nova");
-                          setUiDesignMode("nova");
-                        }}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                          selectedUiMode === "nova"
-                            ? "bg-gradient-to-r from-[#FF5400] to-rose-600 text-white shadow-sm font-black"
-                            : "text-slate-500 hover:text-slate-800"
-                        }`}
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>2. Yeni Nesil</span>
-                      </button>
-                    </div>
-                  </div>
+
 
                   {/* Giriş Butonu */}
                   <div className="pt-2">
                     <button
                       type="submit"
                       disabled={loading || loginSuccess}
-                      className="relative w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#0E1116] via-slate-900 to-[#0E1116] text-white font-mono text-sm tracking-wider uppercase overflow-hidden transition-all duration-300 active:scale-[0.98] flex items-center justify-center gap-3 shadow-lg hover:shadow-xl hover:from-black hover:to-slate-900 border border-slate-700/80 group cursor-pointer disabled:opacity-90 disabled:cursor-not-allowed"
+                      className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0E1116] via-slate-900 to-[#0E1116] hover:from-black hover:to-slate-900 text-white font-bold text-sm tracking-wide transition-all duration-200 active:scale-[0.99] flex items-center justify-center gap-2 shadow-md hover:shadow-lg cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
                     >
-                      <div className="absolute inset-0 rounded-2xl border border-[#FF5400]/30 opacity-0 group-hover:opacity-100 transition-opacity" />
 
                       {loading && (
                         <svg
@@ -788,25 +733,20 @@ export default function LoginPage() {
                         <ArrowRight className="w-4 h-4 text-[#FF5400] group-hover:translate-x-1 transition-transform" />
                       )}
                     </button>
+                  </div>
 
-                    <div className="flex items-center justify-center gap-2 mt-3.5 text-[11px] font-mono text-slate-500">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      <span>Yönetici & Personel Entegre Girişi</span>
-                    </div>
-
-                    {/* Yeni Hesap Açma Talebi İlet */}
-                    <div className="pt-4 mt-4 border-t border-slate-200/90 text-center">
-                      <p className="text-xs text-slate-500 mb-2 font-sans font-medium">
-                        Şirketiniz veya biriminiz için henüz bir hesabınız yok mu?
-                      </p>
+                  {/* Yeni Hesap Açma Talebi İlet Linki */}
+                  <div className="pt-4 mt-2 border-t border-slate-200/80 text-center">
+                    <p className="text-xs text-slate-500 font-medium">
+                      Hesabınız yok mu?{" "}
                       <Link
                         href="/request-account"
-                        className="w-full py-2.5 px-4 rounded-xl bg-orange-500/10 hover:bg-orange-500/15 text-[#FF5400] hover:text-orange-700 font-bold text-xs uppercase tracking-wider transition-all border border-orange-500/25 flex items-center justify-center gap-2 shadow-xs group cursor-pointer"
+                        className="text-[#FF5400] hover:text-orange-700 font-bold hover:underline ml-1 inline-flex items-center gap-1"
                       >
-                        <UserPlus className="w-4 h-4 text-[#FF5400] group-hover:scale-110 transition-transform" />
+                        <UserPlus className="w-3.5 h-3.5" />
                         <span>Yeni Hesap Açma Talebi İlet</span>
                       </Link>
-                    </div>
+                    </p>
                   </div>
                 </form>
               </>
