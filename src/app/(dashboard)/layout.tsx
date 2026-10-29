@@ -69,20 +69,121 @@ import { pingSupabaseDatabase, DatabasePingResult } from "@/lib/supabase/db-serv
 import { getUiDesignMode, setUiDesignMode, UiDesignMode } from "@/lib/ui-design";
 
 // Tüm menü öğelerinin tanımı (izin anahtarıyla birlikte)
-const ALL_NAV_ITEMS = [
-  { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter",   icon: Store,          permKey: "counter" as keyof UserPermissions },
-  { title: "Personel QR & Selfie",     href: "/staff/attendance", icon: Fingerprint,  permKey: "counter" as keyof UserPermissions },
-  { title: "Canlı Yoklama (Yönetici)", href: "/admin/attendance", icon: Clock,        permKey: "users" as keyof UserPermissions },
-  { title: "Kasa & Cari İşlemleri",    href: "/staff/cash-desk",icon: Wallet,         permKey: "counter" as keyof UserPermissions },
-  { title: "Yedpa Şubesi (Hakan Oto)", href: "/staff/yedpa",    icon: Store,          permKey: "yedpa" as keyof UserPermissions },
-  { title: "Barkodlu Stok Girişi",     href: "/staff/scanner",  icon: QrCode,         permKey: "scanner" as keyof UserPermissions },
-  { title: "Kritik Stoklar (Sipariş)", href: "/admin/red-list", icon: Flame,          permKey: "red_list" as keyof UserPermissions },
-  { title: "Stok Listesi & Envanter",  href: "/admin/inventory",icon: Package,        permKey: "inventory" as keyof UserPermissions },
-  { title: "Depo Stok Sayımı",         href: "/staff/audit",    icon: EyeOff,         permKey: "audit_staff" as keyof UserPermissions },
-  { title: "Sayım Farkları",           href: "/admin/audit",    icon: FileSpreadsheet,permKey: "audit_admin" as keyof UserPermissions },
-  { title: "Cari Hesaplar",            href: "/admin/accounts", icon: Building2,      permKey: "accounts" as keyof UserPermissions, adminOnly: true },
-  { title: "Personel ve Yetkiler",     href: "/admin/users",    icon: Users,          permKey: "users" as keyof UserPermissions, adminOnly: true },
-  { title: "Profil & Ayarlar",         href: "/settings",       icon: Settings,       permKey: "counter" as keyof UserPermissions },
+const ALL_NAV_ITEMS: Array<{
+  title: string;
+  href: string;
+  icon: any;
+  permKey: keyof UserPermissions;
+  adminOnly?: boolean;
+  keywords: string[];
+  description: string;
+}> = [
+  {
+    title: "Hızlı Satış & Stok Sorgu",
+    href: "/staff/counter",
+    icon: Store,
+    permKey: "counter" as keyof UserPermissions,
+    keywords: ["satış", "satis", "stok", "sorgu", "parça", "parca", "fiyat", "tutar", "tezgah", "barkod", "perakende", "pos", "kredi kartı", "nakit", "para", "oem", "hkn", "tahsilat"],
+    description: "Tezgah satış, parça ve fiyat sorgulama",
+  },
+  {
+    title: "Personel QR & Selfie",
+    href: "/staff/attendance",
+    icon: Fingerprint,
+    permKey: "counter" as keyof UserPermissions,
+    keywords: ["personel", "qr", "selfie", "yoklama", "mesai", "giriş", "çıkış", "giris", "cikis", "puantaj", "karekod", "fotoğraf", "fotograf", "yüz tanıma", "vardiya", "işe başlama"],
+    description: "Karekod ve selfie ile mesai yoklama terminali",
+  },
+  {
+    title: "Canlı Yoklama (Yönetici)",
+    href: "/admin/attendance",
+    icon: Clock,
+    permKey: "users" as keyof UserPermissions,
+    keywords: ["yoklama", "canlı", "canli", "yönetici", "yonetici", "mesai", "çalışan", "calisan", "personel", "harita", "konum", "cihaz", "kilit", "devam", "gelmeyenler", "geç kalanlar", "saat"],
+    description: "Personel çalışma saatleri ve harita takibi",
+  },
+  {
+    title: "Kasa & Cari İşlemleri",
+    href: "/staff/cash-desk",
+    icon: Wallet,
+    permKey: "counter" as keyof UserPermissions,
+    keywords: ["kasa", "para", "cari", "işlem", "islem", "nakit", "kart", "tahsilat", "ödeme", "odeme", "masraf", "dükkan masrafı", "yemek", "gün sonu", "gun sonu", "devir", "bakiye", "bakiye düşümü", "dekont", "makbuz", "finans"],
+    description: "Nakit/kart ödeme, tahsilat, masraf ve gün sonu kasası",
+  },
+  {
+    title: "Yedpa Şubesi (Hakan Oto)",
+    href: "/staff/yedpa",
+    icon: Store,
+    permKey: "yedpa" as keyof UserPermissions,
+    keywords: ["yedpa", "şube", "sube", "hakan oto", "transfer", "stok", "sevkiyat", "ticaret merkezi", "ataşehir", "dükkan", "dukkan", "ikinci şube"],
+    description: "Yedpa ticaret merkezi şube stok ve transferi",
+  },
+  {
+    title: "Barkodlu Stok Girişi",
+    href: "/staff/scanner",
+    icon: QrCode,
+    permKey: "scanner" as keyof UserPermissions,
+    keywords: ["barkod", "stok girişi", "stok girisi", "mal kabul", "terminal", "okuyucu", "kamera", "raf", "raf tanımlama", "yeni parça", "yeni kart", "etiket", "koli"],
+    description: "Kamera/barkod okuyucu ile depoya stok girişi",
+  },
+  {
+    title: "Kritik Stoklar (Sipariş)",
+    href: "/admin/red-list",
+    icon: Flame,
+    permKey: "red_list" as keyof UserPermissions,
+    keywords: ["kritik", "stok", "sipariş", "siparis", "kırmızı liste", "kirmizi liste", "red list", "tedarik", "azalanlar", "bitenler", "tükenenler", "acil", "eşik", "seviye"],
+    description: "Kritik seviyenin altına düşen acil sipariş listesi",
+  },
+  {
+    title: "Stok Listesi & Envanter",
+    href: "/admin/inventory",
+    icon: Package,
+    permKey: "inventory" as keyof UserPermissions,
+    keywords: ["stok", "envanter", "liste", "katalog", "parça listesi", "maliyet", "alış", "alis", "satış", "satis", "fiyat", "raf", "depo", "adet", "oem", "sku", "marka", "kategori"],
+    description: "Tüm parçalar, toplam stok, maliyet ve satış fiyatları",
+  },
+  {
+    title: "Depo Stok Sayımı",
+    href: "/staff/audit",
+    icon: EyeOff,
+    permKey: "audit_staff" as keyof UserPermissions,
+    keywords: ["sayım", "sayim", "stok sayımı", "depo", "kör sayım", "kor sayim", "denetim", "raf sayımı", "fiziksel sayım", "envanter sayımı", "personel sayımı"],
+    description: "Depo kör stok sayımı ve miktar girişi",
+  },
+  {
+    title: "Sayım Farkları",
+    href: "/admin/audit",
+    icon: FileSpreadsheet,
+    permKey: "audit_admin" as keyof UserPermissions,
+    keywords: ["sayım farkı", "sayim farki", "fark", "varyans", "sayım denetim", "onay", "red", "yeniden sayım", "kayıp", "kaçak", "fazla", "eksik", "stok eşitleme"],
+    description: "Kör sayım sonuçları, fark inceleme ve stok onaylama",
+  },
+  {
+    title: "Cari Hesaplar",
+    href: "/admin/accounts",
+    icon: Building2,
+    permKey: "accounts" as keyof UserPermissions,
+    adminOnly: true,
+    keywords: ["cari", "hesap", "para", "bakiye", "borç", "borc", "alacak", "ekstre", "5 yıllık", "takvim", "tahsilat", "ödeme", "odeme", "servis", "usta", "tedarikçi", "tedarikci", "müşteri", "musteri", "mutabakat", "sıfırlama", "iskonto", "finans", "muhasebe"],
+    description: "Müşteri ve tedarikçi borç/alacak takibi ve 5 yıllık ekstre",
+  },
+  {
+    title: "Personel ve Yetkiler",
+    href: "/admin/users",
+    icon: Users,
+    permKey: "users" as keyof UserPermissions,
+    adminOnly: true,
+    keywords: ["personel", "kullanıcı", "kullanici", "yetki", "şifre", "sifre", "şifre sıfırlama", "ekip", "roller", "admin", "staff", "izinler", "hesap açma", "yeni personel", "çalışanlar"],
+    description: "Kullanıcı hesapları, şifre sıfırlama ve modül izinleri",
+  },
+  {
+    title: "Profil & Ayarlar",
+    href: "/settings",
+    icon: Settings,
+    permKey: "counter" as keyof UserPermissions,
+    keywords: ["profil", "ayar", "ayarlar", "güvenlik", "guvenlik", "şifre", "sifre", "pin", "silme pini", "2fa", "iki adımlı", "tema", "tasarım", "tasarim", "liquid glass", "yeni nesil", "görünüm"],
+    description: "Hesap güvenliği, PIN kodu ve arayüz tasarım seçimi",
+  },
 ];
 
 const MODULE_APPLE_STYLES: Record<string, { gradient: string; shadow: string; border: string }> = {
@@ -798,14 +899,39 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return permissions[item.permKey] === true;
   });
 
-  // Sol panel için anlık modül arama filtresi
+  // Türkçe toleranslı ve büyük/küçük harf duyarsız arama normalleştirici
+  const normalizeModuleSearch = (text: string): string => {
+    if (!text) return "";
+    return text
+      .toString()
+      .trim()
+      .replace(/İ/g, "i")
+      .replace(/I/g, "ı")
+      .toLowerCase()
+      .replace(/ğ/g, "g")
+      .replace(/ü/g, "u")
+      .replace(/ş/g, "s")
+      .replace(/ı/g, "i")
+      .replace(/ö/g, "o")
+      .replace(/ç/g, "c");
+  };
+
+  // Sol panel için anlık akıllı modül arama filtresi (Para, nakit, tahsilat, cari, şifre, stok vb.)
   const filteredSidebarNavItems = visibleNavItems.filter((item) => {
     if (!sidebarSearchQuery.trim()) return true;
-    const q = sidebarSearchQuery.toLowerCase().trim();
-    return (
-      item.title.toLowerCase().includes(q) ||
-      item.href.toLowerCase().includes(q)
-    );
+    const qNorm = normalizeModuleSearch(sidebarSearchQuery);
+    if (!qNorm) return true;
+
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
+
+    const titleNorm = normalizeModuleSearch(item.title);
+    const hrefNorm = normalizeModuleSearch(item.href);
+    const descNorm = normalizeModuleSearch(item.description || "");
+    const keywordsNorm = (item.keywords || []).map((k: string) => normalizeModuleSearch(k)).join(" ");
+
+    const corpus = `${titleNorm} ${hrefNorm} ${descNorm} ${keywordsNorm}`;
+
+    return tokens.every((tok) => corpus.includes(tok));
   });
 
   // Sayfa erişim koruması — Yalnızca kullanıcı yetkileri senkronize edildikten sonra kontrol et (sayfa sıçramalarını önler)
@@ -2502,7 +2628,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
                   </div>
 
-                  <span className="truncate">{item.title}</span>
+                  <div className="flex-1 min-w-0">
+                    <span className="truncate block font-semibold text-slate-800 leading-tight">{item.title}</span>
+                    {sidebarSearchQuery.trim() && item.description && (
+                      <span className="text-[10px] text-slate-400 truncate block font-medium mt-0.5">
+                        {item.description}
+                      </span>
+                    )}
+                  </div>
 
                   {item.href === "/staff/audit" && hasAuditRejection && (
                     <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white backdrop-blur-md border border-rose-400/50 shadow-[0_2px_8px_rgba(244,63,94,0.4)] animate-pulse flex-shrink-0">
@@ -2712,7 +2845,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                           <Icon className="w-4 h-4 stroke-[2.2] relative z-10 drop-shadow-xs" />
                         </div>
 
-                        <span className="truncate">{item.title}</span>
+                        <div className="flex-1 min-w-0">
+                    <span className="truncate block font-semibold text-slate-800 leading-tight">{item.title}</span>
+                    {sidebarSearchQuery.trim() && item.description && (
+                      <span className="text-[10px] text-slate-400 truncate block font-medium mt-0.5">
+                        {item.description}
+                      </span>
+                    )}
+                  </div>
 
                         {item.href === "/staff/audit" && hasAuditRejection && (
                           <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-sm animate-pulse flex-shrink-0">
