@@ -757,9 +757,8 @@ export async function savePasswordResetRequest(
   };
 
   const existing = getPasswordResetRequests();
-  const filtered = existing.filter(
-    (r) => !(r.userId === req.userId && (r.status === "PENDING" || r.status === "REJECTED"))
-  );
+  // Yeni talep açıldığında bu kullanıcıya ait eski tüm talepleri (PENDING, APPROVED, REJECTED) temizle
+  const filtered = existing.filter((r) => r.userId !== req.userId);
   const updated = [newReq, ...filtered];
   localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
 
@@ -904,6 +903,18 @@ export async function cancelPasswordResetRequest(requestId: string): Promise<boo
   }
 
   return true;
+}
+
+export function consumePasswordResetRequest(requestId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const list = getPasswordResetRequests();
+    const updated = list.map((r) =>
+      r.id === requestId ? { ...r, temporaryPassword: undefined } : r
+    );
+    localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+  } catch {}
 }
 
 export async function syncPasswordResetRequestsFromCloud(): Promise<PasswordResetRequest[]> {

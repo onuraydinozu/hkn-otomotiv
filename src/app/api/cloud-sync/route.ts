@@ -182,9 +182,7 @@ export async function POST(req: NextRequest) {
       const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
 
       if (action === "request" && payload) {
-        const filtered = currentList.filter(
-          (r: any) => !(r.userId === payload.userId && (r.status === "PENDING" || r.status === "REJECTED"))
-        );
+        const filtered = currentList.filter((r: any) => r.userId !== payload.userId);
         const updated = [payload, ...filtered];
         await writeCloudJson("password_reset_requests.json", updated);
         return NextResponse.json({ success: true, data: payload });

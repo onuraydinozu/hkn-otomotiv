@@ -33,6 +33,7 @@ import {
   getPasswordResetRequests,
   savePasswordResetRequest,
   cancelPasswordResetRequest,
+  consumePasswordResetRequest,
   syncPasswordResetRequestsFromCloud,
 } from "@/lib/app-state";
 import { verifyDeleteSecurityPin, DEFAULT_DELETE_PIN } from "@/lib/security-service";
@@ -221,46 +222,31 @@ export default function ForgotPasswordPage() {
 
       setMatchedUser(found);
 
-      // Daha önce açık bekleyen veya yeni onaylanmış talep var mı?
+      // Yalnızca AÇIK BEKLEYEN (PENDING) bir talep varsa canlı bekleme ekranına al
       const existingReqs = getPasswordResetRequests();
-      const latestReq = existingReqs.find((r) => r.userId === found.id);
+      const pendingReq = existingReqs.find((r) => r.userId === found.id && r.status === "PENDING");
 
-      if (latestReq && latestReq.status === "PENDING") {
-        setActiveRequest(latestReq);
+      if (pendingReq) {
+        setActiveRequest(pendingReq);
         setViewMode("WAITING");
         showHud(
           "BEKLEYEN TALEP BULUNDU",
           "Daha önce ilettiğiniz şifre sıfırlama talebi yönetici onayında bekliyor.",
           "info"
         );
-      } else if (
-        latestReq &&
-        latestReq.status === "APPROVED" &&
-        latestReq.temporaryPassword &&
-        Date.now() - new Date(latestReq.reviewedAt || latestReq.requestedAt).getTime() < 24 * 60 * 60 * 1000
-      ) {
-        setActiveRequest(latestReq);
-        setViewMode("APPROVED");
-        showHud(
-          "ONAYLANMIŞ ŞİFRE HAZIR",
-          `Yönetici (${latestReq.reviewedBy || "Plaza Yöneticisi"}) tarafından atanmış geçici şifreniz hazır.`,
-          "success"
-        );
-      } else if (
-        latestReq &&
-        latestReq.status === "REJECTED" &&
-        Date.now() - new Date(latestReq.reviewedAt || latestReq.requestedAt).getTime() < 24 * 60 * 60 * 1000
-      ) {
-        setActiveRequest(latestReq);
-        setViewMode("REJECTED");
-        showHud(
-          "TALEP ONAYLANMADI",
-          `Şifre sıfırlama talebiniz yönetici (${latestReq.reviewedBy || "Plaza Yöneticisi"}) tarafından reddedilmiştir.`,
-          "error"
-        );
       } else {
-        // Yeni talep oluşturma hazırlığı
-        setLoading(false);
+        // Yeni talep açma formunu göster (Şifre asla sızdırılmaz, reddedilen kişi engellenmez)
+        setActiveRequest(null);
+        setMatchedUser(found);
+
+        const previouslyRejected = existingReqs.find((r) => r.userId === found.id && r.status === "REJECTED");
+        if (previouslyRejected) {
+          showHud(
+            "YENİ TALEP AÇABİLİRSİNİZ",
+            "Önceki talebiniz uygun görülmemişti. Yöneticinize açıklayıcı bir not ekleyerek yeni bir talep iletebilirsiniz.",
+            "info"
+          );
+        }
       }
     } catch {
       setError("Kullanıcı sorgulama sırasında hata oluştu. Lütfen tekrar deneyiniz.");
@@ -701,6 +687,11 @@ export default function ForgotPasswordPage() {
 
               <Link
                 href="/login"
+                onClick={() => {
+                  if (activeRequest) {
+                    consumePasswordResetRequest(activeRequest.id);
+                  }
+                }}
                 className="w-full h-13 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2"
               >
                 <span>Giriş Ekranına Git ve Oturum Aç</span>
@@ -710,6 +701,9 @@ export default function ForgotPasswordPage() {
               <button
                 type="button"
                 onClick={() => {
+                  if (activeRequest) {
+                    consumePasswordResetRequest(activeRequest.id);
+                  }
                   setActiveRequest(null);
                   setMatchedUser(null);
                   setIdentifier("");
@@ -767,13 +761,26 @@ export default function ForgotPasswordPage() {
               <div className="space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    const reqUserId = activeRequest?.userId;
                     setActiveRequest(null);
-                    setMatchedUser(null);
-                    setIdentifier("");
                     setRequestNote("");
                     setError(null);
-                    setViewMode("IDENTIFY");
+                    if (matchedUser) {
+                      setViewMode("IDENTIFY");
+                    } else if (reqUserId) {
+                      try {
+                        const users = await getSystemUsers();
+                        const u = users.find((x) => x.id === reqUserId);
+                        if (u) setMatchedUser(u);
+                      } catch {
+                        // ignore
+                      }
+                      setViewMode("IDENTIFY");
+                    } else {
+                      setIdentifier("");
+                      setViewMode("IDENTIFY");
+                    }
                   }}
                   className="w-full h-12 rounded-2xl bg-[#FF5400] hover:bg-orange-600 text-white font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-orange-500/25 active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
                 >
