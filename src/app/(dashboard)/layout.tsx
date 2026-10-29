@@ -852,11 +852,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             />
 
             {/* Sağdan Kayan Bildirim Paneli */}
-            <div className="relative w-full sm:w-[500px] max-w-full h-full bg-[#0E131F] border-l border-slate-800 shadow-2xl z-50 flex flex-col p-5 sm:p-6 text-slate-100 animate-in slide-in-from-right duration-300 overflow-hidden">
+            <div className="relative w-full sm:w-[500px] max-w-full h-full bg-[#0E1116] border-l border-slate-800 shadow-2xl z-50 flex flex-col p-5 sm:p-6 text-slate-100 animate-in slide-in-from-right duration-300 overflow-hidden">
               {/* Başlık ve Butonlar */}
-              <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-800">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-orange-500/20 text-orange-400 border border-orange-500/30 flex items-center justify-center shadow-inner">
+                  <div className="w-10 h-10 rounded-2xl bg-orange-500/10 text-orange-400 border border-orange-500/20 flex items-center justify-center shadow-inner">
                     <Bell className="w-5 h-5 stroke-[2.2]" />
                   </div>
                   <div>
@@ -870,7 +870,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     type="button"
                     onClick={handleManualSync}
                     disabled={isSyncingCloud}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95"
                     title="Buluttan Şimdi Yenile"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? "animate-spin text-orange-400" : ""}`} />
@@ -880,26 +880,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     type="button"
                     onClick={handleCreateTestAccountRequest}
                     disabled={isSyncingCloud}
-                    className="px-2 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 transition-all text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95"
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95"
                     title="Simülasyon Hesap Talebi Gönder"
                   >
-                    <UserPlus className="w-3 h-3" />
+                    <UserPlus className="w-3.5 h-3.5 text-orange-400" />
                     <span>Test Hesap</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleCreateTestRequest}
                     disabled={isSyncingCloud}
-                    className="px-2 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/40 transition-all text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95"
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95"
                     title="Simülasyon Şifre Talebi Gönder"
                   >
-                    <KeyRound className="w-3 h-3" />
+                    <KeyRound className="w-3.5 h-3.5 text-orange-400" />
                     <span>Test Şifre</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setBellDrawerOpen(false)}
-                    className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors ml-0.5"
+                    className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors ml-0.5 cursor-pointer"
                     title="Kapat"
                   >
                     <X className="w-5 h-5" />
@@ -908,13 +908,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
 
               {/* Tab Seçici: Bekleyen Talepler & Geçmiş */}
-              <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 my-4">
+              <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-900 border border-slate-800 my-4">
                 <button
                   type="button"
                   onClick={() => setDrawerTab("pending")}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     drawerTab === "pending"
-                      ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/20"
+                      ? "bg-[#FF5400] text-white shadow-md shadow-orange-500/20 font-black"
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
@@ -924,13 +924,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <button
                   type="button"
                   onClick={() => setDrawerTab("history")}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     drawerTab === "history"
-                      ? "bg-slate-800 text-white shadow-xs border border-slate-700"
+                      ? "bg-[#FF5400] text-white shadow-md shadow-orange-500/20 font-black"
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Geçmiş & Tamamlananlar ({historyItems.length})</span>
                 </button>
               </div>
@@ -943,8 +943,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     onClick={() => setPendingFilter("all")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       pendingFilter === "all"
-                        ? "bg-slate-700 text-white border border-slate-600 shadow-xs"
-                        : "bg-slate-900/80 text-slate-400 hover:text-slate-200 border border-slate-800"
+                        ? "bg-slate-100 text-slate-950 font-black shadow-xs"
+                        : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
                     }`}
                   >
                     Tümü ({totalPendingCount})
@@ -954,11 +954,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     onClick={() => setPendingFilter("accounts")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                       pendingFilter === "accounts"
-                        ? "bg-indigo-600 text-white border border-indigo-500 shadow-xs"
-                        : "bg-indigo-950/40 text-indigo-300 hover:text-indigo-100 border border-indigo-800/60"
+                        ? "bg-slate-100 text-slate-950 font-black shadow-xs"
+                        : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
                     }`}
                   >
-                    <UserPlus className="w-3 h-3" />
+                    <UserPlus className="w-3 h-3 text-slate-400" />
                     <span>Yeni Hesap ({pendingAccountCount})</span>
                   </button>
                   <button
@@ -966,11 +966,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     onClick={() => setPendingFilter("passwords")}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                       pendingFilter === "passwords"
-                        ? "bg-orange-600 text-white border border-orange-500 shadow-xs"
-                        : "bg-orange-950/40 text-orange-300 hover:text-orange-100 border border-orange-800/60"
+                        ? "bg-slate-100 text-slate-950 font-black shadow-xs"
+                        : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
                     }`}
                   >
-                    <KeyRound className="w-3 h-3" />
+                    <KeyRound className="w-3 h-3 text-slate-400" />
                     <span>Şifre ({pendingPasswordResetCount})</span>
                   </button>
                 </div>
@@ -981,8 +981,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 {drawerTab === "pending" ? (
                   isPendingEmpty ? (
                     <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400 p-6">
-                      <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 mb-3">
-                        <Check className="w-7 h-7 stroke-[2.5]" />
+                      <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 mb-3 shadow-inner">
+                        <Check className="w-6 h-6 stroke-[2.4]" />
                       </div>
                       <h4 className="text-sm font-bold text-white mb-1">Açık Bekleyen Talep Yok</h4>
                       <p className="text-xs text-slate-400 leading-relaxed max-w-xs mb-4">
@@ -996,18 +996,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         <button
                           type="button"
                           onClick={handleCreateTestAccountRequest}
-                          className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black transition-all shadow-md flex items-center gap-1.5 cursor-pointer active:scale-95"
+                          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
                         >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          <span>Test Hesap Aç</span>
+                          <UserPlus className="w-3.5 h-3.5 text-orange-400" />
+                          <span>+ Test Hesap Aç</span>
                         </button>
                         <button
                           type="button"
                           onClick={handleCreateTestRequest}
-                          className="px-3 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-black transition-all shadow-md flex items-center gap-1.5 cursor-pointer active:scale-95"
+                          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
                         >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Test Şifre Talebi</span>
+                          <KeyRound className="w-3.5 h-3.5 text-orange-400" />
+                          <span>+ Test Şifre Talebi</span>
                         </button>
                       </div>
                     </div>
@@ -1018,12 +1018,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         pendingAccountRequests.map((req) => (
                           <div
                             key={req.id}
-                            className="p-4 rounded-2xl bg-slate-900/90 border border-indigo-500/40 hover:border-indigo-500/70 transition-all flex flex-col gap-3 shadow-lg"
+                            className="p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition-all flex flex-col gap-3 shadow-md"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-xs font-black text-indigo-400 bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                                  <span className="text-xs font-black text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-lg flex items-center gap-1">
                                     <UserPlus className="w-3 h-3" />
                                     Yeni Hesap Talebi
                                   </span>
@@ -1032,7 +1032,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                 </div>
 
                                 <div className="text-xs text-slate-300 font-bold flex items-center gap-1.5 mt-1">
-                                  <Building2 className="w-3.5 h-3.5 text-indigo-400" />
+                                  <Building2 className="w-3.5 h-3.5 text-slate-400" />
                                   <span>{req.companyName}</span>
                                   <span className="text-slate-500">•</span>
                                   <span className="text-slate-400 font-normal">{req.department}</span>
@@ -1044,9 +1044,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                 </div>
 
                                 {/* Şifre Gizlilik Bildirimi (Yönetici Göremez) */}
-                                <div className="text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-800/50 rounded-xl p-2 flex items-center gap-1.5 mt-1">
+                                <div className="text-[11px] text-emerald-400 bg-emerald-950/30 border border-emerald-800/40 rounded-xl p-2 flex items-center gap-1.5 mt-1">
                                   <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
-                                  <span>Şifre: Başvuran tarafından belirlendi (Uçtan uca gizli, yönetici göremez)</span>
+                                  <span>Şifre: Başvuran tarafından belirlendi (Gizli, yönetici göremez)</span>
                                 </div>
 
                                 {req.note && (
@@ -1069,7 +1069,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                   setAssignedRoleForReq("staff");
                                   setBellDrawerOpen(false);
                                 }}
-                                className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-sm flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                                 Hemen Onayla ve Hesabı Aç
@@ -1092,12 +1092,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         pendingRequests.map((req) => (
                           <div
                             key={req.id}
-                            className="p-4 rounded-2xl bg-slate-900/90 border border-orange-500/30 hover:border-orange-500/60 transition-all flex flex-col gap-3 shadow-md"
+                            className="p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition-all flex flex-col gap-3 shadow-md"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div>
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-xs font-black text-orange-400 bg-orange-500/15 border border-orange-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                                  <span className="text-xs font-black text-orange-400 bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 rounded-lg flex items-center gap-1">
                                     <KeyRound className="w-3 h-3" />
                                     Şifre Sıfırlama
                                   </span>
@@ -1131,7 +1131,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                   setQuickTempPass(Math.floor(100000 + Math.random() * 900000).toString());
                                   setBellDrawerOpen(false);
                                 }}
-                                className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-sm flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                                 Hemen Onayla
@@ -1177,12 +1177,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         return (
                           <div
                             key={`acc-${req.id}`}
-                            className="p-4 rounded-2xl bg-slate-900/90 border border-indigo-900/40 flex flex-col gap-2.5 shadow-md"
+                            className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col gap-2.5 shadow-md"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div>
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 flex items-center gap-1">
+                                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1">
                                     <UserPlus className="w-3 h-3" />
                                     Hesap Başvurusu
                                   </span>
@@ -1338,14 +1338,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* ── YÜZEN YÖNETİCİ BİLDİRİM KARTI: YENİ HESAP AÇMA TALEBİ TOAST ── */}
         {isManager && floatingAccountReq && !dismissedReqIds.has(floatingAccountReq.id) && (
-          <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E131F]/95 backdrop-blur-2xl border-2 border-indigo-500/90 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
+          <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E1116]/95 backdrop-blur-2xl border border-slate-700 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
             <div className="flex items-start justify-between gap-3 mb-2.5">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/30 animate-bounce">
+                <div className="w-9 h-9 rounded-2xl bg-orange-500/15 text-orange-400 border border-orange-500/30 flex items-center justify-center shadow-md animate-bounce">
                   <UserPlus className="w-4 h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <div className="text-xs font-black text-indigo-400 uppercase tracking-wider">
+                  <div className="text-xs font-black text-white uppercase tracking-wider">
                     Yeni Hesap Açma Talebi
                   </div>
                   <div className="text-[10px] text-slate-400">
@@ -1366,13 +1366,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </button>
             </div>
 
-            <div className="mb-3.5 p-3 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs space-y-1">
+            <div className="mb-3.5 p-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1">
               <div className="font-bold text-white flex items-center justify-between">
                 <span className="text-sm font-black">{floatingAccountReq.fullName}</span>
                 <span className="text-[10px] font-mono text-slate-400">@{floatingAccountReq.username}</span>
               </div>
-              <div className="text-[11px] text-indigo-300 font-semibold flex items-center gap-1">
-                <Building2 className="w-3 h-3 text-indigo-400" />
+              <div className="text-[11px] text-slate-300 font-semibold flex items-center gap-1">
+                <Building2 className="w-3 h-3 text-slate-400" />
                 <span>{floatingAccountReq.companyName}</span>
                 <span className="text-slate-500">•</span>
                 <span className="text-slate-400 font-normal">{floatingAccountReq.department}</span>
@@ -1398,7 +1398,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   setQuickApproveAccountReq(floatingAccountReq);
                   setAssignedRoleForReq("staff");
                 }}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-black transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 İncele & Onayla
@@ -1418,7 +1418,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* ── YÜZEN YÖNETİCİ BİLDİRİM KARTI: ŞİFRE SIFIRLAMA TALEBİ TOAST ── */}
         {isManager && !floatingAccountReq && floatingAlertReq && !dismissedReqIds.has(floatingAlertReq.id) && (
-          <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E131F]/95 backdrop-blur-2xl border-2 border-orange-500/80 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
+          <div className="fixed bottom-6 right-6 z-50 max-w-sm w-full bg-[#0E1116]/95 backdrop-blur-2xl border border-slate-700 text-white rounded-3xl shadow-2xl p-4.5 animate-in slide-in-from-bottom-5 duration-300">
             <div className="flex items-start justify-between gap-3 mb-2.5">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-md shadow-orange-500/30 animate-bounce">
@@ -1507,10 +1507,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               className="absolute inset-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
               onClick={() => !isQuickApprovingAccount && setQuickApproveAccountReq(null)}
             />
-            <div className="relative w-full max-w-lg bg-[#0E131F] border border-slate-700 rounded-3xl shadow-2xl p-6 text-white animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+            <div className="relative w-full max-w-lg bg-[#0E1116] border border-slate-700 rounded-3xl shadow-2xl p-6 text-white animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-4 border-b border-slate-800">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                  <div className="w-10 h-10 rounded-2xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shadow-sm">
                     <UserPlus className="w-5 h-5 stroke-[2.2]" />
                   </div>
                   <div>
@@ -1529,14 +1529,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
               <div className="py-4 space-y-4">
                 {/* Başvuru Özeti */}
-                <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5 text-xs">
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">Yetkili Ad Soyad:</span>
                     <strong className="text-white text-sm">{quickApproveAccountReq.fullName}</strong>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">İstenilen Kullanıcı Adı:</span>
-                    <strong className="text-indigo-400 font-mono">@{quickApproveAccountReq.username}</strong>
+                    <strong className="text-orange-400 font-mono">@{quickApproveAccountReq.username}</strong>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">Firma / Bayi:</span>
@@ -1564,7 +1564,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
 
                 {/* Gizlilik Güvencesi */}
-                <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-800/60 text-xs text-emerald-200 flex items-start gap-2.5">
+                <div className="p-3.5 rounded-2xl bg-emerald-950/30 border border-emerald-800/40 text-xs text-emerald-200 flex items-start gap-2.5">
                   <Lock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">
                     <strong className="text-emerald-300 font-bold block mb-0.5">Şifre Gizliliği Güvencesi</strong>
@@ -1583,11 +1583,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       onClick={() => setAssignedRoleForReq("staff")}
                       className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                         assignedRoleForReq === "staff"
-                          ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/20"
-                          : "bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700"
+                          ? "bg-orange-500/10 border-orange-500 text-white shadow-sm"
+                          : "bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700"
                       }`}
                     >
-                      <div className="text-xs font-black text-indigo-400">Personel</div>
+                      <div className="text-xs font-black text-orange-400">Personel</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">Stok, parça ve standart plaza yetkisi</div>
                     </button>
                     <button
@@ -1595,8 +1595,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       onClick={() => setAssignedRoleForReq("counter")}
                       className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                         assignedRoleForReq === "counter"
-                          ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/20"
-                          : "bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700"
+                          ? "bg-orange-500/10 border-orange-500 text-white shadow-sm"
+                          : "bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700"
                       }`}
                     >
                       <div className="text-xs font-black text-amber-400">Tezgah / Satış</div>
@@ -1607,8 +1607,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       onClick={() => setAssignedRoleForReq("admin")}
                       className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                         assignedRoleForReq === "admin"
-                          ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/20"
-                          : "bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700"
+                          ? "bg-orange-500/10 border-orange-500 text-white shadow-sm"
+                          : "bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700"
                       }`}
                     >
                       <div className="text-xs font-black text-rose-400">Yönetici</div>
@@ -1641,7 +1641,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   type="button"
                   disabled={isQuickApprovingAccount}
                   onClick={() => handleApproveAccount(quickApproveAccountReq, assignedRoleForReq)}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isQuickApprovingAccount ? (
                     <span>Onaylanıyor...</span>
@@ -1664,7 +1664,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               className="absolute inset-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
               onClick={() => !isQuickApproving && setQuickApproveReq(null)}
             />
-            <div className="relative w-full max-w-md bg-[#0E131F] border border-slate-700 rounded-3xl shadow-2xl p-6 text-white animate-in zoom-in-95 duration-200">
+            <div className="relative w-full max-w-md bg-[#0E1116] border border-slate-700 rounded-3xl shadow-2xl p-6 text-white animate-in zoom-in-95 duration-200">
               <div className="flex items-center justify-between pb-4 border-b border-slate-800">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
@@ -1759,7 +1759,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   type="button"
                   disabled={isQuickApproving || !quickTempPass.trim()}
                   onClick={handleQuickApprove}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isQuickApproving ? (
                     <span>Onaylanıyor...</span>
