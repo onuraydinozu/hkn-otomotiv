@@ -66,6 +66,10 @@ export async function GET(req: NextRequest) {
       const data = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
       return NextResponse.json({ success: true, data });
     }
+    if (type === "account_registration") {
+      const data = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+      return NextResponse.json({ success: true, data });
+    }
     return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err?.message }, { status: 500 });
@@ -232,6 +236,76 @@ export async function POST(req: NextRequest) {
       if (action === "cancel" && payload?.requestId) {
         const updated = currentList.filter((r: any) => r.id !== payload.requestId);
         await writeCloudJson("password_reset_requests.json", updated);
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "account_registration") {
+      const currentList = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+
+      if (action === "request" && payload) {
+        const filtered = currentList.filter(
+          (r: any) => !(r.username === payload.username && (r.status === "PENDING" || r.status === "REJECTED"))
+        );
+        const updated = [payload, ...filtered];
+        await writeCloudJson("account_registration_requests.json", updated);
+        return NextResponse.json({ success: true, data: payload });
+      }
+
+      if (action === "approve" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "APPROVED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = payload.reviewerName || "Yönetici";
+          target.assignedRole = payload.assignedRole || "staff";
+          await writeCloudJson("account_registration_requests.json", currentList);
+
+          // Yeni kullanıcıyı bulut kullanıcılarına (users_v2.json) da hemen ekle
+          try {
+            const users = (await readCloudJson<any[]>("users_v2.json", [])) || [];
+            const cleanUser = target.username.trim().toLowerCase();
+            const exists = users.some(
+              (u: any) => (u.email && u.email.toLowerCase() === cleanUser) || (u.id && u.id === target.id)
+            );
+            if (!exists) {
+              const newUser = {
+                id: `u-${Date.now()}`,
+                fullName: target.fullName.trim(),
+                email: target.username.trim(),
+                phone: target.phone.trim(),
+                password: target.password.trim(),
+                role: target.assignedRole || "staff",
+                roleName: target.department ? `${target.companyName} (${target.department})` : "Personel",
+                status: "ACTIVE",
+                createdAt: new Date().toISOString(),
+              };
+              users.unshift(newUser);
+              await writeCloudJson("users_v2.json", users);
+            }
+          } catch {}
+
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "reject" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "REJECTED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = payload.reviewerName || "Yönetici";
+          if (payload.notes) target.reviewNotes = payload.notes;
+          await writeCloudJson("account_registration_requests.json", currentList);
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "cancel" && payload?.requestId) {
+        const updated = currentList.filter((r: any) => r.id !== payload.requestId);
+        await writeCloudJson("account_registration_requests.json", updated);
         return NextResponse.json({ success: true });
       }
     }

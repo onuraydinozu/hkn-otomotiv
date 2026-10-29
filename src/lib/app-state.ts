@@ -938,3 +938,237 @@ export async function syncPasswordResetRequestsFromCloud(): Promise<PasswordRese
   return getPasswordResetRequests();
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// 5. YENİ HESAP AÇMA BAŞVURULARI & YÖNETİCİ ONAY SİSTEMİ
+// ══════════════════════════════════════════════════════════════════════════
+
+export interface AccountRegistrationRequest {
+  id: string;
+  companyName: string; // Firma / Bayi Adı
+  department?: string; // Departman / Birim
+  fullName: string; // Yetkili Ad Soyad
+  phone: string; // İletişim Numarası
+  username: string; // İstenilen Kullanıcı Adı
+  email: string; // E-posta
+  password: string; // Personelin belirlediği güvenli şifre (Yönetici arayüzünde ASLA düz metin gösterilmez)
+  note?: string; // Yöneticiye iletilen talep notu
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  requestedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNotes?: string;
+  assignedRole?: "admin" | "staff" | "counter";
+}
+
+export const ACCOUNT_REGISTRATION_REQUESTS_KEY = "hkn_account_registration_requests";
+
+export function getAccountRegistrationRequests(): AccountRegistrationRequest[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(ACCOUNT_REGISTRATION_REQUESTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveAccountRegistrationRequest(
+  req: Omit<AccountRegistrationRequest, "id" | "requestedAt" | "status">
+): Promise<AccountRegistrationRequest> {
+  const newReq: AccountRegistrationRequest = {
+    ...req,
+    id: `acc-req-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    status: "PENDING",
+    requestedAt: new Date().toISOString(),
+  };
+
+  const existing = getAccountRegistrationRequests();
+  const filtered = existing.filter(
+    (r) => !(r.username.toLowerCase() === req.username.toLowerCase() && (r.status === "PENDING" || r.status === "REJECTED"))
+  );
+  const updated = [newReq, ...filtered];
+  localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(updated));
+
+  window.dispatchEvent(new CustomEvent("hkn_account_registration_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "ACCOUNT_REGISTRATION_REQUESTED", payload: newReq });
+    channel.close();
+  } catch {}
+
+  // Bulut KV'ye hemen gönder ve bekle
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "account_registration", action: "request", payload: newReq }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) return json.data;
+      }
+    } catch {}
+  }
+
+  return newReq;
+}
+
+export async function approveAccountRegistrationRequest(
+  requestId: string,
+  reviewerName: string,
+  assignedRole: "admin" | "staff" | "counter" = "staff"
+): Promise<boolean> {
+  const list = getAccountRegistrationRequests();
+  const target = list.find((r) => r.id === requestId);
+  if (!target) return false;
+
+  // 1. Yeni Sistem Kullanıcısını Oluştur ve Kaydet
+  const roleNames: Record<string, string> = {
+    admin: "Sistem Yöneticisi",
+    staff: "Depo & Sayım Sorumlusu",
+    counter: "Tezgâh Satış Görevlisi",
+  };
+
+  const permissions =
+    assignedRole === "admin"
+      ? { ...ALL_PERMISSIONS }
+      : assignedRole === "counter"
+      ? { ...COUNTER_DEFAULT_PERMISSIONS }
+      : { ...STAFF_DEFAULT_PERMISSIONS };
+
+  const createdUser = await saveSystemUser({
+    fullName: target.fullName.trim(),
+    email: target.username.trim(), // Giriş kimliği olarak kullanıcı adı atanır
+    phone: target.phone.trim(),
+    password: target.password.trim(),
+    role: assignedRole,
+    roleName: target.department ? `${target.companyName} (${target.department})` : (roleNames[assignedRole] || "Personel"),
+    status: "ACTIVE",
+    permissions,
+  });
+
+  target.status = "APPROVED";
+  target.reviewedAt = new Date().toISOString();
+  target.reviewedBy = reviewerName;
+  target.assignedRole = assignedRole;
+
+  localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(list));
+  window.dispatchEvent(new CustomEvent("hkn_account_registration_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "ACCOUNT_REGISTRATION_APPROVED", payload: target });
+    channel.close();
+  } catch {}
+
+  // Bulut KV'ye onayı ilet ve yanıtı bekle
+  if (typeof window !== "undefined") {
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "account_registration",
+          action: "approve",
+          payload: { requestId, reviewerName, assignedRole },
+        }),
+      });
+    } catch {}
+  }
+
+  return true;
+}
+
+export async function rejectAccountRegistrationRequest(
+  requestId: string,
+  reviewerName: string,
+  notes?: string
+): Promise<boolean> {
+  const list = getAccountRegistrationRequests();
+  const target = list.find((r) => r.id === requestId);
+  if (!target) return false;
+
+  target.status = "REJECTED";
+  target.reviewedAt = new Date().toISOString();
+  target.reviewedBy = reviewerName;
+  if (notes) target.reviewNotes = notes;
+
+  localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(list));
+  window.dispatchEvent(new CustomEvent("hkn_account_registration_requests_updated"));
+  try {
+    const channel = new BroadcastChannel("hkn_stock_channel");
+    channel.postMessage({ type: "ACCOUNT_REGISTRATION_REJECTED", payload: target });
+    channel.close();
+  } catch {}
+
+  // Bulut KV'ye reddi ilet ve bekle
+  if (typeof window !== "undefined") {
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "account_registration",
+          action: "reject",
+          payload: { requestId, reviewerName, notes },
+        }),
+      });
+    } catch {}
+  }
+
+  return true;
+}
+
+export async function cancelAccountRegistrationRequest(requestId: string): Promise<boolean> {
+  const list = getAccountRegistrationRequests();
+  const updated = list.filter((r) => r.id !== requestId);
+  localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(updated));
+  window.dispatchEvent(new CustomEvent("hkn_account_registration_requests_updated"));
+
+  if (typeof window !== "undefined") {
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "account_registration",
+          action: "cancel",
+          payload: { requestId },
+        }),
+      });
+    } catch {}
+  }
+
+  return true;
+}
+
+export async function syncAccountRegistrationRequestsFromCloud(): Promise<AccountRegistrationRequest[]> {
+  if (typeof window === "undefined") return [];
+  try {
+    const res = await fetch("/api/cloud-sync?type=account_registration", { cache: "no-store" });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        const cloudList: AccountRegistrationRequest[] = json.data;
+        const local = getAccountRegistrationRequests();
+        const map = new Map<string, AccountRegistrationRequest>();
+        for (const r of cloudList) {
+          if (r && r.id) map.set(r.id, r);
+        }
+        for (const l of local) {
+          if (l && l.id && !map.has(l.id)) {
+            map.set(l.id, l);
+          }
+        }
+        const merged = Array.from(map.values()).sort(
+          (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+        );
+        localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent("hkn_account_registration_requests_updated"));
+        return merged;
+      }
+    }
+  } catch {}
+  return getAccountRegistrationRequests();
+}
+

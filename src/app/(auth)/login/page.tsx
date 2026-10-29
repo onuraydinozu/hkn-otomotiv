@@ -21,6 +21,7 @@ import {
   Bell,
   Layout,
   Sparkles,
+  UserPlus,
 } from "lucide-react";
 import { authenticateUser } from "@/lib/app-state";
 import { get2FASettings, verifyTotpCode } from "@/lib/security-service";
@@ -791,6 +792,20 @@ export default function LoginPage() {
                     <div className="flex items-center justify-center gap-2 mt-3.5 text-[11px] font-mono text-slate-500">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       <span>Yönetici & Personel Entegre Girişi</span>
+                    </div>
+
+                    {/* Yeni Hesap Açma Talebi İlet */}
+                    <div className="pt-4 mt-4 border-t border-slate-200/90 text-center">
+                      <p className="text-xs text-slate-500 mb-2 font-sans font-medium">
+                        Şirketiniz veya biriminiz için henüz bir hesabınız yok mu?
+                      </p>
+                      <Link
+                        href="/request-account"
+                        className="w-full py-2.5 px-4 rounded-xl bg-orange-500/10 hover:bg-orange-500/15 text-[#FF5400] hover:text-orange-700 font-bold text-xs uppercase tracking-wider transition-all border border-orange-500/25 flex items-center justify-center gap-2 shadow-xs group cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4 text-[#FF5400] group-hover:scale-110 transition-transform" />
+                        <span>Yeni Hesap Açma Talebi İlet</span>
+                      </Link>
                     </div>
                   </div>
                 </form>
