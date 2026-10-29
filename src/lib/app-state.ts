@@ -740,7 +740,17 @@ export function getPasswordResetRequests(): PasswordResetRequest[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(PASSWORD_RESET_REQUESTS_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const list: PasswordResetRequest[] = raw ? JSON.parse(raw) : [];
+    const filtered = list.filter(
+      (r) =>
+        !r.note?.includes("Test Bildirimi") &&
+        !r.userId?.startsWith("u-sim-") &&
+        !r.userFullName?.includes("Ahmet Usta (Atölye Teknisyeni)")
+    );
+    if (filtered.length !== list.length) {
+      localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(filtered));
+    }
+    return filtered;
   } catch {
     return [];
   }
@@ -979,7 +989,17 @@ export function getAccountRegistrationRequests(): AccountRegistrationRequest[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(ACCOUNT_REGISTRATION_REQUESTS_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const list: AccountRegistrationRequest[] = raw ? JSON.parse(raw) : [];
+    const filtered = list.filter(
+      (r) =>
+        !r.note?.includes("Simülasyon Testi") &&
+        !r.username?.startsWith("murat.usta") &&
+        !r.fullName?.includes("Murat Usta (Atölye Şefi)")
+    );
+    if (filtered.length !== list.length) {
+      localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(filtered));
+    }
+    return filtered;
   } catch {
     return [];
   }

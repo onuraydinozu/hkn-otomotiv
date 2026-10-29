@@ -63,11 +63,29 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, data });
     }
     if (type === "password_reset") {
-      const data = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+      const raw = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+      const data = raw.filter(
+        (r) =>
+          !r.note?.includes("Test Bildirimi") &&
+          !r.userId?.startsWith("u-sim-") &&
+          !r.userFullName?.includes("Ahmet Usta (Atölye Teknisyeni)")
+      );
+      if (data.length !== raw.length) {
+        await writeCloudJson("password_reset_requests.json", data);
+      }
       return NextResponse.json({ success: true, data });
     }
     if (type === "account_registration") {
-      const data = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+      const raw = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+      const data = raw.filter(
+        (r) =>
+          !r.note?.includes("Simülasyon Testi") &&
+          !r.username?.startsWith("murat.usta") &&
+          !r.fullName?.includes("Murat Usta (Atölye Şefi)")
+      );
+      if (data.length !== raw.length) {
+        await writeCloudJson("account_registration_requests.json", data);
+      }
       return NextResponse.json({ success: true, data });
     }
     return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });

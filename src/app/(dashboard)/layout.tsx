@@ -474,50 +474,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   };
 
-  const handleCreateTestRequest = async () => {
-    setIsSyncingCloud(true);
-    try {
-      const simulatedReq = await savePasswordResetRequest({
-        userId: `u-sim-${Date.now()}`,
-        userFullName: "Ahmet Usta (Atölye Teknisyeni)",
-        userEmail: "ahmet.usta",
-        userPhone: "0532 999 88 77",
-        userRoleName: "Atölye Teknisyeni",
-        note: "Test Bildirimi: Parolamı unuttum, geçici şifre tanımlanmasını rica ederim.",
-      });
-      playNotificationChime();
-      setFloatingAlertReq(simulatedReq);
-      setDrawerTab("pending");
-      setPendingFilter("passwords");
-      await handleManualSync();
-    } finally {
-      setIsSyncingCloud(false);
-    }
-  };
-
-  const handleCreateTestAccountRequest = async () => {
-    setIsSyncingCloud(true);
-    try {
-      const simulatedAcc = await saveAccountRegistrationRequest({
-        companyName: "HKN Maslak Yetkili Servis",
-        department: "Atölye & Servis",
-        fullName: "Murat Usta (Atölye Şefi)",
-        phone: "0533 111 22 33",
-        username: `murat.usta.${Math.floor(10 + Math.random() * 90)}`,
-        email: "murat@hknmaslak.com",
-        password: "1",
-        note: "Simülasyon Testi: Maslak servis birimi için yeni kullanıcı hesabı talep ediyorum.",
-      });
-      playNotificationChime();
-      setFloatingAccountReq(simulatedAcc);
-      setDrawerTab("pending");
-      setPendingFilter("accounts");
-      await handleManualSync();
-    } finally {
-      setIsSyncingCloud(false);
-    }
-  };
-
   useEffect(() => {
     let isMounted = true;
     let isSyncing = false;
@@ -878,26 +834,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   </button>
                   <button
                     type="button"
-                    onClick={handleCreateTestAccountRequest}
-                    disabled={isSyncingCloud}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95"
-                    title="Simülasyon Hesap Talebi Gönder"
-                  >
-                    <UserPlus className="w-3.5 h-3.5 text-orange-400" />
-                    <span>Test Hesap</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCreateTestRequest}
-                    disabled={isSyncingCloud}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95"
-                    title="Simülasyon Şifre Talebi Gönder"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-orange-400" />
-                    <span>Test Şifre</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setBellDrawerOpen(false)}
                     className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors ml-0.5 cursor-pointer"
                     title="Kapat"
@@ -985,31 +921,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         <Check className="w-6 h-6 stroke-[2.4]" />
                       </div>
                       <h4 className="text-sm font-bold text-white mb-1">Açık Bekleyen Talep Yok</h4>
-                      <p className="text-xs text-slate-400 leading-relaxed max-w-xs mb-4">
+                      <p className="text-xs text-slate-400 leading-relaxed max-w-xs">
                         {pendingFilter === "accounts"
                           ? "Şu an bekleyen yeni hesap açma başvurusu bulunmuyor."
                           : pendingFilter === "passwords"
                           ? "Şu an bekleyen şifre sıfırlama talebi bulunmuyor."
                           : "Tüm personel hesap açma ve şifre sıfırlama talepleri onaylandı veya şu an açık talep yok."}
                       </p>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleCreateTestAccountRequest}
-                          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
-                        >
-                          <UserPlus className="w-3.5 h-3.5 text-orange-400" />
-                          <span>+ Test Hesap Aç</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCreateTestRequest}
-                          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
-                        >
-                          <KeyRound className="w-3.5 h-3.5 text-orange-400" />
-                          <span>+ Test Şifre Talebi</span>
-                        </button>
-                      </div>
                     </div>
                   ) : (
                     <>
