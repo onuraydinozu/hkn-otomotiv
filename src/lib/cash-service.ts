@@ -60,6 +60,34 @@ export function getCashMovements(): CashMovement[] {
   }
 }
 
+// Bulut (Cloud KV) ile iki yönlü canlı senkronizasyon (Farklı telefonlar ve web)
+export async function syncCashMovementsFromCloud(): Promise<CashMovement[]> {
+  if (typeof window === "undefined") return DEFAULT_MOVEMENTS;
+  try {
+    const res = await fetch(`/api/cloud-sync?type=cash&t=${Date.now()}`, { cache: "no-store" });
+    const json = await res.json();
+    if (json?.success && Array.isArray(json.data)) {
+      const cloudMovements: CashMovement[] = json.data;
+      const local = getCashMovements();
+      const map = new Map<string, CashMovement>();
+      // Önce local, sonra cloud ile güncelle
+      local.forEach((m) => map.set(m.id, m));
+      cloudMovements.forEach((m) => {
+        if (m && m.id) map.set(m.id, m);
+      });
+      const merged = Array.from(map.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
+      return merged;
+    }
+  } catch (e) {
+    console.warn("syncCashMovementsFromCloud error:", e);
+  }
+  return getCashMovements();
+}
+
 export async function recordPayment(params: {
   accountId?: string;
   accountName: string;
@@ -201,6 +229,14 @@ export function deleteCashMovement(id: string, deletedBy: string = "Yönetici"):
     }
 
     window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
+
+    // Buluttan da anında sil
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "cash", action: "delete", payload: { id } }),
+    }).catch(() => {});
+
     return true;
   } catch (e) {
     console.error("Delete cash movement error:", e);
@@ -220,6 +256,14 @@ export function restoreDeletedCashMovement(id: string): boolean {
     localStorage.setItem(DELETED_CASH_KEY, JSON.stringify(logs.filter((l) => l.id !== id)));
 
     window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
+
+    // Buluta geri ekle
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "cash", action: "append", payload: target.movement }),
+    }).catch(() => {});
+
     return true;
   } catch {
     return false;
@@ -286,9 +330,16 @@ function saveAndBroadcast(movement: CashMovement) {
   if (typeof window === "undefined") return;
   try {
     const list = getCashMovements();
-    const updated = [movement, ...list];
+    const updated = [movement, ...list.filter((m) => m.id !== movement.id)];
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent("hkn_cash_updated", { detail: movement }));
+
+    // Anında bulut KV'ye de yaz (Tüm telefonlar ve web için)
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "cash", action: "append", payload: movement }),
+    }).catch(() => {});
   } catch (e) {
     console.error("Cash storage error:", e);
   }

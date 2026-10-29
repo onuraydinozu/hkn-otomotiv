@@ -12,6 +12,9 @@ import {
   deleteCloudAccountAction,
   getCloudTransactionsAction,
   appendCloudTransactionAction,
+  getCloudDeletedAccountsAction,
+  appendCloudDeletedAccountAction,
+  removeCloudDeletedAccountAction,
 } from "@/app/actions/cloudStore";
 
 export interface AccountRecord {
@@ -318,7 +321,10 @@ export function formatShelfLocation(loc?: string, sku?: string, oem?: string): s
   return `D${depoNo}-${koridorHarfi}-${rafNo}-${gozNo}`;
 }
 
-async function fetchCloudSyncApi<T>(type: "parts" | "accounts" | "transactions", fallbackFn: () => Promise<T>): Promise<T> {
+async function fetchCloudSyncApi<T>(
+  type: "parts" | "accounts" | "transactions" | "deleted_accounts" | "cash" | "ledger",
+  fallbackFn: () => Promise<T>
+): Promise<T> {
   if (typeof window !== "undefined") {
     try {
       const res = await fetch(`/api/cloud-sync?type=${type}`, { cache: "no-store" });
@@ -334,7 +340,7 @@ async function fetchCloudSyncApi<T>(type: "parts" | "accounts" | "transactions",
 }
 
 async function postCloudSyncApi(
-  type: "parts" | "accounts" | "transactions",
+  type: "parts" | "accounts" | "transactions" | "deleted_accounts" | "cash" | "ledger",
   action: string,
   payload: any,
   fallbackFn: () => Promise<any>
@@ -454,6 +460,9 @@ export function saveDeletedAccount(record: DeletedAccountRecord) {
     localStorage.setItem(DELETED_ACCOUNTS_KEY, JSON.stringify(next));
     window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
     window.dispatchEvent(new CustomEvent("hkn_accounts_deleted_updated"));
+
+    // Buluta da kaydet (Diğer telefonlarda zombi hesap olarak geri gelmesini engelle)
+    postCloudSyncApi("deleted_accounts", "append", record, () => appendCloudDeletedAccountAction(record)).catch(() => {});
   } catch {}
 }
 
@@ -481,9 +490,31 @@ export function restoreDeletedAccount(accountId: string) {
         created_at: new Date().toISOString().slice(0, 10),
       };
       saveAccountsToLocalCache([...accounts.filter((a) => a.id !== restoredAcc.id), restoredAcc]);
+      postCloudSyncApi("accounts", "upsert", restoredAcc, () => upsertCloudAccountAction(restoredAcc)).catch(() => {});
     }
+
+    // Buluttaki silinenler listesinden de kaldır
+    postCloudSyncApi("deleted_accounts", "remove", { id: accountId }, () => removeCloudDeletedAccountAction(accountId)).catch(() => {});
+
     window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
     window.dispatchEvent(new CustomEvent("hkn_accounts_deleted_updated"));
+  } catch {}
+}
+
+export async function syncDeletedAccountsFromCloud(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const cloudDeleted = await fetchCloudSyncApi("deleted_accounts", getCloudDeletedAccountsAction);
+    if (Array.isArray(cloudDeleted) && cloudDeleted.length > 0) {
+      const local = getDeletedAccountsLog();
+      const map = new Map<string, DeletedAccountRecord>();
+      local.forEach((l) => map.set(l.id, l));
+      cloudDeleted.forEach((c) => {
+        if (c && c.id) map.set(c.id, c);
+      });
+      const merged = Array.from(map.values());
+      localStorage.setItem(DELETED_ACCOUNTS_KEY, JSON.stringify(merged));
+    }
   } catch {}
 }
 
@@ -594,10 +625,10 @@ function mergeAccountLists(...lists: (AccountRecord[] | null | undefined)[]): Ac
   return Array.from(map.values());
 }
 
-export async function getAccounts(): Promise<AccountRecord[]> {
+export async function getAccounts(forceRefresh = false): Promise<AccountRecord[]> {
   const cached = getStoredAccountsCache();
 
-  if (cached && cached.length > 0) {
+  if (!forceRefresh && cached && cached.length > 0) {
     if (typeof window !== "undefined") {
       fetchCloudSyncApi("accounts", getCloudAccountsAction)
         .then((cloudAccounts) => {
@@ -611,6 +642,10 @@ export async function getAccounts(): Promise<AccountRecord[]> {
     }
     return cached;
   }
+
+  try {
+    await syncDeletedAccountsFromCloud();
+  } catch {}
 
   let cloudAccounts: AccountRecord[] = [];
   try {

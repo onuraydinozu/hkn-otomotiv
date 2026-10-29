@@ -116,7 +116,7 @@ export default function CounterAndStockEntryPage() {
   const loadData = async (force = false) => {
     const [fetchedParts, fetchedAccounts] = await Promise.all([
       getPartsWithInventory(force),
-      getAccounts(),
+      getAccounts(force),
     ]);
     if (fetchedParts && fetchedParts.length > 0) {
       setPartsCatalog(fetchedParts);
@@ -159,7 +159,7 @@ export default function CounterAndStockEntryPage() {
     });
 
     const handleAccountsUpdate = async () => {
-      const live = await getAccounts();
+      const live = await getAccounts(true);
       if (live && live.length > 0) {
         setLiveAccounts(live);
       }

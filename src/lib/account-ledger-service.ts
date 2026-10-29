@@ -258,10 +258,17 @@ export function appendCustomLedgerTransaction(tx: LedgerTransaction) {
     const customKey = `hkn_custom_ledger_txs_${tx.accountId}`;
     const saved = localStorage.getItem(customKey);
     const list: LedgerTransaction[] = saved ? JSON.parse(saved) : [];
-    list.push(tx);
-    localStorage.setItem(customKey, JSON.stringify(list));
+    const nextList = [tx, ...list.filter((t) => t.id !== tx.id)];
+    localStorage.setItem(customKey, JSON.stringify(nextList));
     window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId: tx.accountId, tx } }));
     window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+
+    // Bulut (Cloud KV) ile anında senkronize et
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "ledger", action: "append", payload: tx }),
+    }).catch(() => {});
   } catch (e) {
     console.error("Save custom ledger tx error:", e);
   }
@@ -278,6 +285,14 @@ export function deleteCustomLedgerTransaction(accountId: string, txId: string): 
     localStorage.setItem(customKey, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId, txId } }));
     window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+
+    // Buluttan da anında sil
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "ledger", action: "delete", payload: { accountId, txId } }),
+    }).catch(() => {});
+
     return true;
   } catch (e) {
     console.error("Delete custom ledger tx error:", e);
@@ -292,7 +307,65 @@ export function clearCustomLedgerTransactions(accountId: string) {
     localStorage.removeItem(customKey);
     window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId } }));
     window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+
+    // Buluttan da temizle
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "ledger", action: "clear", payload: { accountId } }),
+    }).catch(() => {});
   } catch (e) {
     console.error("Clear custom ledger tx error:", e);
   }
+}
+
+// Buluttaki cari hareketleri yerel cihaza indir ve senkronize et
+export async function syncLedgerTransactionsFromCloud(accountId?: string): Promise<LedgerTransaction[]> {
+  if (typeof window === "undefined") return [];
+  try {
+    const url = accountId
+      ? `/api/cloud-sync?type=ledger&accountId=${encodeURIComponent(accountId)}&t=${Date.now()}`
+      : `/api/cloud-sync?type=ledger&t=${Date.now()}`;
+    const res = await fetch(url, { cache: "no-store" });
+    const json = await res.json();
+    if (json?.success && Array.isArray(json.data)) {
+      const cloudTxs: LedgerTransaction[] = json.data;
+
+      if (accountId) {
+        const customKey = `hkn_custom_ledger_txs_${accountId}`;
+        const local = getCustomLedgerTransactions(accountId);
+        const map = new Map<string, LedgerTransaction>();
+        local.forEach((t) => map.set(t.id, t));
+        cloudTxs.forEach((t) => {
+          if (t.accountId === accountId) map.set(t.id, t);
+        });
+        const merged = Array.from(map.values());
+        localStorage.setItem(customKey, JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: { accountId } }));
+        return merged;
+      } else {
+        const grouped = new Map<string, LedgerTransaction[]>();
+        cloudTxs.forEach((t) => {
+          if (!t.accountId) return;
+          const list = grouped.get(t.accountId) || [];
+          list.push(t);
+          grouped.set(t.accountId, list);
+        });
+        grouped.forEach((txs, accId) => {
+          const customKey = `hkn_custom_ledger_txs_${accId}`;
+          const local = getCustomLedgerTransactions(accId);
+          const map = new Map<string, LedgerTransaction>();
+          local.forEach((t) => map.set(t.id, t));
+          txs.forEach((t) => map.set(t.id, t));
+          const merged = Array.from(map.values());
+          localStorage.setItem(customKey, JSON.stringify(merged));
+        });
+        window.dispatchEvent(new CustomEvent("hkn_ledger_updated", { detail: {} }));
+        return cloudTxs;
+      }
+    }
+  } catch (e) {
+    console.warn("syncLedgerTransactionsFromCloud error:", e);
+  }
+  return accountId ? getCustomLedgerTransactions(accountId) : [];
 }

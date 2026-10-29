@@ -15,6 +15,16 @@ import {
   deleteCloudAccountAction,
   getCloudTransactionsAction,
   appendCloudTransactionAction,
+  getCloudCashMovementsAction,
+  appendCloudCashMovementAction,
+  deleteCloudCashMovementAction,
+  getCloudLedgerTransactionsAction,
+  appendCloudLedgerTransactionAction,
+  deleteCloudLedgerTransactionAction,
+  clearCloudLedgerTransactionsAction,
+  getCloudDeletedAccountsAction,
+  appendCloudDeletedAccountAction,
+  removeCloudDeletedAccountAction,
 } from "@/app/actions/cloudStore";
 import {
   getMergedAttendanceRecords,
@@ -73,6 +83,19 @@ export async function GET(req: NextRequest) {
       if (data.length !== raw.length) {
         await writeCloudJson("password_reset_requests.json", data);
       }
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "cash" || type === "cash_movements") {
+      const data = await getCloudCashMovementsAction();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "ledger" || type === "ledger_transactions") {
+      const accountId = searchParams.get("accountId") || undefined;
+      const data = await getCloudLedgerTransactionsAction(accountId);
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "deleted_accounts") {
+      const data = await getCloudDeletedAccountsAction();
       return NextResponse.json({ success: true, data });
     }
     if (type === "account_registration") {
@@ -256,6 +279,54 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (type === "cash" || type === "cash_movements") {
+      if (action === "append" && payload) {
+        const data = await appendCloudCashMovementAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "delete" && (payload?.id || typeof payload === "string")) {
+        const id = payload?.id || payload;
+        await deleteCloudCashMovementAction(id);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "saveAll" && Array.isArray(payload)) {
+        await writeCloudJson("cash_movements_v2.json", payload);
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "ledger" || type === "ledger_transactions") {
+      if (action === "append" && payload) {
+        const data = await appendCloudLedgerTransactionAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "delete" && (payload?.id || payload?.txId)) {
+        const txId = payload?.id || payload?.txId;
+        const accountId = payload?.accountId;
+        await deleteCloudLedgerTransactionAction(accountId, txId);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "clear" && payload?.accountId) {
+        await clearCloudLedgerTransactionsAction(payload.accountId);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "saveAll" && Array.isArray(payload)) {
+        await writeCloudJson("ledger_transactions_v2.json", payload);
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "deleted_accounts") {
+      if (action === "append" && payload) {
+        await appendCloudDeletedAccountAction(payload);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "remove" && (payload?.id || typeof payload === "string")) {
+        const id = payload?.id || payload;
+        await removeCloudDeletedAccountAction(id);
+        return NextResponse.json({ success: true });
+      }
+    }
     if (type === "account_registration") {
       const currentList = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
 

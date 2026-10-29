@@ -8,6 +8,40 @@ import type { AccountRecord, TransactionHistoryItem } from "@/lib/supabase/db-se
 const PARTS_CLOUD_KEY = "parts_v2.json";
 const ACCOUNTS_CLOUD_KEY = "accounts_v2.json";
 const TRANSACTIONS_CLOUD_KEY = "transactions_v2.json";
+const CASH_MOVEMENTS_CLOUD_KEY = "cash_movements_v2.json";
+const LEDGER_TRANSACTIONS_CLOUD_KEY = "ledger_transactions_v2.json";
+const DELETED_ACCOUNTS_CLOUD_KEY = "deleted_accounts_v2.json";
+
+export interface CashMovementRecord {
+  id: string;
+  type: "ODEME_EKLE" | "GUN_SONU" | "BAKIYE_DUS" | "DUKKAN_MASRAFI";
+  title: string;
+  amount: number;
+  paymentMethod?: "NAKIT" | "KART" | "HAVALE";
+  accountId?: string;
+  accountName?: string;
+  category?: string;
+  description: string;
+  createdAt: string;
+  time: string;
+  createdBy?: string;
+}
+
+export interface LedgerTransactionRecord {
+  id: string;
+  accountId: string;
+  date: string;
+  time: string;
+  type: "SATIS" | "TAHSILAT" | "ODEME" | "BAKIYE_DUSUMU" | "CARI_SIFIRLAMA" | "DEVIR";
+  title: string;
+  description: string;
+  documentNo: string;
+  debit: number;
+  credit: number;
+  balanceAfter: number;
+  paymentMethod?: "NAKIT" | "KART" | "HAVALE" | "CARI";
+  authorizedBy?: string;
+}
 
 const INITIAL_CLOUD_ACCOUNTS: AccountRecord[] = [
   {
@@ -234,13 +268,16 @@ export async function saveCloudAccountsAction(accounts: AccountRecord[]): Promis
 export async function upsertCloudAccountAction(account: AccountRecord): Promise<AccountRecord[]> {
   try {
     const current = await getCloudAccountsAction();
-    const existsIdx = current.findIndex(
-      (a) => a.id === account.id || a.code === account.code
-    );
+    const existsIdx = current.findIndex((a) => {
+      if (account.id && a.id === account.id) return true;
+      if (account.code && a.code && account.code.trim().toUpperCase() === a.code.trim().toUpperCase()) return true;
+      if (account.name && a.name && account.name.trim().toLowerCase() === a.name.trim().toLowerCase()) return true;
+      return false;
+    });
     let next: AccountRecord[];
     if (existsIdx >= 0) {
       next = [...current];
-      next[existsIdx] = { ...next[existsIdx], ...account };
+      next[existsIdx] = { ...next[existsIdx], ...account, last_movement_at: new Date().toISOString() };
     } else {
       next = [account, ...current];
     }
@@ -288,5 +325,150 @@ export async function appendCloudTransactionAction(
     return next;
   } catch {
     return [item];
+  }
+}
+
+// ─── 4. KASA HAREKETLERİ (CLOUD KV) ──────────────────────────────────────────
+const INITIAL_CLOUD_CASH_MOVEMENTS: CashMovementRecord[] = [
+  {
+    id: "cm-1",
+    type: "ODEME_EKLE",
+    title: "Cari Tahsilat",
+    amount: 3500,
+    paymentMethod: "NAKIT",
+    accountName: "Özkan Kardeşler Mekanik",
+    description: "Ön fren balatası ve yağ değişimi tahsilatı",
+    createdAt: new Date().toISOString(),
+    time: "10:15",
+  },
+  {
+    id: "cm-2",
+    type: "DUKKAN_MASRAFI",
+    title: "Dükkan Masrafı",
+    amount: 280,
+    paymentMethod: "NAKIT",
+    category: "Yemek",
+    description: "Öğle yemeği (4 porsiyon döner)",
+    createdAt: new Date().toISOString(),
+    time: "12:40",
+  },
+];
+
+export async function getCloudCashMovementsAction(): Promise<CashMovementRecord[]> {
+  try {
+    const list = await readCloudJson<CashMovementRecord[]>(CASH_MOVEMENTS_CLOUD_KEY, INITIAL_CLOUD_CASH_MOVEMENTS);
+    if (!Array.isArray(list)) return INITIAL_CLOUD_CASH_MOVEMENTS;
+    return list;
+  } catch {
+    return INITIAL_CLOUD_CASH_MOVEMENTS;
+  }
+}
+
+export async function appendCloudCashMovementAction(movement: CashMovementRecord): Promise<CashMovementRecord[]> {
+  try {
+    const current = await getCloudCashMovementsAction();
+    const next = [movement, ...current.filter((m) => m.id !== movement.id)].slice(0, 500);
+    await writeCloudJson(CASH_MOVEMENTS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return [movement];
+  }
+}
+
+export async function deleteCloudCashMovementAction(id: string): Promise<boolean> {
+  try {
+    const current = await getCloudCashMovementsAction();
+    const next = current.filter((m) => m.id !== id);
+    await writeCloudJson(CASH_MOVEMENTS_CLOUD_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── 5. CARİ HAREKET EKSTRESİ (LEDGER TRANSACTIONS - CLOUD KV) ─────────────────
+export async function getCloudLedgerTransactionsAction(accountId?: string): Promise<LedgerTransactionRecord[]> {
+  try {
+    const list = await readCloudJson<LedgerTransactionRecord[]>(LEDGER_TRANSACTIONS_CLOUD_KEY, []);
+    if (!Array.isArray(list)) return [];
+    if (accountId) {
+      return list.filter((t) => t.accountId === accountId);
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function appendCloudLedgerTransactionAction(tx: LedgerTransactionRecord): Promise<LedgerTransactionRecord[]> {
+  try {
+    const current = await getCloudLedgerTransactionsAction();
+    const next = [tx, ...current.filter((t) => t.id !== tx.id)].slice(0, 2000);
+    await writeCloudJson(LEDGER_TRANSACTIONS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return [tx];
+  }
+}
+
+export async function deleteCloudLedgerTransactionAction(
+  accountIdOrTxId: string,
+  maybeTxId?: string
+): Promise<boolean> {
+  try {
+    const current = await getCloudLedgerTransactionsAction();
+    const next = current.filter((t) => {
+      if (maybeTxId) {
+        return !(t.accountId === accountIdOrTxId && t.id === maybeTxId);
+      }
+      return t.id !== accountIdOrTxId;
+    });
+    await writeCloudJson(LEDGER_TRANSACTIONS_CLOUD_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearCloudLedgerTransactionsAction(accountId: string): Promise<boolean> {
+  try {
+    const current = await getCloudLedgerTransactionsAction();
+    const next = current.filter((t) => t.accountId !== accountId);
+    await writeCloudJson(LEDGER_TRANSACTIONS_CLOUD_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── 6. SİLİNEN CARİLER (DELETED ACCOUNTS - CLOUD KV) ─────────────────────────
+export async function getCloudDeletedAccountsAction(): Promise<any[]> {
+  try {
+    const list = await readCloudJson<any[]>(DELETED_ACCOUNTS_CLOUD_KEY, []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function appendCloudDeletedAccountAction(record: any): Promise<boolean> {
+  try {
+    const current = await getCloudDeletedAccountsAction();
+    const next = [record, ...current.filter((r) => r.id !== record.id)].slice(0, 200);
+    await writeCloudJson(DELETED_ACCOUNTS_CLOUD_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function removeCloudDeletedAccountAction(accountId: string): Promise<boolean> {
+  try {
+    const current = await getCloudDeletedAccountsAction();
+    const next = current.filter((r) => r.id !== accountId && r.code !== accountId);
+    await writeCloudJson(DELETED_ACCOUNTS_CLOUD_KEY, next);
+    return true;
+  } catch {
+    return false;
   }
 }

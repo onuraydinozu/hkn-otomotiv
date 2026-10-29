@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import {
   getCashMovements,
+  syncCashMovementsFromCloud,
   recordPayment,
   recordDailyClosing,
   recordBalanceDeduction,
@@ -94,29 +95,55 @@ export default function StaffCashDeskPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   const refreshMovements = () => {
     setMovements(getCashMovements());
     setDeletedMovementsLog(getDeletedCashMovementsLog());
   };
 
-  const loadAccounts = () => {
-    getAccounts().then((data) => {
+  const loadAccounts = (force = false) => {
+    getAccounts(force).then((data) => {
       if (data) setAccounts(data);
     });
+  };
+
+  const handleManualCloudRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await syncCashMovementsFromCloud();
+      await loadAccounts(true);
+      showToast("Kasa hareketleri ve cariler buluttan güncellendi.");
+    } catch {
+      showToast("Bulut senkronizasyonunda hata oluştu.");
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   useEffect(() => {
     refreshMovements();
     loadAccounts();
+    syncCashMovementsFromCloud();
 
     const cashHandler = () => refreshMovements();
     const accountsHandler = () => loadAccounts();
 
     window.addEventListener("hkn_cash_updated", cashHandler);
     window.addEventListener("hkn_accounts_updated", accountsHandler);
+
+    // Canlı 4 saniyede bir bulut senkronizasyonu (Diğer telefonlardaki işlemler)
+    const pollTimer = setInterval(async () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        await syncCashMovementsFromCloud();
+        await loadAccounts(true);
+      }
+    }, 4000);
+
     return () => {
       window.removeEventListener("hkn_cash_updated", cashHandler);
       window.removeEventListener("hkn_accounts_updated", accountsHandler);
+      clearInterval(pollTimer);
     };
   }, []);
 
@@ -365,6 +392,18 @@ export default function StaffCashDeskPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isRefreshing}
+            onClick={handleManualCloudRefresh}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm"
+            title="Tüm telefonlardaki kasa hareketlerini ve cari hesapları buluttan anında yeniler"
+          >
+            <RotateCcw className={`w-4 h-4 text-sky-600 ${isRefreshing ? "animate-spin" : ""}`} />
+            <span>{isRefreshing ? "Senkronize Ediliyor..." : "Buluttan Yenile"}</span>
+          </Button>
+
           <Button
             type="button"
             variant="outline"

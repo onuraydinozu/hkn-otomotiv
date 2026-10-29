@@ -12,6 +12,7 @@ import {
   getDeletedAccountsLog,
   restoreDeletedAccount,
   DeletedAccountRecord,
+  syncDeletedAccountsFromCloud,
 } from "@/lib/supabase/db-service";
 import { 
   recordBalanceDeduction, 
@@ -21,6 +22,7 @@ import {
   generate5YearLedger, 
   appendCustomLedgerTransaction, 
   deleteCustomLedgerTransaction,
+  syncLedgerTransactionsFromCloud,
   LedgerTransaction, 
   YearSummary, 
   MonthSummary 
@@ -76,13 +78,14 @@ interface AccountItem {
 export default function AdminAccountsPage() {
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("ALL");
 
   // Supabase canlı carileri çek (önce cache, sonra gerçek veri)
-  const loadLiveAccounts = async () => {
-    const live = await getAccounts();
+  const loadLiveAccounts = async (force = false) => {
+    const live = await getAccounts(force);
     if (live && live.length > 0) {
       const formatted: AccountItem[] = live.map((a) => ({
         id: a.id,
@@ -101,8 +104,24 @@ export default function AdminAccountsPage() {
     setIsLoading(false);
   };
 
+  const handleManualCloudRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await syncDeletedAccountsFromCloud();
+      await syncLedgerTransactionsFromCloud();
+      await loadLiveAccounts(true);
+      showToast("Buluttan tüm cariler ve hareketler başarıyla senkronize edildi.");
+    } catch {
+      showToast("Bulut senkronizasyonunda hata oluştu.");
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     loadLiveAccounts();
+    syncLedgerTransactionsFromCloud();
+    syncDeletedAccountsFromCloud();
 
     const handleUpdate = () => {
       loadLiveAccounts();
@@ -120,7 +139,8 @@ export default function AdminAccountsPage() {
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        loadLiveAccounts();
+        loadLiveAccounts(true);
+        syncLedgerTransactionsFromCloud();
       }
     };
 
@@ -130,9 +150,11 @@ export default function AdminAccountsPage() {
     window.addEventListener("focus", handleUpdate);
     document.addEventListener("visibilitychange", handleVisibility);
 
-    const pollTimer = setInterval(() => {
+    // Canlı 4 saniyede bir bulut senkronizasyonu
+    const pollTimer = setInterval(async () => {
       if (typeof document !== "undefined" && !document.hidden) {
-        loadLiveAccounts();
+        await syncLedgerTransactionsFromCloud();
+        await loadLiveAccounts(true);
       }
     }, 4000);
 
@@ -178,6 +200,13 @@ export default function AdminAccountsPage() {
       window.removeEventListener("hkn_accounts_deleted_updated", handleDeletedUpdate);
     };
   }, []);
+
+  // Ekstre modalı açıldığında ilgili carinin buluttaki hareketlerini de tazele
+  useEffect(() => {
+    if (calendarModalAccount) {
+      syncLedgerTransactionsFromCloud(calendarModalAccount.id);
+    }
+  }, [calendarModalAccount]);
 
   // Form stateleri
   const [newAcc, setNewAcc] = useState({
@@ -750,6 +779,18 @@ export default function AdminAccountsPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isRefreshing}
+            onClick={handleManualCloudRefresh}
+            className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-white/80 hover:bg-white border-slate-200 text-slate-700 shadow-sm"
+            title="Tüm telefonlardaki cari bakiyeleri ve hareketleri buluttan anında yeniler"
+          >
+            <RotateCcw className={`w-4 h-4 text-sky-600 ${isRefreshing ? "animate-spin" : ""}`} />
+            <span>{isRefreshing ? "Senkronize Ediliyor..." : "Buluttan Yenile"}</span>
+          </Button>
+
           <Button
             type="button"
             variant="outline"
