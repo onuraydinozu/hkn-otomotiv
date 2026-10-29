@@ -24,6 +24,7 @@ import {
   XCircle,
   Shield,
   HelpCircle,
+  MessageSquare,
 } from "lucide-react";
 import {
   getSystemUsers,
@@ -488,7 +489,7 @@ export default function ForgotPasswordPage() {
                       onChange={(e) => setIdentifier(e.target.value)}
                       placeholder="Kullanıcı adı veya e-posta adresi"
                       autoFocus
-                      className="w-full h-12 px-4 rounded-2xl bg-slate-50 border border-slate-200 focus:border-[#FF5400] focus:bg-white text-sm font-semibold text-slate-900 outline-none transition-all"
+                      className="w-full h-13 px-4 rounded-2xl bg-white border-2 border-slate-300 focus:border-[#FF5400] focus:ring-4 focus:ring-orange-500/15 text-sm font-semibold text-slate-900 outline-none transition-all shadow-xs"
                     />
                   </div>
 
@@ -502,7 +503,7 @@ export default function ForgotPasswordPage() {
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-12 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-xs tracking-wider uppercase transition-all shadow-lg active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-50"
+                    className="w-full h-13 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-black text-xs tracking-wider uppercase transition-all shadow-xl active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <>
@@ -518,49 +519,88 @@ export default function ForgotPasswordPage() {
                   </button>
                 </form>
               ) : (
-                <div className="space-y-5 animate-in fade-in">
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <div>
-                      <div className="text-xs text-slate-400 font-bold uppercase tracking-wider">
-                        Eşleşen Personel
+                <div className="space-y-4 animate-in fade-in">
+                  {/* Eşleşen Personel Kartı */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-orange-50/70 via-white to-slate-50 border-2 border-orange-200/90 shadow-sm flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-[#FF5400]/10 border border-[#FF5400]/25 flex items-center justify-center text-[#FF5400] font-black text-sm shrink-0">
+                        {matchedUser.fullName
+                          .split(" ")
+                          .map((n) => n[0])
+                          .slice(0, 2)
+                          .join("")
+                          .toUpperCase()}
                       </div>
-                      <div className="text-base font-black text-slate-900">
-                        {matchedUser.fullName}
-                      </div>
-                      <div className="text-xs text-slate-500 font-medium">
-                        {matchedUser.roleName} • @{matchedUser.email}
+                      <div>
+                        <div className="text-[10px] text-orange-600 font-extrabold uppercase tracking-wider flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          <span>Doğrulanan Personel Hesabı</span>
+                        </div>
+                        <div className="text-sm font-black text-slate-900 tracking-tight">
+                          {matchedUser.fullName}
+                        </div>
+                        <div className="text-xs text-slate-500 font-medium">
+                          {matchedUser.roleName} • <span className="font-mono text-slate-700 font-semibold">@{matchedUser.email}</span>
+                        </div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setMatchedUser(null)}
-                      className="text-xs text-orange-600 hover:underline font-bold"
+                      className="px-3 py-1.5 rounded-xl text-xs text-orange-600 hover:text-white hover:bg-[#FF5400] border border-orange-300 font-bold transition-all cursor-pointer shadow-2xs"
                     >
                       Değiştir
                     </button>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                      YÖNETİCİYE İLETİLECEK NOT (İSTEĞE BAĞLI)
-                    </label>
-                    <input
-                      type="text"
-                      value={requestNote}
-                      onChange={(e) => setRequestNote(e.target.value)}
-                      placeholder="Yöneticiye iletmek istediğiniz notu yazabilirsiniz..."
-                      className="w-full h-12 px-4 rounded-2xl bg-slate-50 border border-slate-200 focus:border-[#FF5400] focus:bg-white text-xs font-medium text-slate-900 outline-none transition-all"
-                    />
+                  {/* Yöneticiye İletilecek Talep Notu */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <MessageSquare className="w-4 h-4 text-[#FF5400]" />
+                        <span>Yöneticiye İletilecek Not</span>
+                      </label>
+                      <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                        İsteğe Bağlı
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <textarea
+                        rows={2}
+                        value={requestNote}
+                        onChange={(e) => setRequestNote(e.target.value)}
+                        placeholder="Yöneticinize iletmek istediğiniz açıklama veya talep notunu buraya yazabilirsiniz..."
+                        className="w-full p-3.5 rounded-2xl bg-white border-2 border-slate-300 focus:border-[#FF5400] focus:ring-4 focus:ring-orange-500/15 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none transition-all resize-none shadow-xs"
+                      />
+                    </div>
                   </div>
 
+                  {/* Güvence Rozeti */}
+                  <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-950 text-xs font-medium flex items-center gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-[#FF5400] shrink-0" />
+                    <span>
+                      Talebiniz iletildiğinde sistem yöneticisinin ekranına <strong>anlık onay bildirimi</strong> düşecektir.
+                    </span>
+                  </div>
+
+                  {/* Güçlü ve Aktif Gönder Butonu */}
                   <button
                     type="button"
                     onClick={handleSendResetRequest}
                     disabled={loading}
-                    className="w-full h-13 rounded-2xl bg-[#FF5400] hover:bg-orange-600 text-white font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-orange-500/25 active:scale-[0.99] flex items-center justify-center gap-2"
+                    className="w-full h-14 rounded-2xl bg-gradient-to-r from-[#FF5400] via-[#ff6a1a] to-[#FF5400] hover:brightness-105 active:scale-[0.99] text-white font-black text-sm uppercase tracking-wider transition-all shadow-xl shadow-orange-500/35 hover:shadow-orange-500/50 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Send className="w-4 h-4 text-white" />
-                    <span>Yöneticiye Sıfırlama Talebi Gönder</span>
+                    {loading ? (
+                      <>
+                        <RefreshCw className="w-5 h-5 animate-spin text-white" />
+                        <span>Talep İletiliyor...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-5 h-5 text-white" />
+                        <span>Yöneticiye Sıfırlama Talebi Gönder</span>
+                      </>
+                    )}
                   </button>
 
                   <div className="pt-2 text-center">
