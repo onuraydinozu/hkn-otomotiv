@@ -100,13 +100,20 @@ export default function ForgotPasswordPage() {
     if (viewMode !== "WAITING" || !activeRequest) return;
 
     let isSubscribed = true;
+    let isChecking = false;
 
-    const checkRequestStatus = async () => {
-      try {
-        // Cihazlar arası bulut senkronizasyonu (Yönetici başka cihazdan onaylasa bile anında yakalar)
-        await syncPasswordResetRequestsFromCloud();
-      } catch {}
+    const checkRequestStatus = async (fetchFromCloud: boolean = true) => {
+      if (isChecking) return;
+      isChecking = true;
 
+      if (fetchFromCloud) {
+        try {
+          // Cihazlar arası bulut senkronizasyonu
+          await syncPasswordResetRequestsFromCloud();
+        } catch {}
+      }
+
+      isChecking = false;
       if (!isSubscribed) return;
 
       const allReqs = getPasswordResetRequests();
@@ -133,12 +140,15 @@ export default function ForgotPasswordPage() {
     };
 
     // İlk kontrol
-    checkRequestStatus();
+    checkRequestStatus(true);
 
-    // 1.5 saniyede bir bulut kontrolü
-    const interval = setInterval(checkRequestStatus, 1500);
+    // 4 saniyede bir bulut kontrolü (aşırı istek / DDoS engelleme korumalı)
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      checkRequestStatus(true);
+    }, 4000);
 
-    // Sekmeler ve pencereler arası anlık olay dinleyicisi
+    // Sekmeler ve pencereler arası anlık olay dinleyicisi (0ms yerel tepki)
     let channel: BroadcastChannel | null = null;
     try {
       channel = new BroadcastChannel("hkn_stock_channel");
@@ -147,12 +157,12 @@ export default function ForgotPasswordPage() {
           event.data?.type === "PASSWORD_RESET_APPROVED" ||
           event.data?.type === "PASSWORD_RESET_REJECTED"
         ) {
-          checkRequestStatus();
+          checkRequestStatus(false);
         }
       };
     } catch {}
 
-    const handleCustomUpdate = () => checkRequestStatus();
+    const handleCustomUpdate = () => checkRequestStatus(false);
     window.addEventListener("hkn_password_reset_requests_updated", handleCustomUpdate);
 
     return () => {

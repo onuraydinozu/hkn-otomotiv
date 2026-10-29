@@ -14,7 +14,10 @@ export async function updateSession(request: NextRequest) {
     const isAuthenticated = Boolean(demoRole);
     const activeRole = demoRole || "staff";
 
-    const isAuthRoute = path === "/login" || path === "/forgot-password";
+    const isAuthRoute =
+      path === "/login" ||
+      path === "/forgot-password" ||
+      path === "/request-account";
     if (!isAuthenticated && !isAuthRoute) {
       url.pathname = "/login";
       if (path !== "/") {

@@ -88,12 +88,19 @@ export default function RequestAccountPage() {
     if (viewMode !== "WAITING" || !activeRequest) return;
 
     let isSubscribed = true;
+    let isChecking = false;
 
-    const checkRequestStatus = async () => {
-      try {
-        await syncAccountRegistrationRequestsFromCloud();
-      } catch {}
+    const checkRequestStatus = async (fetchFromCloud: boolean = true) => {
+      if (isChecking) return;
+      isChecking = true;
 
+      if (fetchFromCloud) {
+        try {
+          await syncAccountRegistrationRequestsFromCloud();
+        } catch {}
+      }
+
+      isChecking = false;
       if (!isSubscribed) return;
 
       const allReqs = getAccountRegistrationRequests();
@@ -119,8 +126,11 @@ export default function RequestAccountPage() {
       }
     };
 
-    checkRequestStatus();
-    const interval = setInterval(checkRequestStatus, 1500);
+    checkRequestStatus(true);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      checkRequestStatus(true);
+    }, 4000);
 
     let channel: BroadcastChannel | null = null;
     try {
@@ -130,12 +140,12 @@ export default function RequestAccountPage() {
           event.data?.type === "ACCOUNT_REGISTRATION_APPROVED" ||
           event.data?.type === "ACCOUNT_REGISTRATION_REJECTED"
         ) {
-          checkRequestStatus();
+          checkRequestStatus(false);
         }
       };
     } catch {}
 
-    const handleCustomUpdate = () => checkRequestStatus();
+    const handleCustomUpdate = () => checkRequestStatus(false);
     window.addEventListener("hkn_account_registration_requests_updated", handleCustomUpdate);
 
     return () => {

@@ -929,8 +929,10 @@ export async function syncPasswordResetRequestsFromCloud(): Promise<PasswordRese
         const merged = Array.from(map.values()).sort(
           (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
         );
-        localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(merged));
-        window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
+        const serialized = JSON.stringify(merged);
+        if (localStorage.getItem(PASSWORD_RESET_REQUESTS_KEY) !== serialized) {
+          localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, serialized);
+        }
         return merged;
       }
     }
@@ -1163,8 +1165,10 @@ export async function syncAccountRegistrationRequestsFromCloud(): Promise<Accoun
         const merged = Array.from(map.values()).sort(
           (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
         );
-        localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(merged));
-        window.dispatchEvent(new CustomEvent("hkn_account_registration_requests_updated"));
+        const serialized = JSON.stringify(merged);
+        if (localStorage.getItem(ACCOUNT_REGISTRATION_REQUESTS_KEY) !== serialized) {
+          localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, serialized);
+        }
         return merged;
       }
     }

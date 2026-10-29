@@ -250,9 +250,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const isManager =
     userRole === "admin" ||
+    readRoleCookie() === "admin" ||
     permissions?.users === true ||
     userInitials === "OA" ||
     userInitials === "HA" ||
+    readUserCookie() === "OA" ||
+    readUserCookie() === "HA" ||
     pathname.startsWith("/admin");
 
   useEffect(() => {
@@ -517,8 +520,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     let isMounted = true;
+    let isSyncing = false;
 
     const syncPending = async (shouldAlertNew: boolean = true) => {
+      if (isSyncing) return;
+      isSyncing = true;
+
       let pwdList: PasswordResetRequest[] = [];
       try {
         pwdList = await syncPasswordResetRequestsFromCloud();
@@ -532,6 +539,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       } catch {
         accList = getAccountRegistrationRequests();
       }
+      isSyncing = false;
       if (!isMounted) return;
 
       setAllRequests(pwdList);
@@ -566,12 +574,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     syncPending(false);
 
-    // Buluttan periyodik yoklama (2.5 saniyede bir kesintisiz canlı takip)
+    // Buluttan periyodik yoklama (DDoS koruması ve kararlı bağlantı için 8 saniyede bir)
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       syncPending(true);
-    }, 2500);
+    }, 8000);
 
-    const handleLocalUpdate = () => syncPending(true);
+    const handleLocalUpdate = () => {
+      // LocalStorage değiştiğinde hemen yerel veriden güncelle (0ms ağ gecikmesiz)
+      const localPwd = getPasswordResetRequests();
+      const localAcc = getAccountRegistrationRequests();
+      setAllRequests(localPwd);
+      setPendingRequests(localPwd.filter((r) => r.status === "PENDING"));
+      setPendingPasswordResetCount(localPwd.filter((r) => r.status === "PENDING").length);
+      setAllAccountRequests(localAcc);
+      setPendingAccountRequests(localAcc.filter((r) => r.status === "PENDING"));
+      setPendingAccountCount(localAcc.filter((r) => r.status === "PENDING").length);
+    };
+
     window.addEventListener("hkn_password_reset_requests_updated", handleLocalUpdate);
     window.addEventListener("hkn_account_registration_requests_updated", handleLocalUpdate);
     window.addEventListener("storage", handleLocalUpdate);
@@ -589,6 +609,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             e.data?.type === "ACCOUNT_REGISTRATION_APPROVED" ||
             e.data?.type === "ACCOUNT_REGISTRATION_REJECTED"
           ) {
+            handleLocalUpdate();
             syncPending(true);
           }
         };
