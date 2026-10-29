@@ -54,6 +54,7 @@ import {
   savePasswordResetRequest,
   syncPasswordResetRequestsFromCloud,
   approvePasswordResetRequest,
+  rejectPasswordResetRequest,
 } from "@/lib/app-state";
 import { getActiveUserName } from "@/lib/audit-service";
 import { pingSupabaseDatabase, DatabasePingResult } from "@/lib/supabase/db-service";
@@ -564,6 +565,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   };
 
+  const handleQuickReject = async (req: PasswordResetRequest, reason?: string) => {
+    try {
+      const activeAdmin = getActiveUserName() || "Yönetici";
+      const rejectNote = reason || "Yönetici tarafından talep uygun görülmeyerek reddedildi.";
+      await rejectPasswordResetRequest(req.id, activeAdmin, rejectNote);
+
+      setQuickSuccessNotice(`"${req.userFullName}" talebi reddedildi.`);
+      setFloatingAlertReq(null);
+      setQuickApproveReq(null);
+
+      // Listeyi buluttan hemen tazele
+      const fresh = await syncPasswordResetRequestsFromCloud();
+      setAllRequests(fresh);
+      const pendings = fresh.filter((r) => r.status === "PENDING");
+      setPendingRequests(pendings);
+      setPendingPasswordResetCount(pendings.length);
+      setDrawerTab("history");
+
+      setTimeout(() => setQuickSuccessNotice(null), 5000);
+    } catch {
+      alert("Şifre sıfırlama reddedilirken bir hata oluştu.");
+    }
+  };
+
   // ─── SUPABASE / VERİTABANI CANLILIK & PİNG TAKİBİ ─────────────────────────
   const [dbHealth, setDbHealth] = useState<DatabasePingResult>({
     isOnline: true,
@@ -832,6 +857,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                           <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                           Hemen Onayla
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickReject(req)}
+                          className="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                          title="Talebi Reddet"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Reddet
+                        </button>
                         <Link
                           href="/admin/users"
                           onClick={() => setBellDrawerOpen(false)}
@@ -1021,6 +1055,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Check className="w-3.5 h-3.5" />
               Hemen Onayla
             </button>
+            <button
+              type="button"
+              onClick={() => handleQuickReject(floatingAlertReq)}
+              className="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+              title="Talebi Reddet"
+            >
+              <X className="w-3.5 h-3.5" />
+              Reddet
+            </button>
             <Link
               href="/admin/users"
               onClick={() => {
@@ -1110,12 +1153,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
             </div>
 
-            <div className="flex items-center gap-3 pt-4 border-t border-slate-800">
+            <div className="flex items-center gap-2 pt-4 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={isQuickApproving}
+                onClick={() => {
+                  if (quickApproveReq) {
+                    handleQuickReject(quickApproveReq);
+                  }
+                }}
+                className="py-2.5 px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                title="Talebi Reddet"
+              >
+                <X className="w-3.5 h-3.5" />
+                Reddet
+              </button>
               <button
                 type="button"
                 disabled={isQuickApproving}
                 onClick={() => setQuickApproveReq(null)}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
+                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
               >
                 Vazgeç
               </button>
@@ -1130,7 +1187,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 ) : (
                   <>
                     <Check className="w-4 h-4 stroke-[2.5]" />
-                    <span>Onayla ve Şifreyi Kaydet</span>
+                    <span>Onayla ve Kaydet</span>
                   </>
                 )}
               </button>

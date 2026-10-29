@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
 
       if (action === "request" && payload) {
         const filtered = currentList.filter(
-          (r: any) => !(r.userId === payload.userId && r.status === "PENDING")
+          (r: any) => !(r.userId === payload.userId && (r.status === "PENDING" || r.status === "REJECTED"))
         );
         const updated = [payload, ...filtered];
         await writeCloudJson("password_reset_requests.json", updated);

@@ -757,7 +757,9 @@ export async function savePasswordResetRequest(
   };
 
   const existing = getPasswordResetRequests();
-  const filtered = existing.filter((r) => !(r.userId === req.userId && r.status === "PENDING"));
+  const filtered = existing.filter(
+    (r) => !(r.userId === req.userId && (r.status === "PENDING" || r.status === "REJECTED"))
+  );
   const updated = [newReq, ...filtered];
   localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
 
@@ -841,11 +843,11 @@ export async function approvePasswordResetRequest(
   return true;
 }
 
-export function rejectPasswordResetRequest(
+export async function rejectPasswordResetRequest(
   requestId: string,
   reviewerName: string,
   notes?: string
-): boolean {
+): Promise<boolean> {
   const list = getPasswordResetRequests();
   const target = list.find((r) => r.id === requestId);
   if (!target) return false;
@@ -863,38 +865,42 @@ export function rejectPasswordResetRequest(
     channel.close();
   } catch {}
 
-  // Bulut KV'ye reddi ilet
+  // Bulut KV'ye reddi ilet ve yanıtı bekle
   if (typeof window !== "undefined") {
-    fetch("/api/cloud-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "password_reset",
-        action: "reject",
-        payload: { requestId, reviewerName, notes },
-      }),
-    }).catch(() => {});
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "password_reset",
+          action: "reject",
+          payload: { requestId, reviewerName, notes },
+        }),
+      });
+    } catch {}
   }
 
   return true;
 }
 
-export function cancelPasswordResetRequest(requestId: string): boolean {
+export async function cancelPasswordResetRequest(requestId: string): Promise<boolean> {
   const list = getPasswordResetRequests();
   const updated = list.filter((r) => r.id !== requestId);
   localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(updated));
   window.dispatchEvent(new CustomEvent("hkn_password_reset_requests_updated"));
 
   if (typeof window !== "undefined") {
-    fetch("/api/cloud-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "password_reset",
-        action: "cancel",
-        payload: { requestId },
-      }),
-    }).catch(() => {});
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "password_reset",
+          action: "cancel",
+          payload: { requestId },
+        }),
+      });
+    } catch {}
   }
 
   return true;

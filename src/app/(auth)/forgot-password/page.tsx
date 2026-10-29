@@ -44,8 +44,9 @@ export default function ForgotPasswordPage() {
   // "IDENTIFY": Personel/kullanıcı adını girme
   // "WAITING": Yönetici onayını bekleme ekranı (Canlı takip)
   // "APPROVED": Yönetici onayladı, geçici şifre hazır veya yeni şifre belirleme
+  // "REJECTED": Yönetici talebi reddetti, gerekçe ve alternatif seçenekler
   // "PIN_FALLBACK": Alternatif olarak Plaza PIN kodu ile anında sıfırlama
-  const [viewMode, setViewMode] = useState<"IDENTIFY" | "WAITING" | "APPROVED" | "PIN_FALLBACK">("IDENTIFY");
+  const [viewMode, setViewMode] = useState<"IDENTIFY" | "WAITING" | "APPROVED" | "REJECTED" | "PIN_FALLBACK">("IDENTIFY");
 
   // Kullanıcı State'leri
   const [identifier, setIdentifier] = useState("");
@@ -77,7 +78,7 @@ export default function ForgotPasswordPage() {
     visible: boolean;
     title: string;
     body: string;
-    type: "info" | "success" | "key";
+    type: "info" | "success" | "key" | "error";
   }>({
     visible: false,
     title: "",
@@ -86,7 +87,7 @@ export default function ForgotPasswordPage() {
   });
   const hudTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const showHud = (title: string, body: string, type: "info" | "success" | "key" = "info") => {
+  const showHud = (title: string, body: string, type: "info" | "success" | "key" | "error" = "info") => {
     if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
     setHud({ visible: true, title, body, type });
     hudTimeoutRef.current = setTimeout(() => {
@@ -121,12 +122,12 @@ export default function ForgotPasswordPage() {
             "success"
           );
         } else if (current.status === "REJECTED") {
-          setError(
-            `Şifre sıfırlama talebiniz yönetici tarafından reddedildi.${
-              current.reviewNotes ? ` (Açıklama: ${current.reviewNotes})` : ""
-            } Lütfen şirket yöneticiniz ile iletişime geçiniz.`
+          setViewMode("REJECTED");
+          showHud(
+            "TALEP ONAYLANMADI",
+            `Şifre sıfırlama talebiniz yönetici (${current.reviewedBy || "Plaza Yöneticisi"}) tarafından reddedildi.`,
+            "error"
           );
-          setViewMode("IDENTIFY");
         }
       }
     };
@@ -234,6 +235,18 @@ export default function ForgotPasswordPage() {
           "ONAYLANMIŞ ŞİFRE HAZIR",
           `Yönetici (${latestReq.reviewedBy || "Plaza Yöneticisi"}) tarafından atanmış geçici şifreniz hazır.`,
           "success"
+        );
+      } else if (
+        latestReq &&
+        latestReq.status === "REJECTED" &&
+        Date.now() - new Date(latestReq.reviewedAt || latestReq.requestedAt).getTime() < 24 * 60 * 60 * 1000
+      ) {
+        setActiveRequest(latestReq);
+        setViewMode("REJECTED");
+        showHud(
+          "TALEP ONAYLANMADI",
+          `Şifre sıfırlama talebiniz yönetici (${latestReq.reviewedBy || "Plaza Yöneticisi"}) tarafından reddedilmiştir.`,
+          "error"
         );
       } else {
         // Yeni talep oluşturma hazırlığı
@@ -382,11 +395,15 @@ export default function ForgotPasswordPage() {
             className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
               hud.type === "success"
                 ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                : hud.type === "error"
+                ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
                 : "bg-orange-500/20 text-orange-400 border border-orange-500/30"
             }`}
           >
             {hud.type === "success" ? (
               <CheckCircle2 className="w-5 h-5" />
+            ) : hud.type === "error" ? (
+              <XCircle className="w-5 h-5" />
             ) : (
               <KeyRound className="w-5 h-5" />
             )}
@@ -693,6 +710,86 @@ export default function ForgotPasswordPage() {
               >
                 <span>← Yeni Talep Aç veya Farklı Bir Hesap Doğrula</span>
               </button>
+            </div>
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════ */}
+          {/* DURUM 4: YÖNETİCİ TALEBİ REDDETTİ                                 */}
+          {/* ═════════════════════════════════════════════════════════════════ */}
+          {viewMode === "REJECTED" && activeRequest && (
+            <div className="text-center py-4 animate-in fade-in zoom-in-95 duration-200">
+              <div className="w-16 h-16 rounded-3xl bg-rose-500/10 text-rose-600 flex items-center justify-center mx-auto mb-4 border border-rose-500/20">
+                <XCircle className="w-8 h-8 stroke-[2.3]" />
+              </div>
+
+              <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200 inline-block mb-2">
+                TALEP REDDEDİLDİ
+              </span>
+
+              <h2 className="text-xl font-black text-[#0E1116] tracking-tight">
+                Şifre Sıfırlama Talebiniz Onaylanmadı
+              </h2>
+              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                Yönetici <strong>{activeRequest.reviewedBy || "Plaza Yöneticisi"}</strong> tarafından talebiniz uygun görülmeyerek reddedilmiştir.
+              </p>
+
+              {/* Red Gerekçesi ve Detay Kartı */}
+              <div className="my-6 p-4 rounded-2xl bg-rose-50/80 border border-rose-200 text-left">
+                <div className="text-[11px] font-bold text-rose-800 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Yönetici Notu / Red Gerekçesi</span>
+                </div>
+                <div className="text-xs text-slate-800 font-medium italic p-2.5 rounded-xl bg-white/80 border border-rose-100">
+                  "{activeRequest.reviewNotes || "Güvenlik veya kimlik teyidi gerekçesiyle talep yönetici tarafından onaylanmadı."}"
+                </div>
+
+                <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500 font-mono pt-2 border-t border-rose-100">
+                  <span>Hesap: {activeRequest.userFullName}</span>
+                  {activeRequest.reviewedAt && (
+                    <span>
+                      Red Saati: {new Date(activeRequest.reviewedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Aksiyon Butonları */}
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveRequest(null);
+                    setMatchedUser(null);
+                    setIdentifier("");
+                    setRequestNote("");
+                    setError(null);
+                    setViewMode("IDENTIFY");
+                  }}
+                  className="w-full h-12 rounded-2xl bg-[#FF5400] hover:bg-orange-600 text-white font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-orange-500/25 active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-white" />
+                  <span>Yeni Sıfırlama Talebi Gönder</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setViewMode("PIN_FALLBACK");
+                  }}
+                  className="w-full h-12 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-[#FF5400]" />
+                  <span>Plaza Yetkili PIN Kodu ile Sıfırla</span>
+                </button>
+
+                <Link
+                  href="/login"
+                  className="w-full py-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span>← Giriş Ekranına Dön</span>
+                </Link>
+              </div>
             </div>
           )}
 
