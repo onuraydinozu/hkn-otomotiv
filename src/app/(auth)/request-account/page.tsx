@@ -496,21 +496,12 @@ export default function RequestAccountPage() {
                   </div>
                 </div>
 
-                {/* ⭐ ŞİFRENİN GİZLİ KALDIĞINI BELİRTEN GÜVENLİK VE GİZLİLİK ROZETİ ⭐ */}
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/60 to-emerald-50 border-2 border-emerald-500/30 text-emerald-950">
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center flex-shrink-0 shadow-sm mt-0.5">
-                      <ShieldCheck className="w-5 h-5 stroke-[2.4]" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                        <span>ŞİFRENİZ ASLA GÖRÜNMEZ & GİZLİ KALIR</span>
-                      </h4>
-                      <p className="text-[11px] text-emerald-800 font-medium leading-relaxed mt-1">
-                        Belirlediğiniz şifre uçtan uca şifrelenir ve tek yönlü kriptografik hash ile saklanır. <strong>Şirket yöneticisi, sistem yöneticisi veya herhangi bir yetkili belirlediğiniz bu şifreyi ASLA göremez.</strong> Şifreniz yalnızca sisteme oturum açarken sizin bilginiz dahilinde doğrulanır.
-                      </p>
-                    </div>
-                  </div>
+                {/* Şifre Güvenlik & Gizlilik Bilgilendirmesi */}
+                <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  <p className="text-xs font-semibold text-emerald-900">
+                    Şifreniz şifrelenir; yöneticiler dahil hiç kimse şifrenizi göremez.
+                  </p>
                 </div>
 
                 {/* 3. Bölüm: Yöneticiye Not */}
@@ -532,16 +523,16 @@ export default function RequestAccountPage() {
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-13 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-xl active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#FF5400] via-[#ff6a1a] to-[#FF5400] hover:brightness-105 active:scale-[0.99] text-white font-extrabold text-sm tracking-wide shadow-lg shadow-orange-500/30 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-all"
                   >
                     {loading ? (
                       <>
-                        <RefreshCw className="w-4 h-4 animate-spin text-[#FF5400]" />
+                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
                         <span>Başvuru İletiliyor...</span>
                       </>
                     ) : (
                       <>
-                        <Send className="w-4 h-4 text-[#FF5400]" />
+                        <Send className="w-4 h-4 text-white" />
                         <span>Hesap Açma Talebini Yöneticiye İlet</span>
                       </>
                     )}
@@ -662,10 +653,10 @@ export default function RequestAccountPage() {
 
               <Link
                 href="/login"
-                className="w-full h-13 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#FF5400] to-[#E04800] hover:brightness-105 active:scale-[0.99] text-white font-extrabold text-sm tracking-wide shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <span>Giriş Ekranına Git ve Oturum Aç</span>
-                <ArrowRight className="w-4 h-4 text-[#FF5400]" />
+                <ArrowRight className="w-4 h-4 text-white" />
               </Link>
             </div>
           )}
