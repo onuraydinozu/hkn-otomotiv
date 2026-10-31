@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>tr</string>
+    <key>CFBundleExecutable</key>
+    <string>HKN Portal</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.hkn.portal</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>HKN Portal</string>
+    <key>CFBundleDisplayName</key>
+    <string>HKN Portal</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 HKN Otomotiv. Tüm Hakları Saklıdır.</string>
+    
+    <!-- Network & App Transport Security (Zero Blocked Localhost) -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+
+    <!-- Camera Permission for Barcode / QR Scanning and Staff Face Selfie Yoklama -->
+    <key>NSCameraUsageDescription</key>
+    <string>HKN Portal, barkod / QR kod tarama ve personel yoklama selfie doğrulaması için kamera erişimi gerektirir.</string>
+
+    <!-- Microphone Permission -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>HKN Portal sesli bildirimler ve ortam iletişimi için mikrofon erişimi kullanır.</string>
+
+    <!-- Location Permission for Staff Geo Attendance -->
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>HKN Portal personel yoklama konum doğrulaması için konum izni gerektirir.</string>
+</dict>
+</plist>

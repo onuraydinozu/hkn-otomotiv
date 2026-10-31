@@ -1,0 +1,300 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		41C14A921D7B4E3ABB7A7A5F /* ServerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D5E4511787411A96C8B7D2 /* ServerManager.swift */; };
+		1F5518961FE64270AA105CC1 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C062E765B44790904E05CA /* WebViewController.swift */; };
+		B949403032FA414A840D641A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA18F34A7E0C462390737884 /* AppDelegate.swift */; };
+		B87B38C3A0CC48478F5DB3A2 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B2F3893FC534DC4BA51475E /* main.swift */; };
+		AF4863F57C2D42799B16DF47 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = EEFD55AFF7B643FF965F8A3D /* AppIcon.icns */; };
+		AFCB81D4BF644CF9A942276C /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8051F35CC5ED4CDC95E68FFF /* Cocoa.framework */; };
+		7F07779AA89B41CEBD8D4135 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 60E1DA1B8A9544CCB6899177 /* WebKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F7EAF32FD3214E248953F2CF /* HKN Portal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "HKN Portal.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		78D5E4511787411A96C8B7D2 /* ServerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerManager.swift; sourceTree = "<group>"; };
+		04C062E765B44790904E05CA /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
+		CA18F34A7E0C462390737884 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		8B2F3893FC534DC4BA51475E /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		D97AE5E886B34B9D80E60F64 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A71F966F902C4352A5975EF0 /* HKNPortal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HKNPortal.entitlements; sourceTree = "<group>"; };
+		EEFD55AFF7B643FF965F8A3D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		8051F35CC5ED4CDC95E68FFF /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		60E1DA1B8A9544CCB6899177 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4887B6B546F24B6BA947392C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AFCB81D4BF644CF9A942276C /* Cocoa.framework in Frameworks */,
+				7F07779AA89B41CEBD8D4135 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		B9547A3558EC49439C189236 = {
+			isa = PBXGroup;
+			children = (
+				1005FFD01A9E4B6097B57BBE /* Sources */,
+				0EF5C0A9CB0F4ABC891474E7 /* Resources */,
+				57374DB726744345AF69F85B /* Frameworks */,
+				D4960C79448C403BA0201D4B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1005FFD01A9E4B6097B57BBE /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				8B2F3893FC534DC4BA51475E /* main.swift */,
+				CA18F34A7E0C462390737884 /* AppDelegate.swift */,
+				04C062E765B44790904E05CA /* WebViewController.swift */,
+				78D5E4511787411A96C8B7D2 /* ServerManager.swift */,
+			);
+			name = Sources;
+			path = HKNPortal/Sources;
+			sourceTree = "<group>";
+		};
+		0EF5C0A9CB0F4ABC891474E7 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				EEFD55AFF7B643FF965F8A3D /* AppIcon.icns */,
+				D97AE5E886B34B9D80E60F64 /* Info.plist */,
+				A71F966F902C4352A5975EF0 /* HKNPortal.entitlements */,
+			);
+			name = Resources;
+			path = HKNPortal/Resources;
+			sourceTree = "<group>";
+		};
+		57374DB726744345AF69F85B /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				8051F35CC5ED4CDC95E68FFF /* Cocoa.framework */,
+				60E1DA1B8A9544CCB6899177 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		D4960C79448C403BA0201D4B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F7EAF32FD3214E248953F2CF /* HKN Portal.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		212163629B854FE3BDFC7A8D /* HKN Portal */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 78B865EA634E482FA5F94741 /* Build configuration list for PBXNativeTarget "HKN Portal" */;
+			buildPhases = (
+				581E451A73694458B60F6EF1 /* Sources */,
+				4887B6B546F24B6BA947392C /* Frameworks */,
+				A4303D53B86A40F2B0ACA63E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "HKN Portal";
+			productName = "HKN Portal";
+			productReference = F7EAF32FD3214E248953F2CF /* HKN Portal.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0E113F920DBF4ADE96570EBF /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					212163629B854FE3BDFC7A8D = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 4711FFF57EC44F769D99247A /* Build configuration list for PBXProject "HKN Portal" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = tr;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				tr,
+				en,
+				Base,
+			);
+			mainGroup = B9547A3558EC49439C189236;
+			productRefGroup = D4960C79448C403BA0201D4B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				212163629B854FE3BDFC7A8D /* HKN Portal */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A4303D53B86A40F2B0ACA63E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AF4863F57C2D42799B16DF47 /* AppIcon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		581E451A73694458B60F6EF1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B87B38C3A0CC48478F5DB3A2 /* main.swift in Sources */,
+				B949403032FA414A840D641A /* AppDelegate.swift in Sources */,
+				1F5518961FE64270AA105CC1 /* WebViewController.swift in Sources */,
+				41C14A921D7B4E3ABB7A7A5F /* ServerManager.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		638CD69A022F45A4BDF19943 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		B0BA3C55A6D143B58597DD83 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		C1B360A9ED6E4323B5108DAD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HKNPortal/Resources/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = HKNPortal/Resources/HKNPortal.entitlements;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hkn.portal";
+				PRODUCT_NAME = "HKN Portal";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		76F8960F464C4641AD42483E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HKNPortal/Resources/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = HKNPortal/Resources/HKNPortal.entitlements;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hkn.portal";
+				PRODUCT_NAME = "HKN Portal";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4711FFF57EC44F769D99247A /* Build configuration list for PBXProject "HKN Portal" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				638CD69A022F45A4BDF19943 /* Debug */,
+				B0BA3C55A6D143B58597DD83 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		78B865EA634E482FA5F94741 /* Build configuration list for PBXNativeTarget "HKN Portal" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C1B360A9ED6E4323B5108DAD /* Debug */,
+				76F8960F464C4641AD42483E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 0E113F920DBF4ADE96570EBF /* Project object */;
+}
