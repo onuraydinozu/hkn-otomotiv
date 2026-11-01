@@ -150,13 +150,13 @@ export default function AdminAccountsPage() {
     window.addEventListener("focus", handleUpdate);
     document.addEventListener("visibilitychange", handleVisibility);
 
-    // Canlı 4 saniyede bir bulut senkronizasyonu
+    // Canlı arka plan bulut senkronizasyonu (Kota tasarrufu için 18 saniyede bir)
     const pollTimer = setInterval(async () => {
       if (typeof document !== "undefined" && !document.hidden) {
         await syncLedgerTransactionsFromCloud();
         await loadLiveAccounts(true);
       }
-    }, 4000);
+    }, 18000);
 
     return () => {
       window.removeEventListener("hkn_accounts_updated", handleUpdate);

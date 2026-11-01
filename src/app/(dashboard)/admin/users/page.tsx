@@ -168,10 +168,12 @@ export default function AdminUsersPage() {
     const handleDeletedUpdate = () => setDeletedLogs(getDeletedUsersLog());
     const handleResetUpdate = () => loadResetRequests();
 
-    // 3 saniyede bir buluttan şifre taleplerini canlı yenile
+    // Buluttan şifre taleplerini canlı yenile (Kota tasarrufu için 15 saniyede bir ve sekme açıkken)
     const interval = setInterval(() => {
-      loadResetRequests();
-    }, 3000);
+      if (typeof document !== "undefined" && !document.hidden) {
+        loadResetRequests();
+      }
+    }, 15000);
 
     window.addEventListener("hkn_users_updated", loadUsers);
     window.addEventListener("hkn_users_deleted_updated", handleDeletedUpdate);

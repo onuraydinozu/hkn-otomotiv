@@ -1106,13 +1106,13 @@ export function subscribeToPartsUpdates(onUpdate: (parts: PartWithInventory[]) =
     document.addEventListener("visibilitychange", handleVisibility);
   }
 
-  // Farklı cihazlar arası hızlı 2.5 saniyelik senkronizasyon
+  // Cihazlar arası arka plan senkronizasyonu (Kota tasarrufu için 25 saniye ve sadece sekme aktifken)
   const intervalId = setInterval(async () => {
     if (!isMounted) return;
     if (typeof document !== "undefined" && document.hidden) return;
     const fresh = await getPartsWithInventory(true);
     if (isMounted) onUpdate(fresh);
-  }, 2500);
+  }, 25000);
 
   return () => {
     isMounted = false;

@@ -387,7 +387,11 @@ export default function AdminAttendancePage() {
   useEffect(() => {
     setLoading(true);
     fetchRecords();
-    const interval = setInterval(fetchRecords, 4000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        fetchRecords();
+      }
+    }, 20000);
     const handleDeletedUpdate = () => {
       setDeletedLogs(getDeletedAttendanceLog());
       fetchRecords();

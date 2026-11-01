@@ -876,8 +876,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // Sayfa açıldığında ilk ping
     runDatabasePing();
 
-    // 15 saniyede bir periyodik ping atıp yanıt süresini (ms) ölç
-    const interval = setInterval(runDatabasePing, 15000);
+    // 60 saniyede bir periyodik ping atıp yanıt süresini (ms) ölç (yalnızca sekme aktifken)
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        runDatabasePing();
+      }
+    }, 60000);
 
     const handleOnline = () => runDatabasePing();
 

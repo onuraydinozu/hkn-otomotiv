@@ -132,13 +132,13 @@ export default function StaffCashDeskPage() {
     window.addEventListener("hkn_cash_updated", cashHandler);
     window.addEventListener("hkn_accounts_updated", accountsHandler);
 
-    // Canlı 4 saniyede bir bulut senkronizasyonu (Diğer telefonlardaki işlemler)
+    // Canlı arka plan bulut senkronizasyonu (Kota tasarrufu için 15 saniyede bir)
     const pollTimer = setInterval(async () => {
       if (typeof document !== "undefined" && !document.hidden) {
         await syncCashMovementsFromCloud();
         await loadAccounts(true);
       }
-    }, 4000);
+    }, 15000);
 
     return () => {
       window.removeEventListener("hkn_cash_updated", cashHandler);
