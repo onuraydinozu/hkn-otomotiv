@@ -88,7 +88,7 @@ async function r2Request(method: "GET" | "PUT", objectKey: string, body?: string
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 8000);
 
     const response = await fetch(url.toString(), {
       method,

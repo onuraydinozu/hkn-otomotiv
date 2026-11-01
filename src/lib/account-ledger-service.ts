@@ -86,167 +86,75 @@ export function generate5YearLedger(
   accountName: string,
   currentBalance: number
 ): Record<number, YearSummary> {
-  const seedBase = stringToSeed(accountId + accountName);
-  const years = [2022, 2023, 2024, 2025, 2026];
+  const currentYear = new Date().getFullYear();
+  const startYear = currentYear - 4;
+  const years: number[] = [];
+  for (let y = startYear; y <= currentYear; y++) {
+    years.push(y);
+  }
+
   const ledger: Record<number, YearSummary> = {};
 
-  // Kaydedilmiş özel hareketleri çek (sıfırlama, bakiye düşümü, tahsilat)
+  // Sadece gerçek kaydedilmiş veya buluttan gelen hareketleri al
   const customTxs = getCustomLedgerTransactions(accountId);
 
-  // Eğer cari sıfırlanmışsa (currentBalance === 0), eski hareketlerin şişmemesi için
-  // makul bir referans tutar belirle (örn. 8.000 - 15.000 TL aralığı)
-  let targetRef = currentBalance;
-  if (targetRef === 0) {
-    const lastReset = customTxs.find((t) => t.type === "CARI_SIFIRLAMA");
-    if (lastReset) {
-      targetRef = lastReset.credit > 0 ? lastReset.credit : (lastReset.debit > 0 ? -lastReset.debit : 12000);
-    } else {
-      targetRef = 10000;
-    }
-  }
-
-  // Yıl başı açılışları için makul baz (gerçekçi sanayi cari dengesi)
-  const isSupplier = targetRef < 0;
-  let runningBalance = Math.round((targetRef * 0.35) / 100) * 100;
-  if (runningBalance === 0) {
-    runningBalance = isSupplier ? -4000 : 4000;
-  }
-
-  years.forEach((yr, yIdx) => {
-    const openingBalance = runningBalance;
-    let yearTotalDebit = 0;
-    let yearTotalCredit = 0;
+  years.forEach((yr) => {
     const months: MonthSummary[] = [];
-
-    // 2026 için Mart (3. ay) güncel aydır
-    const maxMonths = yr === 2026 ? 3 : 12;
-
     for (let m = 0; m < 12; m++) {
-      const monthTxCount = m < maxMonths ? (Math.floor(pseudoRandom(seedBase + yr * 100 + m) * 2) + 1) : 0;
-      const monthTxs: LedgerTransaction[] = [];
-      let monthDebit = 0;
-      let monthCredit = 0;
-
-      if (monthTxCount > 0) {
-        for (let t = 0; t < monthTxCount; t++) {
-          const txSeed = seedBase + yr * 1000 + m * 50 + t;
-          const isSale = t % 2 === 0;
-          const day = Math.min(28, Math.floor(pseudoRandom(txSeed) * 26) + 1);
-          const dayStr = day < 10 ? `0${day}` : `${day}`;
-          const monthStr = (m + 1) < 10 ? `0${m + 1}` : `${m + 1}`;
-          const dateStr = `${yr}-${monthStr}-${dayStr}`;
-
-          // Makul ve dengeli tutarlar (400 - 3.200 TL arası)
-          const baseAmount = (Math.floor(pseudoRandom(txSeed + 3) * 25) + 5) * 100;
-
-          if (isSale) {
-            const partDesc = PARTS_DESCRIPTIONS[Math.floor(pseudoRandom(txSeed + 1) * PARTS_DESCRIPTIONS.length)];
-            const qty = Math.floor(pseudoRandom(txSeed + 2) * 2) + 1;
-            const amount = baseAmount;
-
-            runningBalance += amount;
-            monthDebit += amount;
-            yearTotalDebit += amount;
-
-            monthTxs.push({
-              id: `tx-${yr}-${m}-${t}`,
-              accountId,
-              date: dateStr,
-              time: `${10 + (t % 8)}:${(t * 15) % 60 < 10 ? "0" : ""}${(t * 15) % 60}`,
-              type: "SATIS",
-              title: `Toptan Parça Satışı - FT-${yr}${m + 1}${day}`,
-              description: `${partDesc} (${qty} Adet)`,
-              documentNo: `FT-${yr}${m + 1}${day}-${100 + t}`,
-              debit: amount,
-              credit: 0,
-              balanceAfter: runningBalance,
-              paymentMethod: "CARI",
-            });
-          } else {
-            const collectionAmount = Math.min(baseAmount, Math.max(200, Math.abs(runningBalance) > 500 ? Math.abs(runningBalance) - 300 : baseAmount));
-
-            runningBalance -= collectionAmount;
-            monthCredit += collectionAmount;
-            yearTotalCredit += collectionAmount;
-
-            monthTxs.push({
-              id: `tx-${yr}-${m}-${t}`,
-              accountId,
-              date: dateStr,
-              time: "14:15",
-              type: "TAHSILAT",
-              title: "Cari Hesap Tahsilatı / Havale",
-              description: "Garanti BBVA Ticari Hesap Tahsilat Dekontu",
-              documentNo: `DKN-${yr}${monthStr}${day}`,
-              debit: 0,
-              credit: collectionAmount,
-              balanceAfter: runningBalance,
-              paymentMethod: "HAVALE",
-            });
-          }
-        }
-      }
-
-      monthTxs.sort((a, b) => a.date.localeCompare(b.date));
-
       months.push({
         monthIndex: m,
         monthName: MONTH_NAMES[m],
         year: yr,
-        totalDebit: monthDebit,
-        totalCredit: monthCredit,
-        netChange: monthDebit - monthCredit,
-        closingBalance: runningBalance,
-        transactionCount: monthTxs.length,
-        transactions: monthTxs,
+        totalDebit: 0,
+        totalCredit: 0,
+        netChange: 0,
+        closingBalance: 0,
+        transactionCount: 0,
+        transactions: [],
       });
     }
 
     ledger[yr] = {
       year: yr,
-      openingBalance,
-      totalDebit: yearTotalDebit,
-      totalCredit: yearTotalCredit,
-      closingBalance: runningBalance,
+      openingBalance: 0,
+      totalDebit: 0,
+      totalCredit: 0,
+      closingBalance: 0,
       months,
     };
   });
 
-  // Kullanıcının yaptığı özel hareketleri (tahsilat, sıfırlama, bakiye düşümü) ekle
-  customTxs.forEach((tx) => {
+  // Gerçek hareketleri tarih ve saat sırasına göre diz
+  const sortedTxs = [...customTxs].sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
+
+  let runningBalance = 0;
+  sortedTxs.forEach((tx) => {
     const txYear = parseInt(tx.date.slice(0, 4), 10);
     const txMonth = parseInt(tx.date.slice(5, 7), 10) - 1;
+
+    runningBalance += (Number(tx.debit) || 0) - (Number(tx.credit) || 0);
+    tx.balanceAfter = runningBalance;
+
     if (ledger[txYear] && ledger[txYear].months[txMonth]) {
       const m = ledger[txYear].months[txMonth];
       if (!m.transactions.some((existing) => existing.id === tx.id)) {
         m.transactions.push(tx);
-        m.transactions.sort((a, b) => a.date.localeCompare(b.date));
-        m.totalDebit += tx.debit;
-        m.totalCredit += tx.credit;
+        m.totalDebit += Number(tx.debit) || 0;
+        m.totalCredit += Number(tx.credit) || 0;
         m.netChange = m.totalDebit - m.totalCredit;
+        m.closingBalance = runningBalance;
         m.transactionCount = m.transactions.length;
-        ledger[txYear].totalDebit += tx.debit;
-        ledger[txYear].totalCredit += tx.credit;
+
+        ledger[txYear].totalDebit += Number(tx.debit) || 0;
+        ledger[txYear].totalCredit += Number(tx.credit) || 0;
+        ledger[txYear].closingBalance = runningBalance;
       }
     }
   });
 
-  // Cari yıl (2026) için kesin hesap mutabakatı ve senkronizasyon:
-  if (ledger[2026]) {
-    ledger[2026].closingBalance = currentBalance;
-
-    if (currentBalance === 0) {
-      // Eğer cari sıfırlanmışsa, Mart ve sonraki ayların bakiye kapanışı 0 ₺ olarak görünsün
-      ledger[2026].months.forEach((m) => {
-        if (m.monthIndex >= 2) {
-          m.closingBalance = 0;
-        }
-      });
-    } else {
-      if (ledger[2026].months[2]) {
-        ledger[2026].months[2].closingBalance = currentBalance;
-      }
-    }
+  // Güncel yıl bakiyesini mutabakat ile eşitle
+  if (ledger[currentYear]) {
+    ledger[currentYear].closingBalance = currentBalance;
   }
 
   return ledger;

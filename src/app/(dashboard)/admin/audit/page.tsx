@@ -58,9 +58,27 @@ export default function AdminAuditVariancePage() {
     try {
       const liveParts = await getPartsWithInventory(true);
       let submittedAudits: any[] = [];
+
+      // 1. Buluttan (Cloud KV) en güncel sayım sonuçlarını çek (Diğer telefonlardan gelen sayımlar)
       try {
-        submittedAudits = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
+        const res = await fetch("/api/cloud-sync?type=audit");
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+            submittedAudits = json.data;
+            try {
+              localStorage.setItem("hkn_submitted_audits", JSON.stringify(json.data));
+            } catch {}
+          }
+        }
       } catch {}
+
+      // Bulutta yoksa veya ağ hatasında yerel depolamadan oku
+      if (!submittedAudits || submittedAudits.length === 0) {
+        try {
+          submittedAudits = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
+        } catch {}
+      }
 
       if (!submittedAudits || submittedAudits.length === 0) {
         setComparisons([]);
@@ -103,16 +121,22 @@ export default function AdminAuditVariancePage() {
 
   useEffect(() => {
     setAuditActive(isBlindAuditActive());
-    loadAuditComparisons();
+    void loadAuditComparisons();
+
+    // 4 saniyede bir buluttan yeni sayım var mı diye otomatik kontrol et
+    const pollTimer = setInterval(() => {
+      void loadAuditComparisons();
+    }, 4000);
 
     const handleSync = () => {
       setAuditActive(isBlindAuditActive());
-      loadAuditComparisons();
+      void loadAuditComparisons();
     };
 
     window.addEventListener("hkn_blind_audit_changed", handleSync);
     window.addEventListener("storage", handleSync);
     return () => {
+      clearInterval(pollTimer);
       window.removeEventListener("hkn_blind_audit_changed", handleSync);
       window.removeEventListener("storage", handleSync);
     };
@@ -201,12 +225,21 @@ export default function AdminAuditVariancePage() {
       localStorage.removeItem("hkn_submitted_audits");
     } catch {}
 
-    showToast("Kör sayım onaylandı! Sistem stokları sayım sonuçlarına göre otomatik eşitlendi (Supabase Senkronize Edildi).");
+    // Buluttaki (Cloud KV) sayım sonuçlarını da temizle
+    try {
+      fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "audit", action: "clear" }),
+      }).catch(() => {});
+    } catch {}
+
+    showToast("Kör sayım onaylandı! Sistem stokları sayım sonuçlarına göre otomatik eşitlendi.");
     loadAuditComparisons();
   };
 
   // 3. Sayımı Reddet ve Yeniden Sayım Talep Et
-  const handleRejectAudit = () => {
+  const handleRejectAudit = async () => {
     const reasonText =
       rejectionReason.trim() ||
       "Yönetici sayım sonuçlarında yüksek tutarsızlık/varyans tespit etti. Lütfen bu rafı baştan sayınız.";
@@ -225,6 +258,25 @@ export default function AdminAuditVariancePage() {
     try {
       localStorage.setItem("hkn_audit_rejection_notice", JSON.stringify(payload));
       localStorage.removeItem("hkn_submitted_audits");
+    } catch {}
+
+    // Buluta (Cloud KV) ret bildirimini gönder ve sayımları temizle
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "audit_state",
+          action: "save",
+          payload: { rejectionNotice: payload },
+        }),
+      });
+
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "audit", action: "clear" }),
+      });
     } catch {}
 
     // Event ve broadcast yayını (Personel ekranına anlık uyarı gitsin)

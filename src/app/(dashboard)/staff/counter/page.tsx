@@ -17,6 +17,8 @@ import {
   updatePartStockInDb,
   updatePartPriceInDb,
   subscribeToPartsUpdates,
+  getTransactionHistory,
+  TransactionHistoryItem,
 } from "@/lib/supabase/db-service";
 import { appendCustomLedgerTransaction } from "@/lib/account-ledger-service";
 import { recordPayment } from "@/lib/cash-service";
@@ -182,10 +184,51 @@ export default function CounterAndStockEntryPage() {
       handleSyncLocationMaps();
     };
 
+    const mapToTxLog = (item: TransactionHistoryItem): TransactionLog => {
+      const d = new Date(item.created_at);
+      const time = d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+      return {
+        id: item.id,
+        time,
+        partName: item.part_name || "Parça",
+        sku: item.part_sku || "-",
+        oem: item.part_oem || "-",
+        shelf: item.shelf_code || "GENEL",
+        qty: item.quantity,
+        totalPrice: item.total_price || 0,
+        type: item.type === "GIRIS" || item.type === "IN" ? "GIRIS" : "SATIS",
+        paymentMethod: item.payment_method === "CARI" ? "USTA_CARI" : "NAKIT_KART",
+        accountName: item.notes || undefined,
+      };
+    };
+
+    const loadLiveTransactions = async () => {
+      try {
+        const history = await getTransactionHistory(100);
+        if (Array.isArray(history) && history.length > 0) {
+          setTransactions(history.map(mapToTxLog));
+        }
+      } catch {}
+    };
+
+    loadLiveTransactions();
+
+    const handleTxUpdate = () => {
+      loadLiveTransactions();
+    };
+
+    const txPollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        loadLiveTransactions();
+      }
+    }, 3500);
+
+    window.addEventListener("hkn_transactions_updated", handleTxUpdate);
     window.addEventListener("hkn_accounts_updated", handleAccountsUpdate);
     window.addEventListener("hkn_location_stocks_updated", handleLocationStockUpdated);
     window.addEventListener("hkn_stock_updated", handleLocationStockUpdated);
     window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", loadLiveTransactions);
 
     let bc: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
@@ -194,6 +237,7 @@ export default function CounterAndStockEntryPage() {
         bc.onmessage = (ev) => {
           if (ev.data?.type === "LOCATION_STOCK_CHANGED" || ev.data?.type === "STOCK_SYNC") {
             handleSyncLocationMaps();
+            loadLiveTransactions();
           }
         };
       } catch {}
@@ -201,10 +245,13 @@ export default function CounterAndStockEntryPage() {
 
     return () => {
       unsubscribe();
+      clearInterval(txPollTimer);
+      window.removeEventListener("hkn_transactions_updated", handleTxUpdate);
       window.removeEventListener("hkn_accounts_updated", handleAccountsUpdate);
       window.removeEventListener("hkn_location_stocks_updated", handleLocationStockUpdated);
       window.removeEventListener("hkn_stock_updated", handleLocationStockUpdated);
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", loadLiveTransactions);
       if (bc) bc.close();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -317,20 +364,7 @@ export default function CounterAndStockEntryPage() {
     "Doğuş Otomotiv Orijinal Parça",
   ];
 
-  const [transactions, setTransactions] = useState<TransactionLog[]>([
-    {
-      id: "tx-1",
-      time: "12:30",
-      partName: "Ön Fren Balata Takımı",
-      sku: "HKN-FRN-001",
-      oem: "5Q0698151B",
-      shelf: "D1-A-04-02",
-      qty: 1,
-      totalPrice: 1150.0,
-      type: "SATIS",
-      paymentMethod: "NAKIT_KART",
-    },
-  ]);
+  const [transactions, setTransactions] = useState<TransactionLog[]>([]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);

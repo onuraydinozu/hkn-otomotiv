@@ -1,6 +1,6 @@
 "use client";
 
-import { processAccountPayment, adjustAccountBalance, updateAccountInDb } from "./supabase/db-service";
+import { processAccountPayment, adjustAccountBalance, updateAccountInDb, getAccounts } from "./supabase/db-service";
 
 export type CashActionType = "ODEME_EKLE" | "GUN_SONU" | "BAKIYE_DUS" | "DUKKAN_MASRAFI";
 
@@ -10,6 +10,7 @@ export interface CashMovement {
   title: string;
   amount: number;
   paymentMethod?: "NAKIT" | "KART" | "HAVALE";
+  paymentType?: "TAHSILAT" | "ODEME";
   accountId?: string;
   accountName?: string;
   category?: string;
@@ -93,29 +94,42 @@ export async function recordPayment(params: {
   accountName: string;
   amount: number;
   paymentMethod: "NAKIT" | "KART" | "HAVALE";
+  paymentType?: "TAHSILAT" | "ODEME";
   description?: string;
 }): Promise<CashMovement> {
   const now = new Date();
   const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 
-  // 1. Eğer cari seçildiyse Supabase'de bakiyesini düş (Alacak tahsilatı)
+  let effectiveType: "TAHSILAT" | "ODEME" = params.paymentType || "TAHSILAT";
+
+  // 1. Eğer cari seçildiyse türü belirle ve bakiyesini doğru yönde güncelle
   if (params.accountId) {
     try {
-      await processAccountPayment(params.accountId, params.amount, "TAHSILAT");
+      if (!params.paymentType) {
+        const accs = await getAccounts();
+        const acc = accs?.find((a) => a.id === params.accountId);
+        if (acc && (acc.type === "SUPPLIER" || Number(acc.balance) < 0)) {
+          effectiveType = "ODEME";
+        }
+      }
+      await processAccountPayment(params.accountId, params.amount, effectiveType);
     } catch (e) {
-      console.warn("Supabase account payment sync error:", e);
+      console.warn("Account payment sync error:", e);
     }
   }
+
+  const titlePrefix = effectiveType === "ODEME" ? "Tedarikçi Ödemesi Yapıldı" : "Ödeme / Tahsilat Alındı";
 
   const movement: CashMovement = {
     id: `cm-${Date.now()}`,
     type: "ODEME_EKLE",
-    title: `Ödeme Alındı - ${params.accountName}`,
+    title: `${titlePrefix} - ${params.accountName}`,
     amount: params.amount,
     paymentMethod: params.paymentMethod,
+    paymentType: effectiveType,
     accountId: params.accountId,
     accountName: params.accountName,
-    description: params.description || `${params.paymentMethod} tahsilat yapıldı`,
+    description: params.description || `${params.paymentMethod} ${effectiveType === "ODEME" ? "ödeme yapıldı" : "tahsilat yapıldı"}`,
     createdAt: now.toISOString(),
     time: timeStr,
   };

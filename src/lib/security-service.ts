@@ -31,10 +31,47 @@ export function setDeleteSecurityPin(newPin: string): boolean {
   try {
     localStorage.setItem(DELETE_PIN_STORAGE_KEY, clean);
     window.dispatchEvent(new CustomEvent("hkn_security_pin_updated", { detail: clean }));
+
+    // Bulut (Cloud KV) ile senkronize et
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "security_settings",
+        action: "save",
+        payload: { deletePin: clean },
+      }),
+    }).catch(() => {});
+
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Buluttan silme güvenlik şifresini çek ve senkronize et
+ */
+export async function syncSecuritySettingsFromCloud(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const res = await fetch("/api/cloud-sync?type=security_settings");
+    if (!res.ok) return;
+    const json = await res.json();
+    if (json.success && json.data?.deletePin) {
+      localStorage.setItem(DELETE_PIN_STORAGE_KEY, json.data.deletePin);
+      window.dispatchEvent(new CustomEvent("hkn_security_pin_updated", { detail: json.data.deletePin }));
+    }
+  } catch {}
+}
+
+if (typeof window !== "undefined") {
+  setTimeout(() => {
+    void syncSecuritySettingsFromCloud();
+  }, 200);
+  window.addEventListener("focus", () => {
+    void syncSecuritySettingsFromCloud();
+  });
 }
 
 /**

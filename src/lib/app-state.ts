@@ -130,94 +130,16 @@ export const DEFAULT_USERS: SystemUser[] = [
     },
   },
   {
-    id: "u-1789591418132",
-    fullName: "a",
-    email: "a",
-    phone: "0544 111 22 33",
-    password: "a",
-    role: "staff",
-    roleName: "Depo & Sayım Sorumlusu",
-    status: "ACTIVE",
-    createdAt: "2026-09-16T20:43:38.159627+00:00",
-    permissions: {
-      counter: true,
-      yedpa: true,
-      scanner: true,
-      audit_staff: true,
-      red_list: true,
-      inventory: true,
-      audit_admin: false,
-      accounts: true,
-      users: false,
-    },
-  },
-  {
-    id: "u-d-staff",
-    fullName: "d",
-    email: "d",
-    phone: "0544 222 33 44",
-    password: "d",
-    role: "staff",
-    roleName: "Depo & Sayım Sorumlusu",
-    status: "ACTIVE",
-    createdAt: "2026-09-18T10:00:00.000Z",
-    permissions: {
-      counter: true,
-      yedpa: true,
-      scanner: true,
-      audit_staff: true,
-      red_list: true,
-      inventory: true,
-      audit_admin: false,
-      accounts: true,
-      users: false,
-    },
-  },
-  {
-    id: "u-1789638487182",
-    fullName: "denemee",
-    email: "deneme",
-    phone: "0542 333 44 55",
+    id: "u-asude",
+    fullName: "asude",
+    email: "asude",
+    phone: "0532 555 34 34",
     password: "1",
     role: "staff",
-    roleName: "Depo & Sayım Sorumlusu",
+    roleName: "Satış & Depo Sorumlusu",
     status: "ACTIVE",
-    createdAt: "2026-09-17T09:48:07.238966+00:00",
-    permissions: {
-      counter: true,
-      yedpa: false,
-      scanner: true,
-      audit_staff: true,
-      red_list: false,
-      inventory: false,
-      audit_admin: false,
-      accounts: false,
-      users: false,
-    },
-  },
-  {
-    id: "u-2",
-    fullName: "Ahmet Depo Yetkilisi",
-    email: "depo@hknotomotiv.com",
-    phone: "0542 111 22 33",
-    password: "hkn_depo_2026",
-    role: "staff",
-    roleName: "Depo & Sayım Sorumlusu",
-    status: "ACTIVE",
-    createdAt: "2026-01-15",
+    createdAt: "2026-10-29T20:00:00.000Z",
     permissions: STAFF_DEFAULT_PERMISSIONS,
-  },
-  {
-    id: "u-3",
-    fullName: "Mehmet Tezgâh Satış",
-    email: "tezgah@hknotomotiv.com",
-    phone: "0555 444 55 66",
-    password: "hkn_tezgah_2026",
-    role: "counter",
-    roleName: "Tezgâh Satış Görevlisi",
-    status: "ACTIVE",
-    createdAt: "2026-02-01",
-    permissions: COUNTER_DEFAULT_PERMISSIONS,
   },
 ];
 
@@ -558,6 +480,19 @@ export function setBlindAuditActive(active: boolean): void {
   if (typeof window !== "undefined") {
     localStorage.setItem("hkn_blind_audit_active", active ? "true" : "false");
     window.dispatchEvent(new Event("hkn_blind_audit_changed"));
+
+    // Bulut (Cloud KV) ile anlık senkronizasyon — Diğer cihazlar da anında görsün
+    try {
+      fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "audit_state",
+          action: "save",
+          payload: { isActive: active },
+        }),
+      }).catch(() => {});
+    } catch {}
   }
 }
 

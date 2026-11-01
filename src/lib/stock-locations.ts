@@ -33,6 +33,57 @@ export function writeStorageMap(key: string, map: Record<string, number>) {
   try {
     localStorage.setItem(key, JSON.stringify(map));
   } catch {}
+
+  // Bulut (Cloud KV) ile arka planda senkronize et
+  try {
+    const center = key === HKN_STORAGE_KEY ? map : readStorageMap(HKN_STORAGE_KEY);
+    const yedpa = key === YEDPA_STORAGE_KEY ? map : readStorageMap(YEDPA_STORAGE_KEY);
+    fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "branch_stocks",
+        action: "save",
+        payload: { center, yedpa },
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
+// ── Buluttan şube stoklarını çek ve yerel depolama ile eşitle ─────────────────
+export async function syncBranchStocksFromCloud(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const res = await fetch("/api/cloud-sync?type=branch_stocks");
+    if (!res.ok) return;
+    const json = await res.json();
+    if (json.success && json.data) {
+      const { center, yedpa } = json.data;
+      let changed = false;
+      if (center && typeof center === "object" && Object.keys(center).length > 0) {
+        localStorage.setItem(HKN_STORAGE_KEY, JSON.stringify(center));
+        changed = true;
+      }
+      if (yedpa && typeof yedpa === "object" && Object.keys(yedpa).length > 0) {
+        localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(yedpa));
+        changed = true;
+      }
+      if (changed) {
+        window.dispatchEvent(new CustomEvent("hkn_location_stocks_updated"));
+        window.dispatchEvent(new CustomEvent("hkn_stock_updated"));
+      }
+    }
+  } catch {}
+}
+
+// Tarayıcı ve PWA ilk açılışta ve sekmeye dönüldüğünde buluttan otomatik eşitle
+if (typeof window !== "undefined") {
+  setTimeout(() => {
+    void syncBranchStocksFromCloud();
+  }, 100);
+  window.addEventListener("focus", () => {
+    void syncBranchStocksFromCloud();
+  });
 }
 
 // ── Tek bir parça için 3 lokasyonun stoklarını hesapla ────────────────────────

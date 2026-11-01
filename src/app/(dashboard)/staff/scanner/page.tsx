@@ -421,33 +421,6 @@ export default function StaffScannerPage() {
           <div className="rounded-2xl liquid-glass-card p-4">
             <BarcodeScanner onScan={lookupBarcode} lastScannedCode={activePart?.oem_number ?? null} />
           </div>
-
-          <div className="p-4 rounded-2xl liquid-glass-card text-xs text-slate-600 space-y-2.5">
-            <span className="font-bold text-slate-900 block">Hızlı Test Kodları (Tıklanabilir):</span>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => lookupBarcode("5Q0698151B")}
-                className="px-2.5 py-1.5 bg-white/80 hover:bg-white hover:text-orange-600 rounded-lg font-mono text-xs text-slate-800 transition-all border border-slate-200/80 shadow-sm"
-              >
-                5Q0698151B (Fren Balata)
-              </button>
-              <button
-                type="button"
-                onClick={() => lookupBarcode("03N115562B")}
-                className="px-2.5 py-1.5 bg-white/80 hover:bg-white hover:text-orange-600 rounded-lg font-mono text-xs text-slate-800 transition-all border border-slate-200/80 shadow-sm"
-              >
-                03N115562B (Yağ Filtresi)
-              </button>
-              <button
-                type="button"
-                onClick={() => lookupBarcode("04L198119A")}
-                className="px-2.5 py-1.5 bg-white/80 hover:bg-white hover:text-orange-600 rounded-lg font-mono text-xs text-slate-800 transition-all border border-slate-200/80 shadow-sm"
-              >
-                04L198119A (Triger Seti)
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Sağ Kolon: Bulunan Parça & Raf Bilgisi */}

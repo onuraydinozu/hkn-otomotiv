@@ -50,7 +50,7 @@ export default function StaffBlindAuditPage() {
     totalVariance?: number;
   } | null>(null);
 
-  const checkRejectionNotice = () => {
+  const checkRejectionNotice = async () => {
     try {
       const stored = localStorage.getItem("hkn_audit_rejection_notice");
       if (stored) {
@@ -63,15 +63,40 @@ export default function StaffBlindAuditPage() {
     } catch {
       setRejectionNotice(null);
     }
+
+    // Bulut kontrolü (Cloud KV senkronizasyonu)
+    try {
+      const res = await fetch("/api/cloud-sync?type=audit_state");
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          if (json.data.isActive !== undefined) {
+            setIsAuditOpen(Boolean(json.data.isActive));
+          }
+          if (json.data.rejectionNotice) {
+            setRejectionNotice(json.data.rejectionNotice);
+            setSubmitted(false);
+            try {
+              localStorage.setItem("hkn_audit_rejection_notice", JSON.stringify(json.data.rejectionNotice));
+            } catch {}
+          }
+        }
+      }
+    } catch {}
   };
 
   useEffect(() => {
     setIsAuditOpen(isBlindAuditActive());
-    checkRejectionNotice();
+    void checkRejectionNotice();
+
+    // 4 saniyede bir buluttan güncel sayım durumu ve ret bildirimini kontrol et
+    const pollTimer = setInterval(() => {
+      void checkRejectionNotice();
+    }, 4000);
 
     const handleSync = () => {
       setIsAuditOpen(isBlindAuditActive());
-      checkRejectionNotice();
+      void checkRejectionNotice();
     };
 
     const handleAuditRejected = (e: any) => {
@@ -79,7 +104,7 @@ export default function StaffBlindAuditPage() {
         setRejectionNotice(e.detail);
         setSubmitted(false);
       } else {
-        checkRejectionNotice();
+        void checkRejectionNotice();
       }
     };
 
@@ -101,6 +126,7 @@ export default function StaffBlindAuditPage() {
     }
 
     return () => {
+      clearInterval(pollTimer);
       window.removeEventListener("hkn_blind_audit_changed", handleSync);
       window.removeEventListener("hkn_audit_rejected", handleAuditRejected);
       window.removeEventListener("storage", handleSync);
@@ -121,6 +147,19 @@ export default function StaffBlindAuditPage() {
     try {
       localStorage.removeItem("hkn_audit_rejection_notice");
     } catch {}
+    // Buluttan da ret bildirimini temizle
+    try {
+      fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "audit_state",
+          action: "save",
+          payload: { rejectionNotice: null },
+        }),
+      }).catch(() => {});
+    } catch {}
+
     setRejectionNotice(null);
     setSubmitted(false);
     setAuditList([]);
@@ -174,10 +213,10 @@ export default function StaffBlindAuditPage() {
     setAuditList((prev) => prev.filter((i) => i.partId !== partId));
   };
 
-  const handleSendToAdmin = () => {
+  const handleSendToAdmin = async () => {
     if (auditList.length === 0) return;
 
-    // LocalStorage ve Supabase kaydı oluştur
+    // LocalStorage ve Bulut (Cloud KV) kaydı oluştur
     const existing = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
     const newRecord = {
       id: `audit-${Date.now()}`,
@@ -186,6 +225,30 @@ export default function StaffBlindAuditPage() {
       items: auditList,
     };
     localStorage.setItem("hkn_submitted_audits", JSON.stringify([newRecord, ...existing]));
+
+    // Buluta (Cloud KV) anında gönder — Yönetici Mac / diğer cihazlarda anında görünsün
+    try {
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "audit",
+          action: "append",
+          payload: newRecord,
+        }),
+      });
+
+      // Eski ret uyarısını temizle
+      await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "audit_state",
+          action: "save",
+          payload: { rejectionNotice: null },
+        }),
+      });
+    } catch {}
 
     setSubmitted(true);
     setNotification("Kör sayım sonuçları başarıyla yönetici onay paneline iletildi.");

@@ -40,42 +40,6 @@ const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = [
     created_at: "2026-09-17T10:27:00.000Z",
   },
   {
-    id: "att-hist-2",
-    staff_name: "denemee",
-    work_date: "2026-09-17",
-    check_in: "2026-09-17T09:48:00.000Z",
-    check_out: "2026-09-17T09:49:00.000Z",
-    check_in_photo: null,
-    check_out_photo: null,
-    latitude: 40.9912,
-    longitude: 29.1523,
-    created_at: "2026-09-17T09:48:00.000Z",
-  },
-  {
-    id: "att-hist-3",
-    staff_name: "a",
-    work_date: "2026-09-17",
-    check_in: "2026-09-16T21:12:00.000Z",
-    check_out: "2026-09-17T08:31:00.000Z",
-    check_in_photo: null,
-    check_out_photo: null,
-    latitude: 40.9912,
-    longitude: 29.1523,
-    created_at: "2026-09-16T21:12:00.000Z",
-  },
-  {
-    id: "att-hist-4",
-    staff_name: "a",
-    work_date: "2026-09-16",
-    check_in: "2026-09-16T20:44:00.000Z",
-    check_out: "2026-09-16T20:50:00.000Z",
-    check_in_photo: null,
-    check_out_photo: null,
-    latitude: 40.9912,
-    longitude: 29.1523,
-    created_at: "2026-09-16T20:44:00.000Z",
-  },
-  {
     id: "att-hist-5",
     staff_name: "Nur banu",
     work_date: "2026-09-16",
@@ -122,9 +86,27 @@ function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceR
       });
     }
   }
-  return Array.from(map.values()).sort(
+  const sorted = Array.from(map.values()).sort(
     (a, b) => new Date(b.check_in).getTime() - new Date(a.check_in).getTime()
   );
+
+  // JSON şişmesini ve Vercel 4.5MB limitini önlemek için:
+  // Son 40 kayıt veya son 14 gün dışındaki eski selfie Base64 fotoğraflarını temizle,
+  // ancak personel yoklama saatleri, konum ve devam geçmişini eksiksiz koru.
+  const nowMs = Date.now();
+  const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+
+  return sorted.map((record, index) => {
+    const isOld = record.check_in && nowMs - new Date(record.check_in).getTime() > FOURTEEN_DAYS_MS;
+    if (index > 40 || isOld) {
+      return {
+        ...record,
+        check_in_photo: null,
+        check_out_photo: null,
+      };
+    }
+    return record;
+  });
 }
 
 export async function getMergedAttendanceRecords(): Promise<AttendanceRecordItem[]> {

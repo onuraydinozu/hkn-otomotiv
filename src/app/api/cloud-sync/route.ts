@@ -25,6 +25,16 @@ import {
   getCloudDeletedAccountsAction,
   appendCloudDeletedAccountAction,
   removeCloudDeletedAccountAction,
+  getCloudSubmittedAuditsAction,
+  saveCloudSubmittedAuditsAction,
+  appendCloudSubmittedAuditAction,
+  clearCloudSubmittedAuditsAction,
+  getCloudAuditStateAction,
+  saveCloudAuditStateAction,
+  getCloudBranchStocksAction,
+  saveCloudBranchStocksAction,
+  getCloudSecuritySettingsAction,
+  saveCloudSecuritySettingsAction,
 } from "@/app/actions/cloudStore";
 import {
   getMergedAttendanceRecords,
@@ -109,6 +119,22 @@ export async function GET(req: NextRequest) {
       if (data.length !== raw.length) {
         await writeCloudJson("account_registration_requests.json", data);
       }
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "audit" || type === "submitted_audits") {
+      const data = await getCloudSubmittedAuditsAction();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "audit_state") {
+      const data = await getCloudAuditStateAction();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "branch_stocks") {
+      const data = await getCloudBranchStocksAction();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "security_settings") {
+      const data = await getCloudSecuritySettingsAction();
       return NextResponse.json({ success: true, data });
     }
     return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });
@@ -394,6 +420,42 @@ export async function POST(req: NextRequest) {
         const updated = currentList.filter((r: any) => r.id !== payload.requestId);
         await writeCloudJson("account_registration_requests.json", updated);
         return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "audit" || type === "submitted_audits") {
+      if (action === "append" && payload) {
+        const data = await appendCloudSubmittedAuditAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "saveAll" && Array.isArray(payload)) {
+        await saveCloudSubmittedAuditsAction(payload);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "clear") {
+        await clearCloudSubmittedAuditsAction();
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "audit_state") {
+      if (action === "save" && payload) {
+        const data = await saveCloudAuditStateAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "branch_stocks") {
+      if (action === "save" && payload) {
+        const data = await saveCloudBranchStocksAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "security_settings") {
+      if (action === "save" && payload) {
+        const data = await saveCloudSecuritySettingsAction(payload);
+        return NextResponse.json({ success: true, data });
       }
     }
 

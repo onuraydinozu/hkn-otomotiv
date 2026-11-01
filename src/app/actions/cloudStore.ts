@@ -472,3 +472,160 @@ export async function removeCloudDeletedAccountAction(accountId: string): Promis
     return false;
   }
 }
+
+// ─── 7. KÖR SAYIM SONUÇLARI (SUBMITTED AUDITS - CLOUD KV) ─────────────────────
+const SUBMITTED_AUDITS_CLOUD_KEY = "submitted_audits_v1.json";
+const AUDIT_STATE_CLOUD_KEY = "audit_state_v1.json";
+
+export async function getCloudSubmittedAuditsAction(): Promise<any[]> {
+  try {
+    const list = await readCloudJson<any[]>(SUBMITTED_AUDITS_CLOUD_KEY, []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCloudSubmittedAuditsAction(audits: any[]): Promise<boolean> {
+  try {
+    await writeCloudJson(SUBMITTED_AUDITS_CLOUD_KEY, Array.isArray(audits) ? audits : []);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function appendCloudSubmittedAuditAction(record: any): Promise<any[]> {
+  try {
+    const current = await getCloudSubmittedAuditsAction();
+    const next = [record, ...current.filter((r) => r.id !== record.id)].slice(0, 100);
+    await writeCloudJson(SUBMITTED_AUDITS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return [record];
+  }
+}
+
+export async function clearCloudSubmittedAuditsAction(): Promise<boolean> {
+  try {
+    await writeCloudJson(SUBMITTED_AUDITS_CLOUD_KEY, []);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface CloudAuditState {
+  isActive: boolean;
+  activeShelf?: string | null;
+  startedAt?: string | null;
+  startedBy?: string | null;
+  rejectionNotice?: {
+    id: string;
+    timestamp: string;
+    note: string;
+    rejectedCount: number;
+    totalVariance: number;
+  } | null;
+}
+
+export async function getCloudAuditStateAction(): Promise<CloudAuditState> {
+  try {
+    const state = await readCloudJson<CloudAuditState>(AUDIT_STATE_CLOUD_KEY, {
+      isActive: false,
+      rejectionNotice: null,
+    });
+    return state || { isActive: false, rejectionNotice: null };
+  } catch {
+    return { isActive: false, rejectionNotice: null };
+  }
+}
+
+export async function saveCloudAuditStateAction(patch: Partial<CloudAuditState>): Promise<CloudAuditState> {
+  try {
+    const current = await getCloudAuditStateAction();
+    const next: CloudAuditState = { ...current, ...patch };
+    await writeCloudJson(AUDIT_STATE_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return { isActive: false, rejectionNotice: null };
+  }
+}
+
+// ─── 8. ŞUBE STOK DAĞILIMI (MERKEZ & YEDPA - CLOUD KV) ─────────────────────────
+const BRANCH_STOCKS_CLOUD_KEY = "branch_stocks_v1.json";
+
+export interface CloudBranchStocks {
+  center: Record<string, number>;
+  yedpa: Record<string, number>;
+  updatedAt?: string;
+}
+
+export async function getCloudBranchStocksAction(): Promise<CloudBranchStocks> {
+  try {
+    const data = await readCloudJson<CloudBranchStocks>(BRANCH_STOCKS_CLOUD_KEY, {
+      center: {},
+      yedpa: {},
+    });
+    return data && typeof data === "object" ? data : { center: {}, yedpa: {} };
+  } catch {
+    return { center: {}, yedpa: {} };
+  }
+}
+
+export async function saveCloudBranchStocksAction(stocks: {
+  center?: Record<string, number>;
+  yedpa?: Record<string, number>;
+}): Promise<CloudBranchStocks> {
+  try {
+    const current = await getCloudBranchStocksAction();
+    const next: CloudBranchStocks = {
+      center: stocks.center !== undefined ? stocks.center : current.center || {},
+      yedpa: stocks.yedpa !== undefined ? stocks.yedpa : current.yedpa || {},
+      updatedAt: new Date().toISOString(),
+    };
+    await writeCloudJson(BRANCH_STOCKS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return { center: {}, yedpa: {} };
+  }
+}
+
+// ─── 9. GÜVENLİK AYARLARI (SİLME PIN & 2FA - CLOUD KV) ──────────────────────────
+const SECURITY_SETTINGS_CLOUD_KEY = "security_settings_v1.json";
+
+export interface CloudSecuritySettings {
+  deletePin: string;
+  twoFactorEnabled: boolean;
+  twoFactorSecret?: string;
+  updatedAt?: string;
+}
+
+export async function getCloudSecuritySettingsAction(): Promise<CloudSecuritySettings> {
+  try {
+    const data = await readCloudJson<CloudSecuritySettings>(SECURITY_SETTINGS_CLOUD_KEY, {
+      deletePin: "5858",
+      twoFactorEnabled: false,
+    });
+    return data && typeof data === "object" ? data : { deletePin: "5858", twoFactorEnabled: false };
+  } catch {
+    return { deletePin: "5858", twoFactorEnabled: false };
+  }
+}
+
+export async function saveCloudSecuritySettingsAction(
+  patch: Partial<CloudSecuritySettings>
+): Promise<CloudSecuritySettings> {
+  try {
+    const current = await getCloudSecuritySettingsAction();
+    const next: CloudSecuritySettings = {
+      ...current,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    await writeCloudJson(SECURITY_SETTINGS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return { deletePin: "5858", twoFactorEnabled: false };
+  }
+}

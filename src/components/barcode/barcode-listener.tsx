@@ -33,10 +33,12 @@ export function BarcodeListener({
         const currentTime = Date.now();
         const diff = currentTime - lastKeyTimeRef.current;
 
-        // Barkod okuyucu son tuş ile Enter arasını da çok kısa tutar (< 80ms)
-        const isRapidScan = isScannerBurstRef.current && diff <= (isInput ? 60 : 90);
+        // Barkod okuyucu son tuş ile Enter arasını da çok kısa tutar (< 100ms)
+        const isRapidScan = isScannerBurstRef.current && diff <= (isInput ? 80 : 120);
 
         if (bufferRef.current.length >= minChars && isRapidScan) {
+          e.preventDefault();
+          e.stopPropagation();
           const scanned = bufferRef.current.trim();
           bufferRef.current = "";
           isScannerBurstRef.current = true;

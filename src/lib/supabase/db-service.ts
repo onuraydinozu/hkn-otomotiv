@@ -774,8 +774,11 @@ export async function createCounterTransaction(payload: CounterTransactionPayloa
   appendLocalTransactionCache(txRecord);
   postCloudSyncApi("transactions", "append", txRecord, () => appendCloudTransactionAction(txRecord)).catch(() => {});
 
-  if (mappedPayment === "CARI" && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hkn_transactions_updated", { detail: txRecord }));
+    if (mappedPayment === "CARI") {
+      window.dispatchEvent(new CustomEvent("hkn_accounts_updated"));
+    }
   }
 
   return {
