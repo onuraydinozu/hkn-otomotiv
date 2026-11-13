@@ -5,11 +5,18 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  themeColor: "#0E131F",
 };
 
 export const metadata: Metadata = {
   title: "HKN Otomotiv | Yedek Parça & Depo Yönetim Portalı",
   description: "HKN Otomotiv kurumsal yedek parça, barkodlu raf ve stok takip platformu.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "HKN Portal",
+  },
+  applicationName: "HKN Portal",
 };
 
 export default function RootLayout({

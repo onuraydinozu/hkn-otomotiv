@@ -1222,7 +1222,7 @@ export async function adjustAccountBalance(accountId: string, delta: number) {
   let newBalance = 0;
 
   if (existing) {
-    newBalance = Number(existing.balance || 0) + delta;
+    newBalance = Math.round((Number(existing.balance || 0) + delta) * 100) / 100;
     const updatedAcc: AccountRecord = {
       ...existing,
       balance: newBalance,

@@ -271,12 +271,12 @@ export default function LoginPage() {
 
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
     setUiDesignMode(selectedUiMode);
-    document.cookie = `hkn_role=${targetRole}; path=/; max-age=86400; SameSite=Lax`;
+    document.cookie = `hkn_role=${targetRole}; path=/; max-age=31536000; SameSite=Lax`;
 
     const permsEncoded = encodeURIComponent(JSON.stringify(authResult.permissions));
-    document.cookie = `hkn_permissions=${permsEncoded}; path=/; max-age=86400; SameSite=Lax`;
+    document.cookie = `hkn_permissions=${permsEncoded}; path=/; max-age=31536000; SameSite=Lax`;
 
-    document.cookie = `hkn_user=${encodeURIComponent(authResult.fullName)}; path=/; max-age=86400; SameSite=Lax`;
+    document.cookie = `hkn_user=${encodeURIComponent(authResult.fullName)}; path=/; max-age=31536000; SameSite=Lax`;
 
     setLoginSuccess(true);
     showHud(
