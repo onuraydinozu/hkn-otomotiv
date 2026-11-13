@@ -128,6 +128,9 @@ function mergeUsers(base: SystemUser[], extra: SystemUser[]): SystemUser[] {
   return Array.from(map.values());
 }
 
+const DUMMY_EMAILS = new Set(["a", "d", "deneme", "denemee", "depo@hknotomotiv.com", "tezgah@hknotomotiv.com"]);
+const DUMMY_NAMES = new Set(["a", "d", "denemee", "Ahmet Depo Yetkilisi", "Mehmet Tezgâh Satış"]);
+
 export async function getCloudUsersAction(): Promise<SystemUser[]> {
   try {
     const listV2 = await readCloudJson<SystemUser[]>(USERS_CLOUD_KEY, []);
@@ -136,7 +139,12 @@ export async function getCloudUsersAction(): Promise<SystemUser[]> {
       INITIAL_CLOUD_USERS,
       mergeUsers(Array.isArray(listV1) ? listV1 : [], Array.isArray(listV2) ? listV2 : [])
     );
-    return merged.length > 0 ? merged : INITIAL_CLOUD_USERS;
+    const cleaned = merged.filter(
+      (u) =>
+        !DUMMY_EMAILS.has((u.email || "").toLowerCase().trim()) &&
+        !DUMMY_NAMES.has((u.fullName || "").trim())
+    );
+    return cleaned.length > 0 ? cleaned : INITIAL_CLOUD_USERS;
   } catch {
     return INITIAL_CLOUD_USERS;
   }
