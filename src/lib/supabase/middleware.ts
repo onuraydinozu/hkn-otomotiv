@@ -5,8 +5,14 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     const path = url.pathname;
 
-    // API rotalarını hiç bekletmeden doğrudan geçir (0ms)
-    if (path.startsWith("/api/")) {
+    // API ve PWA/Statik ikon rotalarını bekletmeden doğrudan geçir
+    if (
+      path.startsWith("/api/") ||
+      path.startsWith("/icon") ||
+      path.startsWith("/apple-icon") ||
+      path === "/manifest.webmanifest" ||
+      path === "/favicon.ico"
+    ) {
       return NextResponse.next({ request });
     }
 
