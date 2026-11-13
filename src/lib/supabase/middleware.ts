@@ -23,7 +23,10 @@ export async function updateSession(request: NextRequest) {
     const isAuthRoute =
       path === "/login" ||
       path === "/forgot-password" ||
-      path === "/request-account";
+      path === "/request-account" ||
+      path === "/kvkk" ||
+      path === "/privacy" ||
+      path === "/gizlilik-politikasi";
     if (!isAuthenticated && !isAuthRoute) {
       url.pathname = "/login";
       if (path !== "/") {

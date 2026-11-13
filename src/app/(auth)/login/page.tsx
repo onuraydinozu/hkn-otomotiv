@@ -25,6 +25,9 @@ import {
   Camera,
   CameraOff,
   Scan,
+  FileText,
+  X,
+  ExternalLink,
 } from "lucide-react";
 import { authenticateUser } from "@/lib/app-state";
 import { get2FASettings, verifyTotpCode } from "@/lib/security-service";
@@ -53,6 +56,7 @@ export default function LoginPage() {
   const [pendingUser, setPendingUser] = useState<any | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [verifying2fa, setVerifying2fa] = useState(false);
+  const [legalModal, setLegalModal] = useState<"kvkk" | "privacy" | null>(null);
 
   // Yönetici Girişi Kamera & Güvenlik Fotoğrafı Stateleri
   const [cameraActive, setCameraActive] = useState(false);
@@ -883,6 +887,29 @@ export default function LoginPage() {
                     </button>
                   </div>
 
+                  {/* KVKK & Gizlilik Bilgilendirmesi */}
+                  <div className="pt-2 text-center">
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Sisteme giriş yaparak{" "}
+                      <button
+                        type="button"
+                        onClick={() => setLegalModal("kvkk")}
+                        className="text-[#FF5400] hover:text-orange-700 font-semibold underline underline-offset-2 transition-colors cursor-pointer"
+                      >
+                        KVKK Aydınlatma Metni
+                      </button>
+                      {" "}ve{" "}
+                      <button
+                        type="button"
+                        onClick={() => setLegalModal("privacy")}
+                        className="text-[#FF5400] hover:text-orange-700 font-semibold underline underline-offset-2 transition-colors cursor-pointer"
+                      >
+                        Gizlilik Politikası
+                      </button>
+                      'nı kabul etmiş sayılırsınız.
+                    </p>
+                  </div>
+
                   {/* Yeni Hesap Açma Talebi İlet Linki */}
                   <div className="pt-4 mt-2 border-t border-slate-200/80 text-center">
                     <p className="text-xs text-slate-500 font-medium">
@@ -1129,22 +1156,59 @@ export default function LoginPage() {
             )}
           </div>
 
-          {/* Kart Altı Teknik Filigran */}
-          <div className="mt-4 flex items-center justify-between px-2 text-[11px] font-mono text-slate-400">
-            <span>HKN-PORTAL // DEPO-01</span>
-            <span>SSL: TLS 1.3 GÜVENLİ</span>
+          {/* Kart Altı Teknik Filigran & Hızlı Yasal Bağlantılar */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] font-mono text-slate-400">
+            <div className="flex items-center gap-2">
+              <span>HKN-PORTAL // DEPO-01</span>
+              <span>•</span>
+              <span>SSL: TLS 1.3 GÜVENLİ</span>
+            </div>
+            <div className="flex items-center gap-2 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setLegalModal("kvkk")}
+                className="hover:text-[#FF5400] transition underline underline-offset-2 cursor-pointer"
+              >
+                KVKK
+              </button>
+              <span>•</span>
+              <button
+                type="button"
+                onClick={() => setLegalModal("privacy")}
+                className="hover:text-[#FF5400] transition underline underline-offset-2 cursor-pointer"
+              >
+                Gizlilik
+              </button>
+            </div>
           </div>
         </div>
       </main>
 
       {/* Alt Kurumsal Bilgi Çubuğu */}
       <footer className="relative z-10 w-full py-5 px-6 lg:px-14 border-t border-black/[0.06] bg-white/40 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-mono">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-mono">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-sm bg-[#0E1116]" />
             <span>MİMARİ: HKN OTOMOTİV YEDEK PARÇA BİLİŞİM VE DEPO OTOMASYONU</span>
           </div>
-          <div className="flex items-center gap-4 text-slate-400">
+          
+          <div className="flex flex-wrap items-center justify-center gap-3 text-slate-500">
+            <button
+              type="button"
+              onClick={() => setLegalModal("kvkk")}
+              className="hover:text-[#FF5400] transition cursor-pointer font-medium"
+            >
+              KVKK Aydınlatma Metni
+            </button>
+            <span>•</span>
+            <button
+              type="button"
+              onClick={() => setLegalModal("privacy")}
+              className="hover:text-[#FF5400] transition cursor-pointer font-medium"
+            >
+              Gizlilik ve Çerez Politikası
+            </button>
+            <span>•</span>
             <span>
               Powered by{" "}
               <strong className="text-[#0E1116] hover:text-[#FF5400] transition cursor-pointer">
@@ -1156,6 +1220,155 @@ export default function LoginPage() {
           </div>
         </div>
       </footer>
+
+      {/* YASAL METİNLER AÇILIR MODALI */}
+      {legalModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="relative w-full max-w-2xl rounded-3xl bg-white border border-slate-200/90 shadow-2xl p-6 sm:p-8 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-200/80 flex items-center justify-center text-[#FF5400]">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">
+                    {legalModal === "kvkk"
+                      ? "KVKK Aydınlatma Metni"
+                      : "Gizlilik, Bilgi Güvenliği ve Çerez Politikası"}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-mono">
+                    HKN Otomotiv San. ve Tic. Ltd. Şti. Yasal Uyum
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* İçerik Gövdesi */}
+            <div className="flex-1 overflow-y-auto py-5 pr-2 space-y-4 text-xs sm:text-sm text-slate-700 leading-relaxed">
+              {legalModal === "kvkk" ? (
+                <>
+                  <div className="p-3.5 rounded-2xl bg-orange-50/80 border border-orange-200/80 text-xs text-slate-700 space-y-1">
+                    <strong className="text-slate-900 font-bold block">
+                      6698 Sayılı KVKK Kapsamında Aydınlatma Bildirimi
+                    </strong>
+                    <p>
+                      HKN Otomotiv San. ve Tic. Ltd. Şti. olarak kurumsal portalımıza giriş yapan
+                      personellerimiz, yetkililerimiz ve sistem yöneticilerimizin verilerini 6698
+                      sayılı Kişisel Verilerin Korunması Kanunu'na tam uyumlu olarak işlemekteyiz.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">1. İşlenen Veri Kategorileri</h4>
+                    <p className="text-slate-600">
+                      Ad-soyad, kullanıcı adı, iletişim bilgileri, sistem yetki rolleri, IP ve cihaz
+                      tanımlayıcıları, oturum çerezleri, depo ve cari işlem hareketleri; ayrıca tam
+                      yetkili yönetici (admin) hesapları için giriş esnasında çekilen anlık güvenlik
+                      selfie fotoğrafları ve mobil mesai yoklama anlık doğrulama kayıtları.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">
+                      2. Yönetici Güvenlik Selfie Fotoğrafları ve Biyometrik Koruma
+                    </h4>
+                    <p className="text-slate-600">
+                      Yönetici girişlerinde alınan fotoğraflar, şirket varlıklarını ve envanteri
+                      korumak, yetkisiz oturum açma girişimlerini engellemek ve geriye dönük denetim
+                      sağlamak amacıyla şifreli bulut kasasında saklanır. Hiçbir 3. şahıs, yapay zeka
+                      eğitimi veya ticari amaçla kullanılmaz.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">3. Veri Güvenliği ve Saklama</h4>
+                    <p className="text-slate-600">
+                      Verileriniz TLS 1.3 şifreleme ve Cloudflare R2 bulut altyapısında güvenle
+                      korunur. Ticari veya reklam amacıyla kesinlikle satılmaz veya üçüncü kişilere
+                      aktarılmaz.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">
+                      4. İlgili Kişi Hakları (KVKK Madde 11)
+                    </h4>
+                    <p className="text-slate-600">
+                      KVKK m. 11 çerçevesinde verileriniz hakkında bilgi alma, düzeltme, silme ve itiraz
+                      haklarınızı kullanmak için <strong>info@hknotomotiv.com</strong> adresine
+                      başvurabilirsiniz.
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 text-xs text-slate-700 space-y-1">
+                    <strong className="text-slate-900 font-bold block">
+                      Gizlilik ve Çerez Taahhüdü
+                    </strong>
+                    <p>
+                      Portalımızda reklam, pazarlama veya üçüncü taraf kullanıcı izleme (tracking)
+                      çerezi KESİNLİKLE bulunmaz. Sadece portalın güvenli çalışması için zorunlu teknik
+                      oturum çerezleri kullanılır.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">1. Teknik Oturum Çerezleri</h4>
+                    <p className="text-slate-600">
+                      <code>hkn_role</code>, <code>hkn_user</code> ve <code>hkn_permissions</code>{" "}
+                      çerezleri kullanıcının oturum açtığı süre boyunca yetkili olduğu modüllere
+                      erişmesini sağlar. Tüm çerezler <code>SameSite=Lax</code> kuralı ile korunur.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">2. Şifreleme ve Ağ Güvenliği</h4>
+                    <p className="text-slate-600">
+                      Tüm portal trafiği 256-bit SSL (TLS 1.3) ile şifrelenir. Microsoft Authenticator
+                      2FA kodları RFC 6238 TOTP standardında doğrulanır.
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-slate-900 mb-1">3. İletişim</h4>
+                    <p className="text-slate-600">
+                      Gizlilik ve veri güvenliği ile ilgili sorularınız için:{" "}
+                      <strong>info@hknotomotiv.com</strong>
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Alt Butonlar */}
+            <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <Link
+                href={legalModal === "kvkk" ? "/kvkk" : "/privacy"}
+                target="_blank"
+                className="text-xs font-bold text-[#FF5400] hover:underline inline-flex items-center gap-1.5"
+              >
+                <span>Ayrıntılı Metnin Tamamını Yeni Sekmede Oku</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+              >
+                Kapat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Sağ Üst HUD Sistem Bildirimi */}
       <div
