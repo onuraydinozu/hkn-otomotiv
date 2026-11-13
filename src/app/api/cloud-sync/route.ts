@@ -35,6 +35,10 @@ import {
   saveCloudBranchStocksAction,
   getCloudSecuritySettingsAction,
   saveCloudSecuritySettingsAction,
+  getCloudAdminLoginLogsAction,
+  appendCloudAdminLoginLogAction,
+  deleteCloudAdminLoginLogAction,
+  clearCloudAdminLoginLogsAction,
 } from "@/app/actions/cloudStore";
 import {
   getMergedAttendanceRecords,
@@ -135,6 +139,10 @@ export async function GET(req: NextRequest) {
     }
     if (type === "security_settings") {
       const data = await getCloudSecuritySettingsAction();
+      return NextResponse.json({ success: true, data });
+    }
+    if (type === "admin_login_logs") {
+      const data = await getCloudAdminLoginLogsAction();
       return NextResponse.json({ success: true, data });
     }
     return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });
@@ -456,6 +464,21 @@ export async function POST(req: NextRequest) {
       if (action === "save" && payload) {
         const data = await saveCloudSecuritySettingsAction(payload);
         return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "admin_login_logs") {
+      if (action === "append" && payload) {
+        const data = await appendCloudAdminLoginLogAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "delete" && payload?.id) {
+        await deleteCloudAdminLoginLogAction(payload.id);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "clear") {
+        await clearCloudAdminLoginLogsAction();
+        return NextResponse.json({ success: true });
       }
     }
 

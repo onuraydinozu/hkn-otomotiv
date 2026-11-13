@@ -45,7 +45,16 @@ import {
   Send,
   Check,
   Clock,
+  Camera,
+  Maximize2,
+  RefreshCw,
 } from "lucide-react";
+import {
+  getAdminLoginLogs,
+  deleteAdminLoginLog,
+  clearAdminLoginLogs,
+  AdminLoginLog,
+} from "@/lib/admin-login-service";
 
 // İzin tanımları — türkçe etiket + açıklama
 const PERMISSION_DEFS: { key: keyof UserPermissions; label: string; desc: string; group: string }[] = [
@@ -128,11 +137,25 @@ export default function AdminUsersPage() {
 
   const [deletedLogs, setDeletedLogs] = useState<DeletedUserLog[]>([]);
 
+  // Yönetici Giriş Güvenlik Fotoğraf Günlüğü
+  const [adminLoginLogs, setAdminLoginLogs] = useState<AdminLoginLog[]>([]);
+  const [selectedPhotoModal, setSelectedPhotoModal] = useState<AdminLoginLog | null>(null);
+  const [isLoadingAdminLogs, setIsLoadingAdminLogs] = useState(false);
+
   // Şifre Sıfırlama Talepleri (Yönetici Onayı)
   const [resetRequests, setResetRequests] = useState<PasswordResetRequest[]>([]);
   const [approvingReq, setApprovingReq] = useState<PasswordResetRequest | null>(null);
   const [tempPasswordInput, setTempPasswordInput] = useState("1234");
   const [isApprovingLoading, setIsApprovingLoading] = useState(false);
+
+  const loadAdminLogs = async () => {
+    setIsLoadingAdminLogs(true);
+    try {
+      const logs = await getAdminLoginLogs();
+      setAdminLoginLogs(logs);
+    } catch {}
+    setIsLoadingAdminLogs(false);
+  };
 
   const loadResetRequests = async () => {
     try {
@@ -145,6 +168,7 @@ export default function AdminUsersPage() {
     setUsers(getCachedSystemUsers());
     setDeletedLogs(getDeletedUsersLog());
     await loadResetRequests();
+    await loadAdminLogs();
     try {
       const freshUsers = await getSystemUsers();
       if (freshUsers && freshUsers.length > 0) {
@@ -167,17 +191,20 @@ export default function AdminUsersPage() {
     loadUsers();
     const handleDeletedUpdate = () => setDeletedLogs(getDeletedUsersLog());
     const handleResetUpdate = () => loadResetRequests();
+    const handleAdminLogsUpdate = () => loadAdminLogs();
 
     // Buluttan şifre taleplerini canlı yenile (Kota tasarrufu için 15 saniyede bir ve sekme açıkken)
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
         loadResetRequests();
+        loadAdminLogs();
       }
     }, 15000);
 
     window.addEventListener("hkn_users_updated", loadUsers);
     window.addEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
     window.addEventListener("hkn_password_reset_requests_updated", handleResetUpdate);
+    window.addEventListener("hkn_admin_login_logged", handleAdminLogsUpdate);
     window.addEventListener("storage", handleResetUpdate);
 
     let channel: BroadcastChannel | null = null;
@@ -199,6 +226,7 @@ export default function AdminUsersPage() {
       window.removeEventListener("hkn_users_updated", loadUsers);
       window.removeEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
       window.removeEventListener("hkn_password_reset_requests_updated", handleResetUpdate);
+      window.removeEventListener("hkn_admin_login_logged", handleAdminLogsUpdate);
       window.removeEventListener("storage", handleResetUpdate);
       if (channel) channel.close();
     };
@@ -605,6 +633,167 @@ export default function AdminUsersPage() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* YÖNETİCİ GİRİŞ GÜVENLİK GÜNLÜĞÜ (FOTOĞRAFLI GİRİŞLER) */}
+      <div className="bg-white/80 dark:bg-slate-900/60 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-[#FF5400] shadow-sm">
+              <Camera className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-black text-slate-900 dark:text-white">
+                  Yönetici Giriş Güvenlik Günlüğü
+                </h2>
+                <span className="text-xs font-mono font-bold text-orange-700 bg-orange-100 px-2.5 py-0.5 rounded-full">
+                  {adminLoginLogs.length} Giriş Kaydı
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Tam yetkili yöneticilerin oturum açma anında çekilen güvenlik fotoğrafları, tarih, saat ve cihaz kayıtları.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isLoadingAdminLogs}
+              onClick={loadAdminLogs}
+              className="h-9 px-3 text-xs font-semibold gap-1.5 rounded-xl border-slate-200"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAdminLogs ? "animate-spin" : ""}`} />
+              <span>Yenile</span>
+            </Button>
+            {adminLoginLogs.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  if (confirm("Tüm yönetici giriş güvenlik fotoğraflarını ve geçmiş kayıtları temizlemek istiyor musunuz?")) {
+                    await clearAdminLoginLogs();
+                    loadAdminLogs();
+                    showToast("Yönetici giriş güvenlik günlüğü temizlendi.");
+                  }
+                }}
+                className="h-9 px-3 text-xs text-rose-600 hover:bg-rose-50 border-rose-200 rounded-xl"
+              >
+                <Trash2 className="w-3.5 h-3.5 mr-1" />
+                <span>Günlüğü Temizle</span>
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {adminLoginLogs.length === 0 ? (
+          <div className="py-12 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50">
+            <Camera className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+            <p className="text-sm font-bold text-slate-700">Henüz Kayıtlı Yönetici Girişi Yok</p>
+            <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+              Tam yetkili bir yönetici (admin) hesabıyla giriş yapıldığında güvenlik kamerası ile çekilen fotoğraflar burada listelenecektir.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-black uppercase tracking-wider text-slate-400">
+                  <th className="py-3 px-4">Güvenlik Fotoğrafı</th>
+                  <th className="py-3 px-4">Yönetici</th>
+                  <th className="py-3 px-4">Giriş Zamanı</th>
+                  <th className="py-3 px-4">Cihaz / Ortam</th>
+                  <th className="py-3 px-4">Doğrulama Durumu</th>
+                  <th className="py-3 px-4 text-right">İşlem</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {adminLoginLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                    <td className="py-3 px-4">
+                      {log.photoBase64 ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPhotoModal(log)}
+                          className="relative group w-14 h-14 rounded-xl overflow-hidden border-2 border-orange-500/40 hover:border-orange-500 shadow-sm transition block cursor-pointer"
+                          title="Büyük boyutta incele"
+                        >
+                          <img
+                            src={log.photoBase64}
+                            alt={log.fullName}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                            <Maximize2 className="w-4 h-4" />
+                          </div>
+                        </button>
+                      ) : (
+                        <div className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400">
+                          <Camera className="w-4 h-4 opacity-40 mb-0.5" />
+                          <span className="text-[9px] font-mono">Yok</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-slate-900 dark:text-white block text-sm">
+                        {log.fullName}
+                      </span>
+                      <span className="text-xs font-mono text-slate-500">{log.email}</span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block font-mono">
+                        {log.timeFormatted}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        {log.dateFormatted}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                        {log.deviceInfo || "Web Tarayıcı"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      {log.status === "SUCCESS" && log.photoBase64 ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          Fotoğraflı Giriş
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          Fotoğrafsız Giriş
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          if (confirm(`Bu giriş kaydını silmek istediğinize emin misiniz?`)) {
+                            await deleteAdminLoginLog(log.id);
+                            loadAdminLogs();
+                            showToast("Giriş kaydı silindi.");
+                          }
+                        }}
+                        className="h-8 px-2 text-xs text-rose-600 hover:bg-rose-50 border-rose-200 rounded-lg"
+                        title="Kaydı Sil"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* SİLİNEN PERSONELLER GEÇMİŞİ */}
@@ -1014,6 +1203,85 @@ export default function AdminUsersPage() {
                 </Button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* YÖNETİCİ GİRİŞ FOTOĞRAFI BÜYÜTÜLMÜŞ İNCELEME MODALI */}
+      {selectedPhotoModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in-50">
+          <div className="relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-[#FF5400]" />
+                  <span>Giriş Güvenlik Fotoğrafı</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {selectedPhotoModal.fullName} ({selectedPhotoModal.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPhotoModal(null)}
+                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedPhotoModal.photoBase64 ? (
+              <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black flex items-center justify-center aspect-square shadow-inner">
+                <img
+                  src={selectedPhotoModal.photoBase64}
+                  alt={selectedPhotoModal.fullName}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-slate-400">
+                <Camera className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                <p className="text-xs">Bu girişte kamera fotoğrafı kaydedilmemiş (Fotoğrafsız geçiş).</p>
+              </div>
+            )}
+
+            <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 text-xs space-y-1.5 font-mono text-slate-600 dark:text-slate-300">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Tarih & Saat:</span>
+                <span className="font-bold text-slate-800 dark:text-white">
+                  {selectedPhotoModal.dateFormatted} • {selectedPhotoModal.timeFormatted}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Cihaz / Ortam:</span>
+                <span>{selectedPhotoModal.deviceInfo || "Web Tarayıcı"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Doğrulama:</span>
+                <span
+                  className={`font-bold ${
+                    selectedPhotoModal.status === "SUCCESS" ? "text-emerald-600" : "text-amber-600"
+                  }`}
+                >
+                  {selectedPhotoModal.status === "SUCCESS"
+                    ? "Fotoğraflı Onaylandı"
+                    : "Fotoğrafsız Geçildi"}
+                </span>
+              </div>
+              {selectedPhotoModal.note && (
+                <div className="pt-1 text-[11px] text-slate-500 italic border-t border-slate-200/60">
+                  {selectedPhotoModal.note}
+                </div>
+              )}
+            </div>
+
+            <Button
+              type="button"
+              onClick={() => setSelectedPhotoModal(null)}
+              className="w-full h-11 rounded-xl bg-slate-900 hover:bg-black text-white font-bold"
+            >
+              Kapat
+            </Button>
           </div>
         </div>
       )}

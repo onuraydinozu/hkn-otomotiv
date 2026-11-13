@@ -22,9 +22,13 @@ import {
   Layout,
   Sparkles,
   UserPlus,
+  Camera,
+  CameraOff,
+  Scan,
 } from "lucide-react";
 import { authenticateUser } from "@/lib/app-state";
 import { get2FASettings, verifyTotpCode } from "@/lib/security-service";
+import { recordAdminLogin } from "@/lib/admin-login-service";
 import { getUiDesignMode, setUiDesignMode, UiDesignMode } from "@/lib/ui-design";
 
 export default function LoginPage() {
@@ -44,11 +48,19 @@ export default function LoginPage() {
     }
   }, []);
 
-  // 2FA Adımı Stateleri
-  const [loginStep, setLoginStep] = useState<"credentials" | "2fa">("credentials");
+  // Giriş Adımı Stateleri
+  const [loginStep, setLoginStep] = useState<"credentials" | "2fa" | "admin_photo">("credentials");
   const [pendingUser, setPendingUser] = useState<any | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [verifying2fa, setVerifying2fa] = useState(false);
+
+  // Yönetici Girişi Kamera & Güvenlik Fotoğrafı Stateleri
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isCapturingPhoto, setIsCapturingPhoto] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const photoCanvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   // Sağ Üst HUD Bildirimi
   const [hud, setHud] = useState<{
@@ -337,6 +349,12 @@ export default function LoginPage() {
         setError(null);
         return;
       }
+      // Yönetici girişi: 2FA yoksa doğrudan kamera güvenlik fotoğrafı adımına geç
+      setLoading(false);
+      setPendingUser(authResult);
+      setLoginStep("admin_photo");
+      setError(null);
+      return;
     }
 
     completeSession(authResult);
@@ -361,6 +379,136 @@ export default function LoginPage() {
       setVerifying2fa(false);
       setError("Geçersiz veya süresi dolmuş kod! Lütfen telefonunuzdaki Microsoft Authenticator uygulamasındaki güncel 6 haneli kodu giriniz.");
       return;
+    }
+
+    // 2FA tamamlandı: Yönetici ise kamera fotoğrafı adımına geç
+    if (pendingUser.role === "admin") {
+      setVerifying2fa(false);
+      setLoginStep("admin_photo");
+      setError(null);
+      return;
+    }
+
+    completeSession(pendingUser);
+  };
+
+  // Kamera Başlatma / Durdurma Fonksiyonları
+  const startCamera = async () => {
+    setCameraError(null);
+    setCameraActive(false);
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setCameraError("Cihazınızda kamera desteği bulunamadı.");
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user",
+          width: { ideal: 480 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        try {
+          await videoRef.current.play();
+        } catch {}
+      }
+      setCameraActive(true);
+    } catch (err: any) {
+      console.warn("Kamera erişimi sağlanamadı:", err);
+      setCameraError(
+        "Kamera erişim izni verilmedi veya kamera donanımı algılanamadı. Güvenlik kaydı için 'Fotoğrafsız Giriş' butonunu kullanabilirsiniz."
+      );
+    }
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  };
+
+  // admin_photo adımı açıldığında kamerayı başlat, çıkıldığında kapat
+  useEffect(() => {
+    if (loginStep === "admin_photo") {
+      startCamera();
+    } else {
+      stopCamera();
+    }
+    return () => {
+      stopCamera();
+    };
+  }, [loginStep]);
+
+  // Yönetici Giriş Fotoğrafını Çek ve Oturumu Aç
+  const capturePhotoAndLogin = async (bypass = false) => {
+    if (!pendingUser) return;
+    setIsCapturingPhoto(true);
+
+    let photoBase64: string | null = null;
+    let status: "SUCCESS" | "PHOTO_BYPASSED" = "SUCCESS";
+
+    if (!bypass && videoRef.current && photoCanvasRef.current) {
+      try {
+        const video = videoRef.current;
+        const canvas = photoCanvasRef.current;
+        const size = 320;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          const vw = video.videoWidth || size;
+          const vh = video.videoHeight || size;
+          const minDim = Math.min(vw, vh);
+          const sx = (vw - minDim) / 2;
+          const sy = (vh - minDim) / 2;
+          ctx.drawImage(video, sx, sy, minDim, minDim, 0, 0, size, size);
+          photoBase64 = canvas.toDataURL("image/jpeg", 0.72);
+        }
+      } catch (err) {
+        console.warn("Fotoğraf yakalama hatası:", err);
+        status = "PHOTO_BYPASSED";
+      }
+    } else if (bypass) {
+      status = "PHOTO_BYPASSED";
+    }
+
+    stopCamera();
+
+    // Cihaz ve ortam bilgisi
+    let deviceInfo = "Web Tarayıcı";
+    if (typeof navigator !== "undefined") {
+      const ua = navigator.userAgent;
+      if (/iPhone|iPad|iPod/.test(ua)) deviceInfo = "Apple iOS Cihaz";
+      else if (/Android/.test(ua)) deviceInfo = "Android Mobil Cihaz";
+      else if (/Macintosh/.test(ua)) deviceInfo = "macOS Bilgisayar";
+      else if (/Windows/.test(ua)) deviceInfo = "Windows PC";
+    }
+
+    try {
+      await recordAdminLogin({
+        userId: pendingUser.id || pendingUser.email,
+        fullName: pendingUser.fullName,
+        email: pendingUser.email,
+        photoBase64,
+        deviceInfo,
+        status,
+        note:
+          status === "PHOTO_BYPASSED"
+            ? "Kamera izni verilmedi veya donanım yok (Fotoğrafsız Giriş)"
+            : "Yönetici yüz doğrulaması ile başarılı giriş",
+      });
+    } catch (e) {
+      console.error("Yönetici giriş logu kaydedilemedi:", e);
     }
 
     completeSession(pendingUser);
@@ -750,7 +898,7 @@ export default function LoginPage() {
                   </div>
                 </form>
               </>
-            ) : (
+            ) : loginStep === "2fa" ? (
               /* 2FA DOĞRULAMA ADIMI */
               <form onSubmit={handle2FASubmit} className="space-y-5 animate-in fade-in duration-200">
                 <div className="flex items-center justify-between mb-2">
@@ -808,7 +956,7 @@ export default function LoginPage() {
                     ) : (
                       <>
                         <ShieldCheck className="w-4 h-4 text-[#FF5400]" />
-                        <span>DOĞRULA VE GİRİŞ YAP</span>
+                        <span>DOĞRULA VE DEVAM ET</span>
                       </>
                     )}
                   </button>
@@ -828,6 +976,156 @@ export default function LoginPage() {
                   </button>
                 </div>
               </form>
+            ) : (
+              /* YÖNETİCİ KAMERA GÜVENLİK FOTOĞRAFI ADIMI */
+              <div className="space-y-4 animate-in fade-in duration-200">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-orange-50 border border-orange-200/80 flex items-center justify-center text-[#FF5400] shadow-sm">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-[#0E1116]">Güvenlik Doğrulaması</h3>
+                      <p className="text-xs text-slate-500">Yönetici Giriş Fotoğrafı</p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                    YÖNETİCİ
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-slate-100/90 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+                  Sayın <strong className="text-slate-900">{pendingUser?.fullName}</strong>, tam yetkili
+                  yönetici hesabınıza giriş için güvenlik politikası gereği anlık kamera görüntünüz
+                  kayıt altına alınacaktır.
+                </div>
+
+                {/* Kamera Canlı Önizleme Alanı */}
+                <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner aspect-4/3 flex items-center justify-center">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`w-full h-full object-cover transform -scale-x-100 ${
+                      cameraActive ? "opacity-100" : "opacity-0"
+                    } transition-opacity duration-300`}
+                  />
+
+                  {/* Gizli Çekim Kanvası */}
+                  <canvas ref={photoCanvasRef} className="hidden" />
+
+                  {/* Yüz Tarama Vizörü Overlay */}
+                  {cameraActive && (
+                    <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-6">
+                      <div className="w-36 h-36 rounded-full border-2 border-dashed border-[#FF5400]/70 animate-pulse flex items-center justify-center">
+                        <div className="w-32 h-32 rounded-full border border-orange-400/40" />
+                      </div>
+                      <span className="mt-3 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-[10px] font-mono text-orange-200">
+                        Lütfen kameraya bakın
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Kamera Açılma veya Hata Durumu */}
+                  {!cameraActive && (
+                    <div className="absolute inset-0 p-5 flex flex-col items-center justify-center text-center">
+                      {cameraError ? (
+                        <>
+                          <CameraOff className="w-8 h-8 text-amber-400 mb-2" />
+                          <p className="text-xs text-amber-200 leading-snug max-w-[260px]">
+                            {cameraError}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <svg
+                            className="animate-spin h-7 w-7 text-[#FF5400] mb-2"
+                            xmlns="http://www.w3.org/2000/svg"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                          >
+                            <circle
+                              className="opacity-25"
+                              cx="12"
+                              cy="12"
+                              r="10"
+                              stroke="currentColor"
+                              strokeWidth="4"
+                            />
+                            <path
+                              className="opacity-75"
+                              fill="currentColor"
+                              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                            />
+                          </svg>
+                          <span className="text-xs text-slate-300 font-mono">
+                            Kamera başlatılıyor...
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Aksiyon Butonları */}
+                <div className="space-y-2 pt-1">
+                  {cameraActive && (
+                    <button
+                      type="button"
+                      disabled={isCapturingPhoto}
+                      onClick={() => capturePhotoAndLogin(false)}
+                      className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#0E1116] via-slate-900 to-[#0E1116] text-white font-mono text-sm font-bold tracking-wider uppercase flex items-center justify-center gap-2 shadow-lg hover:shadow-xl hover:from-black hover:to-slate-900 active:scale-[0.99] transition cursor-pointer disabled:opacity-50"
+                    >
+                      {isCapturingPhoto ? (
+                        <span>FOTOĞRAF KAYDEDİLİYOR...</span>
+                      ) : (
+                        <>
+                          <Camera className="w-4 h-4 text-[#FF5400]" />
+                          <span>FOTOĞRAFI ÇEK VE GİRİŞ YAP</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {/* Kamera Hatası veya Manuel Fotoğrafsız Giriş Alternatifi */}
+                  {(!cameraActive || cameraError) && (
+                    <button
+                      type="button"
+                      disabled={isCapturingPhoto}
+                      onClick={() => capturePhotoAndLogin(true)}
+                      className="w-full py-3 px-4 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-900 text-xs font-bold flex items-center justify-center gap-2 transition"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-amber-600" />
+                      <span>Fotoğrafsız Giriş Yap (Güvenlik Kaydına İşlenir)</span>
+                    </button>
+                  )}
+
+                  {cameraActive && (
+                    <button
+                      type="button"
+                      onClick={() => capturePhotoAndLogin(true)}
+                      className="w-full py-1.5 text-center text-[11px] text-slate-500 hover:text-slate-800 transition"
+                    >
+                      Kamera kullanılamıyor mu? <span className="underline font-medium">Fotoğrafsız devam et</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCamera();
+                      setLoginStep("credentials");
+                      setPendingUser(null);
+                      setError(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl border border-slate-300 bg-white/70 hover:bg-white text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Giriş Ekranına Dön</span>
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 

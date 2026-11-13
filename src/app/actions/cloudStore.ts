@@ -629,3 +629,62 @@ export async function saveCloudSecuritySettingsAction(
     return { deletePin: "5858", twoFactorEnabled: false };
   }
 }
+
+// ─── 10. YÖNETİCİ GİRİŞ GÜVENLİK GÜNLÜĞÜ (ADMIN LOGIN LOGS - FOTOĞRAFLI) ─────────
+const ADMIN_LOGIN_LOGS_CLOUD_KEY = "admin_login_logs_v1.json";
+
+export interface AdminLoginLog {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  timestamp: string;
+  timeFormatted: string;
+  dateFormatted: string;
+  photoBase64: string | null;
+  deviceInfo?: string;
+  ipAddress?: string;
+  status: "SUCCESS" | "FAILED" | "PHOTO_BYPASSED";
+  note?: string;
+}
+
+export async function getCloudAdminLoginLogsAction(): Promise<AdminLoginLog[]> {
+  try {
+    const list = await readCloudJson<AdminLoginLog[]>(ADMIN_LOGIN_LOGS_CLOUD_KEY, []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function appendCloudAdminLoginLogAction(log: AdminLoginLog): Promise<AdminLoginLog[]> {
+  try {
+    const current = await getCloudAdminLoginLogsAction();
+    // Son 100 yönetici giriş kaydını sakla (JSON aşırı şişmesin)
+    const next = [log, ...current.filter((l) => l.id !== log.id)].slice(0, 100);
+    await writeCloudJson(ADMIN_LOGIN_LOGS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return [log];
+  }
+}
+
+export async function deleteCloudAdminLoginLogAction(id: string): Promise<boolean> {
+  try {
+    const current = await getCloudAdminLoginLogsAction();
+    const next = current.filter((l) => l.id !== id);
+    await writeCloudJson(ADMIN_LOGIN_LOGS_CLOUD_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearCloudAdminLoginLogsAction(): Promise<boolean> {
+  try {
+    await writeCloudJson(ADMIN_LOGIN_LOGS_CLOUD_KEY, []);
+    return true;
+  } catch {
+    return false;
+  }
+}
