@@ -42,33 +42,6 @@ const MONTH_NAMES = [
   "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
 ];
 
-function pseudoRandom(seed: number) {
-  const x = Math.sin(seed++) * 10000;
-  return x - Math.floor(x);
-}
-
-function stringToSeed(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash);
-}
-
-const PARTS_DESCRIPTIONS = [
-  "Brembo Ön Fren Disk & Seramik Balata Takımı",
-  "Valeo Debriyaj Baskı Balata & Bilye Kiti",
-  "Castrol Edge 5W-30 Tam Sentetik Motor Yağı (12 Adet)",
-  "Bosch İridyum Buji & Ateşleme Bobini 4'lü Set",
-  "Gates Triger Seti + Devirdaim Su Pompası",
-  "Mann Bakım Filtre Seti (Yağ, Hava, Polen, Yakıt)",
-  "Sachs Ön Amortisör & Takoz Takımı (Sağ/Sol)",
-  "Lemförder Salıncak & Rot Başı Alt Takım Kiti",
-  "Varta 74Ah EFB Start-Stop Akü",
-  "Delphi Enjektör & Yakıt Rayı Temizlik Kiti"
-];
-
 export function getCustomLedgerTransactions(accountId: string): LedgerTransaction[] {
   if (typeof window === "undefined") return [];
   try {
@@ -152,10 +125,32 @@ export function generate5YearLedger(
     }
   });
 
-  // Güncel yıl bakiyesini mutabakat ile eşitle
-  if (ledger[currentYear]) {
-    ledger[currentYear].closingBalance = currentBalance;
-  }
+  // Yıllar ve aylar boyunca kapanış ve devir bakiyelerini ardışık eşitle
+  let lastKnownBalance = 0;
+  years.forEach((yr) => {
+    const ySummary = ledger[yr];
+    if (!ySummary) return;
+    ySummary.openingBalance = lastKnownBalance;
+
+    let yearRunning = lastKnownBalance;
+    ySummary.months.forEach((m) => {
+      yearRunning += m.netChange;
+      m.closingBalance = m.transactionCount > 0 ? m.closingBalance : yearRunning;
+    });
+
+    if (yr === currentYear && currentBalance !== 0 && ySummary.totalDebit === 0 && ySummary.totalCredit === 0) {
+      // Hareket kaydedilmemiş ama mevcut bakiye varsa güncel aya ve yıla yansıt
+      const currentMonth = new Date().getMonth();
+      ySummary.closingBalance = currentBalance;
+      if (ySummary.months[currentMonth]) {
+        ySummary.months[currentMonth].closingBalance = currentBalance;
+      }
+    } else {
+      ySummary.closingBalance = yearRunning;
+    }
+
+    lastKnownBalance = ySummary.closingBalance;
+  });
 
   return ledger;
 }

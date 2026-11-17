@@ -18,6 +18,8 @@ export interface AttendanceRecordItem {
   check_out_photo?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  is_in_bounds?: boolean | null;
+  distance_meters?: number | null;
   created_at?: string;
 }
 
@@ -37,6 +39,8 @@ const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = [
     check_out_photo: null,
     latitude: 40.9912,
     longitude: 29.1523,
+    is_in_bounds: true,
+    distance_meters: 10,
     created_at: "2026-09-17T10:27:00.000Z",
   },
   {
@@ -49,6 +53,8 @@ const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = [
     check_out_photo: null,
     latitude: 40.9912,
     longitude: 29.1523,
+    is_in_bounds: true,
+    distance_meters: 15,
     created_at: "2026-09-16T20:32:00.000Z",
   },
   {
@@ -61,12 +67,33 @@ const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = [
     check_out_photo: null,
     latitude: 40.9912,
     longitude: 29.1523,
+    is_in_bounds: true,
+    distance_meters: 8,
     created_at: "2026-09-16T19:56:00.000Z",
   },
 ];
 
 const STORE_DEFAULT_LAT = 40.9912;
 const STORE_DEFAULT_LNG = 29.1523;
+const YEDPA_BRANCH_LAT = 40.9839;
+const YEDPA_BRANCH_LNG = 29.1678;
+
+function calculateDistanceMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const R = 6371e3; // meters
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
 
 function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceRecordItem[] {
   const map = new Map<string, AttendanceRecordItem>();
@@ -81,8 +108,10 @@ function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceR
         check_out: r.check_out ?? existing?.check_out ?? null,
         check_in_photo: r.check_in_photo ?? existing?.check_in_photo ?? null,
         check_out_photo: r.check_out_photo ?? existing?.check_out_photo ?? null,
-        latitude: r.latitude ?? existing?.latitude ?? STORE_DEFAULT_LAT,
-        longitude: r.longitude ?? existing?.longitude ?? STORE_DEFAULT_LNG,
+        latitude: r.latitude !== undefined ? r.latitude : existing?.latitude ?? null,
+        longitude: r.longitude !== undefined ? r.longitude : existing?.longitude ?? null,
+        is_in_bounds: r.is_in_bounds !== undefined ? r.is_in_bounds : existing?.is_in_bounds ?? null,
+        distance_meters: r.distance_meters !== undefined ? r.distance_meters : existing?.distance_meters ?? null,
       });
     }
   }
@@ -156,8 +185,19 @@ export async function processQRScan(
     return { success: false, error: "Geçersiz QR Kod! Yanlış bir yeri okuttunuz." };
   }
 
-  const finalLat = typeof latitude === "number" && !Number.isNaN(latitude) ? latitude : STORE_DEFAULT_LAT;
-  const finalLng = typeof longitude === "number" && !Number.isNaN(longitude) ? longitude : STORE_DEFAULT_LNG;
+  const finalLat = typeof latitude === "number" && !Number.isNaN(latitude) ? latitude : null;
+  const finalLng = typeof longitude === "number" && !Number.isNaN(longitude) ? longitude : null;
+
+  let isInBounds: boolean | null = null;
+  let distMeters: number | null = null;
+
+  if (finalLat !== null && finalLng !== null) {
+    const dCenter = calculateDistanceMeters(finalLat, finalLng, STORE_DEFAULT_LAT, STORE_DEFAULT_LNG);
+    const dYedpa = calculateDistanceMeters(finalLat, finalLng, YEDPA_BRANCH_LAT, YEDPA_BRANCH_LNG);
+    distMeters = Math.min(dCenter, dYedpa);
+    // 1000m (1 km) tolerans sınırı: Ataşehir/Yedpa plaza içi kapalı alan GPS kayması dahil
+    isInBounds = distMeters <= 1000;
+  }
 
   // 1. Cihaz Kilidi ve Yoklama Kayıtlarını Paralel Çek (Hızlı Cloud KV - <150ms)
   const [cloudLocks, allRecords] = await Promise.all([
@@ -224,6 +264,8 @@ export async function processQRScan(
       check_out_photo: null,
       latitude: finalLat,
       longitude: finalLng,
+      is_in_bounds: isInBounds,
+      distance_meters: distMeters,
       created_at: nowIso,
     };
 
@@ -241,6 +283,8 @@ export async function processQRScan(
           check_in_photo: photoUrl,
           latitude: finalLat,
           longitude: finalLng,
+          is_in_bounds: isInBounds,
+          distance_meters: distMeters,
         });
       } catch {}
     })();
@@ -266,6 +310,8 @@ export async function processQRScan(
       check_out_photo: photoUrl,
       latitude: latestRecord.latitude ?? finalLat,
       longitude: latestRecord.longitude ?? finalLng,
+      is_in_bounds: latestRecord.is_in_bounds ?? isInBounds,
+      distance_meters: latestRecord.distance_meters ?? distMeters,
     };
 
     const updatedList = allRecords.map((r) => (r.id === latestRecord.id ? updatedRecord : r));
@@ -338,8 +384,10 @@ export async function getCurrentStaffStatus(staffName: string) {
       isCurrentlyInStore: !data.check_out,
       lastCheckIn: data.check_in,
       lastCheckOut: data.check_out || null,
-      latitude: data.latitude ?? STORE_DEFAULT_LAT,
-      longitude: data.longitude ?? STORE_DEFAULT_LNG,
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
+      isInBounds: data.is_in_bounds ?? null,
+      distanceMeters: data.distance_meters ?? null,
     };
   } catch {
     return {

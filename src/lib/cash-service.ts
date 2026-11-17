@@ -98,7 +98,7 @@ export async function recordPayment(params: {
   description?: string;
 }): Promise<CashMovement> {
   const now = new Date();
-  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
   let effectiveType: "TAHSILAT" | "ODEME" = params.paymentType || "TAHSILAT";
 
@@ -145,7 +145,7 @@ export async function recordDailyClosing(params: {
   dateStr?: string;
 }): Promise<CashMovement> {
   const now = new Date();
-  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
   const total = (params.cashAmount || 0) + (params.posAmount || 0);
 
   const desc = params.description 
@@ -174,7 +174,7 @@ export async function recordBalanceDeduction(params: {
   reason: string;
 }): Promise<CashMovement> {
   const now = new Date();
-  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
   const finalName = params.accountName?.trim() || "Genel Kasa / Müşteri Seçilmedi";
 
   // Eğer cari seçilmişse bakiyesini düş (Alacak azalır: -tutar)
@@ -291,7 +291,7 @@ export async function recordAccountReset(params: {
   reason?: string;
 }): Promise<CashMovement> {
   const now = new Date();
-  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
   try {
     await updateAccountInDb(params.accountId, { balance: 0 });
@@ -322,7 +322,7 @@ export async function recordExpense(params: {
   paymentMethod: "NAKIT" | "KART";
 }): Promise<CashMovement> {
   const now = new Date();
-  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
   const movement: CashMovement = {
     id: `cm-${Date.now()}`,

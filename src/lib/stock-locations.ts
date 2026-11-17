@@ -34,17 +34,18 @@ export function writeStorageMap(key: string, map: Record<string, number>) {
     localStorage.setItem(key, JSON.stringify(map));
   } catch {}
 
-  // Bulut (Cloud KV) ile arka planda senkronize et
+  // Bulut (Cloud KV) ile arka planda senkronize et (Merkez, Yedpa ve Salı-Cuma)
   try {
     const center = key === HKN_STORAGE_KEY ? map : readStorageMap(HKN_STORAGE_KEY);
     const yedpa = key === YEDPA_STORAGE_KEY ? map : readStorageMap(YEDPA_STORAGE_KEY);
+    const sali_cuma = key === SALI_CUMA_STORAGE_KEY ? map : readStorageMap(SALI_CUMA_STORAGE_KEY);
     fetch("/api/cloud-sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         type: "branch_stocks",
         action: "save",
-        payload: { center, yedpa },
+        payload: { center, yedpa, sali_cuma },
       }),
     }).catch(() => {});
   } catch {}
@@ -58,7 +59,7 @@ export async function syncBranchStocksFromCloud(): Promise<void> {
     if (!res.ok) return;
     const json = await res.json();
     if (json.success && json.data) {
-      const { center, yedpa } = json.data;
+      const { center, yedpa, sali_cuma } = json.data;
       let changed = false;
       if (center && typeof center === "object" && Object.keys(center).length > 0) {
         localStorage.setItem(HKN_STORAGE_KEY, JSON.stringify(center));
@@ -66,6 +67,10 @@ export async function syncBranchStocksFromCloud(): Promise<void> {
       }
       if (yedpa && typeof yedpa === "object" && Object.keys(yedpa).length > 0) {
         localStorage.setItem(YEDPA_STORAGE_KEY, JSON.stringify(yedpa));
+        changed = true;
+      }
+      if (sali_cuma && typeof sali_cuma === "object" && Object.keys(sali_cuma).length > 0) {
+        localStorage.setItem(SALI_CUMA_STORAGE_KEY, JSON.stringify(sali_cuma));
         changed = true;
       }
       if (changed) {

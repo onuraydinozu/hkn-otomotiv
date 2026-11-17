@@ -314,10 +314,6 @@ export default function StaffAttendancePage() {
           }
         } catch {}
       }
-      if (lat === null || lng === null) {
-        lat = STORE_DEFAULT_LAT;
-        lng = STORE_DEFAULT_LNG;
-      }
 
       let res: any = null;
       // 1. Önce hızlı /api/cloud-sync REST uç noktası üzerinden kaydet (~150ms)
@@ -445,7 +441,7 @@ export default function StaffAttendancePage() {
 
   const formatClock = (isoStr?: string | null) => {
     if (!isoStr) return "";
-    return new Date(isoStr).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    return new Date(isoStr).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
   };
 
   return (
@@ -513,15 +509,22 @@ export default function StaffAttendancePage() {
             )}
             {staffStatus.hasRecordToday && (
               <div className="pt-1 flex justify-center">
-                <a
-                  href={`https://maps.google.com/?q=${staffStatus.latitude ?? STORE_DEFAULT_LAT},${staffStatus.longitude ?? STORE_DEFAULT_LNG}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg border border-blue-200 hover:bg-blue-100 font-bold"
-                >
-                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Konum Doğrulandı • Haritada Gör ({(staffStatus.latitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(staffStatus.longitude ?? STORE_DEFAULT_LNG).toFixed(4)})</span>
-                </a>
+                {typeof staffStatus.latitude === "number" && typeof staffStatus.longitude === "number" ? (
+                  <a
+                    href={`https://maps.google.com/?q=${staffStatus.latitude},${staffStatus.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg border border-emerald-200 hover:bg-emerald-100 font-bold"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>GPS Doğrulandı • Haritada Gör ({staffStatus.latitude.toFixed(4)}, {staffStatus.longitude.toFixed(4)})</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] bg-amber-50 text-amber-800 px-2.5 py-1 rounded-lg border border-amber-200 font-medium">
+                    <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                    <span>GPS Alınamadı (Konum İzni Verilmedi)</span>
+                  </span>
+                )}
               </div>
             )}
             {!staffStatus.lastCheckIn && (

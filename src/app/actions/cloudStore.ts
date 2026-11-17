@@ -552,12 +552,13 @@ export async function saveCloudAuditStateAction(patch: Partial<CloudAuditState>)
   }
 }
 
-// ─── 8. ŞUBE STOK DAĞILIMI (MERKEZ & YEDPA - CLOUD KV) ─────────────────────────
+// ─── 8. ŞUBE STOK DAĞILIMI (MERKEZ, YEDPA & SALI-CUMA - CLOUD KV) ─────────────
 const BRANCH_STOCKS_CLOUD_KEY = "branch_stocks_v1.json";
 
 export interface CloudBranchStocks {
   center: Record<string, number>;
   yedpa: Record<string, number>;
+  sali_cuma?: Record<string, number>;
   updatedAt?: string;
 }
 
@@ -566,28 +567,38 @@ export async function getCloudBranchStocksAction(): Promise<CloudBranchStocks> {
     const data = await readCloudJson<CloudBranchStocks>(BRANCH_STOCKS_CLOUD_KEY, {
       center: {},
       yedpa: {},
+      sali_cuma: {},
     });
-    return data && typeof data === "object" ? data : { center: {}, yedpa: {} };
+    return data && typeof data === "object"
+      ? {
+          center: data.center || {},
+          yedpa: data.yedpa || {},
+          sali_cuma: data.sali_cuma || {},
+          updatedAt: data.updatedAt,
+        }
+      : { center: {}, yedpa: {}, sali_cuma: {} };
   } catch {
-    return { center: {}, yedpa: {} };
+    return { center: {}, yedpa: {}, sali_cuma: {} };
   }
 }
 
 export async function saveCloudBranchStocksAction(stocks: {
   center?: Record<string, number>;
   yedpa?: Record<string, number>;
+  sali_cuma?: Record<string, number>;
 }): Promise<CloudBranchStocks> {
   try {
     const current = await getCloudBranchStocksAction();
     const next: CloudBranchStocks = {
       center: stocks.center !== undefined ? stocks.center : current.center || {},
       yedpa: stocks.yedpa !== undefined ? stocks.yedpa : current.yedpa || {},
+      sali_cuma: stocks.sali_cuma !== undefined ? stocks.sali_cuma : current.sali_cuma || {},
       updatedAt: new Date().toISOString(),
     };
     await writeCloudJson(BRANCH_STOCKS_CLOUD_KEY, next);
     return next;
   } catch {
-    return { center: {}, yedpa: {} };
+    return { center: {}, yedpa: {}, sali_cuma: {} };
   }
 }
 

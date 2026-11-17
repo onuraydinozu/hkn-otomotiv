@@ -410,7 +410,7 @@ export default function AdminAttendancePage() {
 
   const formatTime = (isoString?: string) => {
     if (!isoString) return "--:--";
-    return new Date(isoString).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    return new Date(isoString).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
   };
 
   const calculateHoursMinutes = (checkIn: string, checkOut?: string) => {
@@ -884,15 +884,21 @@ export default function AdminAttendancePage() {
                                 Çıkış Yapmış
                               </span>
                             )}
-                            <a
-                              href={`https://maps.google.com/?q=${s.lastLatitude ?? STORE_DEFAULT_LAT},${s.lastLongitude ?? STORE_DEFAULT_LNG}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200 hover:bg-blue-100 font-bold inline-flex items-center gap-1"
-                              title="Doğrulanan son giriş konumunu Google Haritalar'da aç"
-                            >
-                              <span>📍 Konum ({(s.lastLatitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(s.lastLongitude ?? STORE_DEFAULT_LNG).toFixed(4)})</span>
-                            </a>
+                            {s.lastLatitude && s.lastLongitude ? (
+                              <a
+                                href={`https://maps.google.com/?q=${s.lastLatitude},${s.lastLongitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[10px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200 hover:bg-emerald-100 font-bold inline-flex items-center gap-1"
+                                title="Doğrulanan son giriş konumunu Google Haritalar'da aç"
+                              >
+                                <span>📍 Konum ({s.lastLatitude.toFixed(4)}, {s.lastLongitude.toFixed(4)})</span>
+                              </a>
+                            ) : (
+                              <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full border border-slate-200 font-medium inline-flex items-center gap-1">
+                                <span>📍 Konum Alınamadı</span>
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             <p className="text-[11px] text-slate-500">
@@ -1013,14 +1019,25 @@ export default function AdminAttendancePage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="font-extrabold text-slate-900 text-sm truncate">{r.staff_name}</h4>
-                            <a
-                              href={`https://maps.google.com/?q=${r.latitude ?? STORE_DEFAULT_LAT},${r.longitude ?? STORE_DEFAULT_LNG}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 hover:bg-blue-100 font-bold"
-                            >
-                              📍 Konum ({(r.latitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(r.longitude ?? STORE_DEFAULT_LNG).toFixed(4)})
-                            </a>
+                            {r.latitude && r.longitude ? (
+                              <a
+                                href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={`text-[10px] px-2 py-0.5 rounded-md border font-bold inline-flex items-center gap-1 ${
+                                  r.is_in_bounds === false
+                                    ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                                    : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                                }`}
+                                title={r.is_in_bounds === false ? "İş yeri dışında okutuldu" : "İş yerinde okutuldu"}
+                              >
+                                <span>📍 Konum ({r.latitude.toFixed(4)}, {r.longitude.toFixed(4)})</span>
+                              </a>
+                            ) : (
+                              <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-md border border-slate-200 font-medium inline-flex items-center gap-1">
+                                <span>📍 Konum Alınamadı</span>
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-2 mt-1.5 text-xs font-semibold flex-wrap">
@@ -1118,14 +1135,25 @@ export default function AdminAttendancePage() {
                                 <h4 className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">
                                   {r.staff_name}
                                 </h4>
-                                <a
-                                  href={`https://maps.google.com/?q=${r.latitude ?? STORE_DEFAULT_LAT},${r.longitude ?? STORE_DEFAULT_LNG}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200 hover:bg-blue-100 font-bold"
-                                >
-                                  📍 Konum ({(r.latitude ?? STORE_DEFAULT_LAT).toFixed(4)}, {(r.longitude ?? STORE_DEFAULT_LNG).toFixed(4)})
-                                </a>
+                                {r.latitude && r.longitude ? (
+                                  <a
+                                    href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={`text-[10px] px-1.5 py-0.5 rounded border font-bold inline-flex items-center gap-1 ${
+                                      r.is_in_bounds === false
+                                        ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                                        : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                                    }`}
+                                    title={r.is_in_bounds === false ? "İş yeri dışında okutuldu" : "İş yerinde okutuldu"}
+                                  >
+                                    <span>📍 Konum ({r.latitude.toFixed(4)}, {r.longitude.toFixed(4)})</span>
+                                  </a>
+                                ) : (
+                                  <span className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded border border-slate-200 font-medium inline-flex items-center gap-1">
+                                    <span>📍 Konum Alınamadı</span>
+                                  </span>
+                                )}
                               </div>
 
                               <div className="flex items-center gap-2 mt-1 text-[11px] font-semibold text-slate-600 flex-wrap">

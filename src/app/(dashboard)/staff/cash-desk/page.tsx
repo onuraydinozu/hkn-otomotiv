@@ -328,12 +328,43 @@ export default function StaffCashDeskPage() {
     showToast("Kasa hareketleri Excel (.xlsx) olarak başarıyla indirildi.");
   };
 
+  // Güncel Türkiye tarihini al (YYYY-MM-DD)
+  const todayDateStr = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
+
+  // Sadece bugünün hareketleri
+  const todayMovements = movements.filter((m) => {
+    if (!m.createdAt) return false;
+    const itemDateStr = new Date(m.createdAt).toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
+    return itemDateStr === todayDateStr;
+  });
+
+  // Bugün Alınan Tahsilatlar (Müşteri/Servis Ödemesi)
+  const todayTotalPayments = todayMovements
+    .filter((m) => m.type === "ODEME_EKLE" && m.paymentType !== "ODEME")
+    .reduce((sum, m) => sum + (Number(m.amount) || 0), 0);
+
+  // Bugün Yapılan Tedarikçi Çıkışları
+  const todaySupplierPayments = todayMovements
+    .filter((m) => m.type === "ODEME_EKLE" && m.paymentType === "ODEME")
+    .reduce((sum, m) => sum + (Number(m.amount) || 0), 0);
+
+  // Bugün Dükkan Masrafları
+  const todayTotalExpenses = todayMovements
+    .filter((m) => m.type === "DUKKAN_MASRAFI")
+    .reduce((sum, m) => sum + (Number(m.amount) || 0), 0);
+
+  // Toplam Çıkan Para (Masraf + Tedarikçi)
+  const todayTotalOutflow = todayTotalExpenses + todaySupplierPayments;
+  const todayNetCash = todayTotalPayments - todayTotalOutflow;
+
   // 7. İzole Temiz A4 PDF / Yazdır
   const handlePrintPDF = () => {
     const headers = ["Saat", "Tür", "İşlem / Başlık", "Ödeme Şekli", "Açıklama", "Tutar"];
     const rows = movements.map((m) => [
       m.time,
-      m.type === "ODEME_EKLE" ? "Tahsilat" : m.type === "DUKKAN_MASRAFI" ? "Masraf" : "Kasa İşlemi",
+      m.type === "ODEME_EKLE"
+        ? (m.paymentType === "ODEME" ? "Tedarikçi Ödemesi" : "Tahsilat")
+        : m.type === "DUKKAN_MASRAFI" ? "Masraf" : "Kasa İşlemi",
       m.title || "-",
       m.paymentMethod || "Nakit",
       m.description || "-",
@@ -346,24 +377,15 @@ export default function StaffCashDeskPage() {
       badge: "KASA RAPORU",
       summaryCards: [
         { label: "Bugünkü Tahsilat", value: `${todayTotalPayments.toLocaleString("tr-TR")} ₺`, color: "#10b981" },
-        { label: "Bugünkü Masraf", value: `${todayTotalExpenses.toLocaleString("tr-TR")} ₺`, color: "#ef4444" },
-        { label: "Net Kasa Durumu", value: `${(todayTotalPayments - todayTotalExpenses).toLocaleString("tr-TR")} ₺`, color: "#3b82f6" },
-        { label: "İşlem Adedi", value: `${movements.length} İşlem`, color: "#f59e0b" },
+        { label: "Bugünkü Masraf & Çıkış", value: `${todayTotalOutflow.toLocaleString("tr-TR")} ₺`, color: "#ef4444" },
+        { label: "Net Günlük Kasa", value: `${todayNetCash.toLocaleString("tr-TR")} ₺`, color: "#3b82f6" },
+        { label: "Bugünkü İşlem", value: `${todayMovements.length} İşlem`, color: "#f59e0b" },
       ],
       headers,
       rows,
       footnote: "HKN Otomotiv Ön Muhasebe & Kasa Birimi Resmi Günlük Raporudur.",
     });
   };
-
-  // Toplamlar (Bugün)
-  const todayTotalPayments = movements
-    .filter((m) => m.type === "ODEME_EKLE")
-    .reduce((sum, m) => sum + m.amount, 0);
-
-  const todayTotalExpenses = movements
-    .filter((m) => m.type === "DUKKAN_MASRAFI")
-    .reduce((sum, m) => sum + m.amount, 0);
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
@@ -426,13 +448,16 @@ export default function StaffCashDeskPage() {
         </div>
       </div>
 
-      {/* ÖZET DURUM KARTLARI */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* ÖZET DURUM KARTLARI (3 KART: TAHSİLAT, MASRAF & ÖDEME, NET GÜNLÜK KASA) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-3xl liquid-glass-card flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Bugün Alınan Ödemeler</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Bugün Alınan Tahsilatlar</span>
             <span className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono">
               +{todayTotalPayments.toLocaleString("tr-TR")} ₺
+            </span>
+            <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">
+              {todayMovements.filter((m) => m.type === "ODEME_EKLE" && m.paymentType !== "ODEME").length} Müşteri Tahsilatı
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -442,13 +467,31 @@ export default function StaffCashDeskPage() {
 
         <div className="p-5 rounded-3xl liquid-glass-card flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Bugün Dükkan Masrafları</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Bugün Masraf & Çıkışlar</span>
             <span className="text-2xl sm:text-3xl font-black text-rose-600 font-mono">
-              -{todayTotalExpenses.toLocaleString("tr-TR")} ₺
+              -{todayTotalOutflow.toLocaleString("tr-TR")} ₺
+            </span>
+            <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">
+              Masraf: {todayTotalExpenses.toLocaleString("tr-TR")} ₺ • Tedarikçi: {todaySupplierPayments.toLocaleString("tr-TR")} ₺
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200">
             <Receipt className="w-6 h-6" />
+          </div>
+        </div>
+
+        <div className="p-5 rounded-3xl liquid-glass-card flex items-center justify-between">
+          <div>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Net Günlük Kasa</span>
+            <span className={`text-2xl sm:text-3xl font-black font-mono ${todayNetCash >= 0 ? "text-blue-700" : "text-amber-700"}`}>
+              {todayNetCash >= 0 ? "+" : ""}{todayNetCash.toLocaleString("tr-TR")} ₺
+            </span>
+            <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">
+              Giriş - Çıkış Farkı
+            </span>
+          </div>
+          <div className={`p-3.5 rounded-2xl border ${todayNetCash >= 0 ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+            <Wallet className="w-6 h-6" />
           </div>
         </div>
       </div>

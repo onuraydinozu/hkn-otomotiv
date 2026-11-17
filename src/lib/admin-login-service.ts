@@ -62,11 +62,12 @@ export async function recordAdminLogin(
   entry: Omit<AdminLoginLog, "id" | "timestamp" | "timeFormatted" | "dateFormatted">
 ): Promise<AdminLoginLog> {
   const now = new Date();
-  const timeFormatted = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeFormatted = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
   const dateFormatted = now.toLocaleDateString("tr-TR", {
     day: "numeric",
     month: "long",
     year: "numeric",
+    timeZone: "Europe/Istanbul",
   });
 
   const record: AdminLoginLog = {
