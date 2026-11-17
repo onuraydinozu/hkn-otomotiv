@@ -76,7 +76,7 @@ export const DEFAULT_USERS: SystemUser[] = [
     fullName: "Onur Aydın",
     email: "onur",
     phone: "0532 000 58 58",
-    password: "58",
+    password: "",
     role: "admin",
     roleName: "Sistem Yöneticisi",
     status: "ACTIVE",
@@ -88,7 +88,7 @@ export const DEFAULT_USERS: SystemUser[] = [
     fullName: "Hakan Aydın",
     email: "hakan",
     phone: "0532 100 34 58",
-    password: "1",
+    password: "",
     role: "admin",
     roleName: "Sistem Yöneticisi",
     status: "ACTIVE",
@@ -100,7 +100,7 @@ export const DEFAULT_USERS: SystemUser[] = [
     fullName: "Yedpa Şube",
     email: "yedpa",
     phone: "0216 471 00 34",
-    password: "3480",
+    password: "",
     role: "admin",
     roleName: "Sistem Yöneticisi",
     status: "ACTIVE",
@@ -112,7 +112,7 @@ export const DEFAULT_USERS: SystemUser[] = [
     fullName: "Nur banu",
     email: "nurbanu",
     phone: "0535 222 33 44",
-    password: "1",
+    password: "",
     role: "staff",
     roleName: "Depo & Sayım Sorumlusu",
     status: "ACTIVE",
@@ -134,7 +134,7 @@ export const DEFAULT_USERS: SystemUser[] = [
     fullName: "asude",
     email: "asude",
     phone: "0532 555 34 34",
-    password: "1",
+    password: "",
     role: "staff",
     roleName: "Satış & Depo Sorumlusu",
     status: "ACTIVE",
@@ -425,48 +425,37 @@ export async function deleteSystemUser(userId: string): Promise<void> {
   } catch {}
 }
 
-function matchUserCredentials(users: SystemUser[], input: string, cleanPass: string): SystemUser | null {
-  const found = users.find((u) => {
-    const uEmail = (u.email || "").trim().toLowerCase();
-    const uPrefix = uEmail.split("@")[0];
-    const uName = (u.fullName || "").trim().toLowerCase();
-    const uPass = (u.password || "").trim();
-    const isIdentityMatch = uEmail === input || uPrefix === input || uName === input;
-    if (!isIdentityMatch) return false;
-    if (uPass === cleanPass) return true;
-    // 'd' test hesabı için 'd' veya '1' parolalarının her ikisini de kabul et
-    if (input === "d" && (cleanPass === "d" || cleanPass === "1")) return true;
-    return false;
-  });
-  return found || null;
+export interface AuthResponse {
+  user: SystemUser;
+  next: "done" | "admin_verify";
+  requires2fa?: boolean;
 }
 
-export async function authenticateUser(email: string, pass: string): Promise<SystemUser | null> {
-  const input = email.trim().toLowerCase();
+export async function authenticateUser(
+  email: string,
+  pass: string
+): Promise<AuthResponse | null> {
+  const input = email.trim();
   const cleanPass = pass.trim();
+  if (!input || !cleanPass) return null;
 
-  if (input === "onur" && cleanPass === "58") {
-    return {
-      id: "u-1",
-      fullName: "Onur Aydın",
-      email: "onur",
-      password: "58",
-      role: "admin",
-      roleName: "Sistem Yöneticisi",
-      status: "ACTIVE",
-      createdAt: "2026-01-01",
-      permissions: ALL_PERMISSIONS,
-    };
-  }
-
-  // 1. Önce yerel önbellekte anında kontrol et
-  const cachedUsers = getCachedSystemUsers();
-  const cachedMatch = matchUserCredentials(cachedUsers, input, cleanPass);
-  if (cachedMatch) return cachedMatch;
-
-  // 2. Bulut + Supabase'den en güncel listeyi çekip tekrar kontrol et
-  const allUsers = await getSystemUsers();
-  return matchUserCredentials(allUsers, input, cleanPass);
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: input, password: cleanPass }),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json?.success && json.user) {
+      return {
+        user: json.user,
+        next: json.next,
+        requires2fa: Boolean(json.requires2fa),
+      };
+    }
+  } catch {}
+  return null;
 }
 
 // 2. KÖR SAYIM AÇ/KAPA

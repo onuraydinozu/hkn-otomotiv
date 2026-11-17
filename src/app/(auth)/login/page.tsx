@@ -287,12 +287,6 @@ export default function LoginPage() {
 
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
     setUiDesignMode(selectedUiMode);
-    document.cookie = `hkn_role=${targetRole}; path=/; max-age=31536000; SameSite=Lax`;
-
-    const permsEncoded = encodeURIComponent(JSON.stringify(authResult.permissions));
-    document.cookie = `hkn_permissions=${permsEncoded}; path=/; max-age=31536000; SameSite=Lax`;
-
-    document.cookie = `hkn_user=${encodeURIComponent(authResult.fullName)}; path=/; max-age=31536000; SameSite=Lax`;
 
     setLoginSuccess(true);
     showHud(
@@ -305,9 +299,9 @@ export default function LoginPage() {
       let destination = "/staff/counter";
       if (targetRole === "admin") {
         destination = "/admin/inventory";
-      } else if (!authResult.permissions.counter && authResult.permissions.scanner) {
+      } else if (!authResult.permissions?.counter && authResult.permissions?.scanner) {
         destination = "/staff/scanner";
-      } else if (!authResult.permissions.counter && !authResult.permissions.scanner && authResult.permissions.audit_staff) {
+      } else if (!authResult.permissions?.counter && !authResult.permissions?.scanner && authResult.permissions?.audit_staff) {
         destination = "/staff/audit";
       }
       window.location.href = destination;
@@ -321,7 +315,7 @@ export default function LoginPage() {
 
     showHud(
       "GİRİŞ KONTROL EDİLİYOR",
-      "Kullanıcı kimliği ve yetki izinleri sorgulanıyor...",
+      "Kullanıcı kimliği ve yetki izinleri sunucuda doğrulanıyor...",
       "info"
     );
 
@@ -335,7 +329,7 @@ export default function LoginPage() {
       return;
     }
 
-    if (authResult.is_suspended) {
+    if (authResult.user.is_suspended) {
       setTimeout(() => {
         setLoading(false);
         setError("Hesabınız yöneticiniz tarafından askıya alınmıştır!");
@@ -343,25 +337,20 @@ export default function LoginPage() {
       return;
     }
 
-    if (authResult.role === "admin") {
-      const twoFactor = get2FASettings();
-      if (twoFactor.isEnabled) {
-        setLoading(false);
-        setPendingUser(authResult);
+    if (authResult.next === "admin_verify") {
+      setLoading(false);
+      setPendingUser(authResult.user);
+      if (authResult.requires2fa) {
         setLoginStep("2fa");
         setTotpCode("");
-        setError(null);
-        return;
+      } else {
+        setLoginStep("admin_photo");
       }
-      // Yönetici girişi: 2FA yoksa doğrudan kamera güvenlik fotoğrafı adımına geç
-      setLoading(false);
-      setPendingUser(authResult);
-      setLoginStep("admin_photo");
       setError(null);
       return;
     }
 
-    completeSession(authResult);
+    completeSession(authResult.user);
   };
 
   const handle2FASubmit = async (e: React.FormEvent) => {
@@ -376,24 +365,25 @@ export default function LoginPage() {
     }
 
     setVerifying2fa(true);
-    const twoFactor = get2FASettings();
-    const isValid = await verifyTotpCode(twoFactor.secret, cleanCode);
-
-    if (!isValid) {
-      setVerifying2fa(false);
-      setError("Geçersiz veya süresi dolmuş kod! Lütfen telefonunuzdaki Microsoft Authenticator uygulamasındaki güncel 6 haneli kodu giriniz.");
-      return;
-    }
-
-    // 2FA tamamlandı: Yönetici ise kamera fotoğrafı adımına geç
-    if (pendingUser.role === "admin") {
+    try {
+      const res = await fetch("/api/auth/admin-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage: "totp", code: cleanCode }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setVerifying2fa(false);
+        setError(json.error || "Geçersiz veya süresi dolmuş kod!");
+        return;
+      }
       setVerifying2fa(false);
       setLoginStep("admin_photo");
       setError(null);
-      return;
+    } catch {
+      setVerifying2fa(false);
+      setError("Bağlantı hatası oluştu. Lütfen tekrar deneyin.");
     }
-
-    completeSession(pendingUser);
   };
 
   // Kamera Başlatma / Durdurma Fonksiyonları
@@ -499,20 +489,21 @@ export default function LoginPage() {
     }
 
     try {
-      await recordAdminLogin({
-        userId: pendingUser.id || pendingUser.email,
-        fullName: pendingUser.fullName,
-        email: pendingUser.email,
-        photoBase64,
-        deviceInfo,
-        status,
-        note:
-          status === "PHOTO_BYPASSED"
-            ? "Kamera izni verilmedi veya donanım yok (Fotoğrafsız Giriş)"
-            : "Yönetici yüz doğrulaması ile başarılı giriş",
+      const res = await fetch("/api/auth/admin-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage: "photo", photoBase64, deviceInfo }),
       });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setIsCapturingPhoto(false);
+        setError(json.error || "Giriş doğrulaması başarısız oldu. Lütfen tekrar deneyin.");
+        return;
+      }
     } catch (e) {
-      console.error("Yönetici giriş logu kaydedilemedi:", e);
+      setIsCapturingPhoto(false);
+      setError("Bağlantı hatası oluştu. Lütfen tekrar deneyin.");
+      return;
     }
 
     completeSession(pendingUser);
@@ -1277,12 +1268,12 @@ export default function LoginPage() {
 
                   <div>
                     <h4 className="font-bold text-slate-900 mb-1">
-                      2. Yönetici Güvenlik Selfie Fotoğrafları ve Biyometrik Koruma
+                      2. Yönetici Güvenlik Selfie Fotoğrafları ve Doğrulama
                     </h4>
                     <p className="text-slate-600">
                       Yönetici girişlerinde alınan fotoğraflar, şirket varlıklarını ve envanteri
                       korumak, yetkisiz oturum açma girişimlerini engellemek ve geriye dönük denetim
-                      sağlamak amacıyla şifreli bulut kasasında saklanır. Hiçbir 3. şahıs, yapay zeka
+                      sağlamak amacıyla kurumsal veri tabanında erişim kısıtlamalı olarak saklanır. Hiçbir 3. şahıs, yapay zeka
                       eğitimi veya ticari amaçla kullanılmaz.
                     </p>
                   </div>
@@ -1290,7 +1281,7 @@ export default function LoginPage() {
                   <div>
                     <h4 className="font-bold text-slate-900 mb-1">3. Veri Güvenliği ve Saklama</h4>
                     <p className="text-slate-600">
-                      Verileriniz TLS 1.3 şifreleme ve Cloudflare R2 bulut altyapısında güvenle
+                      Verileriniz TLS 1.3 şifreli ağ bağlantısı üzerinden aktarılır ve güvenli sunucu altyapısında
                       korunur. Ticari veya reklam amacıyla kesinlikle satılmaz veya üçüncü kişilere
                       aktarılmaz.
                     </p>

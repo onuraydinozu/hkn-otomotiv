@@ -75,15 +75,15 @@ export default function KvkkPage() {
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
                 <Building className="w-4 h-4 text-[#FF5400] flex-shrink-0 mt-0.5" />
                 <div>
-                  <span className="block font-bold text-slate-900">Merkez Ofis:</span>
-                  Yedpa Ticaret Merkezi, Ataşehir / İstanbul
+                  <span className="block font-bold text-slate-900">Veri Sorumlusu:</span>
+                  HKN Otomotiv Ticaret & Depo Otomasyonu (İstanbul)
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
                 <Mail className="w-4 h-4 text-[#FF5400] flex-shrink-0 mt-0.5" />
                 <div>
                   <span className="block font-bold text-slate-900">İletişim & Başvuru:</span>
-                  info@hknotomotiv.com / kvkk@hknotomotiv.com
+                  info@hknotomotiv.com
                 </div>
               </div>
             </div>
@@ -231,7 +231,7 @@ export default function KvkkPage() {
             <p>
               Veriler yalnızca; yasal yükümlülükler gereği yetkili kamu kurum ve kuruluşlarına (adli
               makamlar, emniyet güçleri, denetleme kurumları) ve portal altyapısının kesintisiz
-              çalışmasını sağlayan kurumsal bulut altyapı sağlayıcılarımıza (şifreli ve güvenli
+              çalışmasını sağlayan kurumsal sunucu altyapı sağlayıcılarımıza (erişim kısıtlamalı ve güvenli
               ortamlarda) aktarılabilmektedir.
             </p>
           </section>

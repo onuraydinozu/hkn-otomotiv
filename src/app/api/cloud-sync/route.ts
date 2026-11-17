@@ -36,7 +36,6 @@ import {
   getCloudSecuritySettingsAction,
   saveCloudSecuritySettingsAction,
   getCloudAdminLoginLogsAction,
-  appendCloudAdminLoginLogAction,
   deleteCloudAdminLoginLogAction,
   clearCloudAdminLoginLogsAction,
 } from "@/app/actions/cloudStore";
@@ -52,6 +51,8 @@ import {
   forceRebindDevice,
 } from "@/app/actions/deviceLocks";
 import { writeCloudJson, readCloudJson } from "@/lib/cloud-kv";
+import { getRequestSession } from "@/lib/auth/request";
+import { setUserPasswordByMatch, addUserIfMissing, syncUsers } from "@/lib/server/users-store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -59,24 +60,73 @@ export const revalidate = 0;
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const type = searchParams.get("type") || "users";
+  const session = await getRequestSession(req);
 
   try {
+    // 1. Şifre sıfırlama ve hesap başvuru sorguları: oturumsuz ise yalnızca kendi requestId'sini sorgulayabilir
+    if (type === "password_reset") {
+      const requestId = searchParams.get("requestId");
+      const raw = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+      const clean = raw.filter(
+        (r) =>
+          !r.note?.includes("Test Bildirimi") &&
+          !r.userId?.startsWith("u-sim-") &&
+          !r.userFullName?.includes("Ahmet Usta (Atölye Teknisyeni)")
+      );
+      if (requestId) {
+        const item = clean.find((r) => r.id === requestId);
+        return NextResponse.json({ success: true, data: item ? [item] : [] });
+      }
+      if (!session || session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
+      }
+      return NextResponse.json({ success: true, data: clean });
+    }
+
+    if (type === "account_registration") {
+      const requestId = searchParams.get("requestId");
+      const raw = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+      const clean = raw.filter(
+        (r) =>
+          !r.note?.includes("Simülasyon Testi") &&
+          !r.username?.startsWith("murat.usta") &&
+          !r.fullName?.includes("Murat Usta (Atölye Şefi)")
+      );
+      if (requestId) {
+        const item = clean.find((r) => r.id === requestId);
+        return NextResponse.json({ success: true, data: item ? [item] : [] });
+      }
+      if (!session || session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
+      }
+      return NextResponse.json({ success: true, data: clean });
+    }
+
+    // Diğer tüm GET istekleri için geçerli bir oturum şarttır
+    if (!session) {
+      return NextResponse.json({ success: false, error: "Oturum açmanız gerekiyor" }, { status: 401 });
+    }
+
     if (type === "users") {
       const data = await getCloudUsersAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "parts") {
       const data = await getCloudPartsAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "accounts") {
       const data = await getCloudAccountsAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "transactions") {
       const data = await getCloudTransactionsAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "attendance") {
       const staff = searchParams.get("staff");
       if (staff) {
@@ -86,68 +136,78 @@ export async function GET(req: NextRequest) {
       const data = await getMergedAttendanceRecords();
       return NextResponse.json({ success: true, data });
     }
-    if (type === "password_reset") {
-      const raw = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
-      const data = raw.filter(
-        (r) =>
-          !r.note?.includes("Test Bildirimi") &&
-          !r.userId?.startsWith("u-sim-") &&
-          !r.userFullName?.includes("Ahmet Usta (Atölye Teknisyeni)")
-      );
-      if (data.length !== raw.length) {
-        await writeCloudJson("password_reset_requests.json", data);
-      }
-      return NextResponse.json({ success: true, data });
-    }
+
     if (type === "cash" || type === "cash_movements") {
       const data = await getCloudCashMovementsAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "ledger" || type === "ledger_transactions") {
       const accountId = searchParams.get("accountId") || undefined;
       const data = await getCloudLedgerTransactionsAction(accountId);
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "deleted_accounts") {
       const data = await getCloudDeletedAccountsAction();
       return NextResponse.json({ success: true, data });
     }
-    if (type === "account_registration") {
-      const raw = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
-      const data = raw.filter(
-        (r) =>
-          !r.note?.includes("Simülasyon Testi") &&
-          !r.username?.startsWith("murat.usta") &&
-          !r.fullName?.includes("Murat Usta (Atölye Şefi)")
-      );
-      if (data.length !== raw.length) {
-        await writeCloudJson("account_registration_requests.json", data);
-      }
-      return NextResponse.json({ success: true, data });
-    }
+
     if (type === "audit" || type === "submitted_audits") {
       const data = await getCloudSubmittedAuditsAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "audit_state") {
       const data = await getCloudAuditStateAction();
       return NextResponse.json({ success: true, data });
     }
+
     if (type === "branch_stocks") {
       const data = await getCloudBranchStocksAction();
       return NextResponse.json({ success: true, data });
     }
+
+    // Yalnızca Yöneticiye açık uçlar:
     if (type === "security_settings") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
       const data = await getCloudSecuritySettingsAction();
-      return NextResponse.json({ success: true, data });
+      // 2FA gizli anahtarını istemciye maskeleyerek ilet
+      return NextResponse.json({
+        success: true,
+        data: {
+          deletePin: data.deletePin,
+          twoFactorEnabled: Boolean(data.twoFactorEnabled),
+          hasTwoFactorSecret: Boolean(data.twoFactorSecret),
+          updatedAt: data.updatedAt,
+        },
+      });
     }
+
     if (type === "admin_login_logs") {
-      const data = await getCloudAdminLoginLogsAction();
-      return NextResponse.json({ success: true, data });
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
+      const logId = searchParams.get("logId");
+      const list = await getCloudAdminLoginLogsAction();
+      if (logId) {
+        const found = list.find((l) => l.id === logId);
+        return NextResponse.json({ success: true, data: found || null });
+      }
+      // Kota tasarrufu: Liste döndürülürken 300KB Base64 fotoğraflar strip edilir, tıklanınca tek çekilir
+      const sanitized = list.map((l) => ({
+        ...l,
+        hasPhoto: Boolean(l.photoBase64),
+        photoBase64: null,
+      }));
+      return NextResponse.json({ success: true, data: sanitized });
     }
-    return NextResponse.json({ success: false, error: "Invalid type" }, { status: 400 });
+
+    return NextResponse.json({ success: false, error: "Geçersiz sorgu türü" }, { status: 400 });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: err?.message || "Sunucu hatası" }, { status: 500 });
   }
 }
 
@@ -155,30 +215,68 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { type, action, payload } = body || {};
+    const session = await getRequestSession(req);
 
+    // ── HALKA AÇIK İZİNLİ EYLEMLER (Giriş öncesi işlemler) ──
+    if (type === "password_reset" && action === "request" && payload) {
+      const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+      const filtered = currentList.filter((r: any) => r.userId !== payload.userId);
+      const newReq = {
+        ...payload,
+        id: payload.id || `pwd-reset-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        status: "PENDING",
+        requestedAt: new Date().toISOString(),
+      };
+      const updated = [newReq, ...filtered];
+      await writeCloudJson("password_reset_requests.json", updated);
+      return NextResponse.json({ success: true, data: newReq });
+    }
+
+    if (type === "account_registration" && action === "request" && payload) {
+      const currentList = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+      const filtered = currentList.filter(
+        (r: any) => !(r.username === payload.username && (r.status === "PENDING" || r.status === "REJECTED"))
+      );
+      const newReq = {
+        ...payload,
+        id: payload.id || `reg-req-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        status: "PENDING",
+        requestedAt: new Date().toISOString(),
+      };
+      const updated = [newReq, ...filtered];
+      await writeCloudJson("account_registration_requests.json", updated);
+      return NextResponse.json({ success: true, data: newReq });
+    }
+
+    if (type === "attendance" && action === "scan" && payload) {
+      const res = await processQRScan(
+        payload.deviceId || "",
+        payload.qrCode || "",
+        payload.photoBase64 || "",
+        payload.latitude ?? null,
+        payload.longitude ?? null,
+        payload.staffName || ""
+      );
+      return NextResponse.json(res);
+    }
+
+    // ── GİRİŞ YAPILMIŞ OLMASI ZORUNLU EYLEMLER ──
+    if (!session) {
+      return NextResponse.json({ success: false, error: "Oturum açmanız gerekiyor" }, { status: 401 });
+    }
+
+    // ── YÖNETİCİ KONTROLLERİ ──
     if (type === "users") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
       if (action === "upsert" && payload) {
         const data = await upsertCloudUserAction(payload);
         return NextResponse.json({ success: true, data });
       }
       if (action === "syncAll" && Array.isArray(payload)) {
-        const current = await getCloudUsersAction();
-        const map = new Map<string, any>();
-        for (const u of [...current, ...payload]) {
-          if (!u || !u.id) continue;
-          const emailKey = (u.email || "").trim().toLowerCase();
-          // Aynı email ile daha yeni bir kayıt geldiyse onu güncelle
-          const existingWithEmail = Array.from(map.values()).find(
-            (x) => (x.email || "").trim().toLowerCase() === emailKey && emailKey !== ""
-          );
-          if (existingWithEmail && existingWithEmail.id !== u.id) {
-            map.delete(existingWithEmail.id);
-          }
-          map.set(u.id, { ...(map.get(u.id) || {}), ...u });
-        }
-        const merged = Array.from(map.values());
-        await writeCloudJson("users_v2.json", merged);
-        return NextResponse.json({ success: true, data: merged });
+        const merged = await syncUsers(payload);
+        return NextResponse.json({ success: true, data: merged.map((u) => ({ ...u, password: "" })) });
       }
       if (action === "delete" && payload?.userId) {
         await deleteCloudUserAction(payload.userId);
@@ -186,6 +284,140 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (type === "security_settings") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
+      if (action === "save" && payload) {
+        const data = await saveCloudSecuritySettingsAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "admin_login_logs") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
+      if (action === "delete" && payload?.id) {
+        await deleteCloudAdminLoginLogAction(payload.id);
+        return NextResponse.json({ success: true });
+      }
+      if (action === "clear") {
+        await clearCloudAdminLoginLogsAction();
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "password_reset") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
+      const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+
+      if (action === "approve" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "APPROVED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = session.name || payload.reviewerName || "Yönetici";
+          target.temporaryPassword = payload.temporaryPassword;
+          await writeCloudJson("password_reset_requests.json", currentList);
+
+          if (payload.temporaryPassword) {
+            await setUserPasswordByMatch(
+              { userId: target.userId, email: target.userEmail, fullName: target.userFullName },
+              String(payload.temporaryPassword).trim()
+            );
+          }
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "reject" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "REJECTED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = session.name || payload.reviewerName || "Yönetici";
+          if (payload.notes) target.reviewNotes = payload.notes;
+          await writeCloudJson("password_reset_requests.json", currentList);
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "cancel" && payload?.requestId) {
+        const updated = currentList.filter((r: any) => r.id !== payload.requestId);
+        await writeCloudJson("password_reset_requests.json", updated);
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (type === "account_registration") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
+      const currentList = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+
+      if (action === "approve" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "APPROVED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = session.name || payload.reviewerName || "Yönetici";
+          target.assignedRole = payload.assignedRole || "staff";
+          await writeCloudJson("account_registration_requests.json", currentList);
+
+          await addUserIfMissing({
+            id: `u-${Date.now()}`,
+            fullName: target.fullName.trim(),
+            email: target.username.trim(),
+            phone: target.phone?.trim() || "",
+            password: target.password ? target.password.trim() : "1",
+            role: target.assignedRole || "staff",
+            roleName: target.department ? `${target.companyName} (${target.department})` : "Personel",
+            status: "ACTIVE",
+            createdAt: new Date().toISOString(),
+            permissions: {
+              counter: true,
+              yedpa: true,
+              scanner: true,
+              audit_staff: true,
+              red_list: false,
+              inventory: false,
+              audit_admin: false,
+              accounts: false,
+              users: false,
+            },
+          });
+
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "reject" && payload?.requestId) {
+        const target = currentList.find((r: any) => r.id === payload.requestId);
+        if (target) {
+          target.status = "REJECTED";
+          target.reviewedAt = new Date().toISOString();
+          target.reviewedBy = session.name || payload.reviewerName || "Yönetici";
+          if (payload.notes) target.reviewNotes = payload.notes;
+          await writeCloudJson("account_registration_requests.json", currentList);
+          return NextResponse.json({ success: true, data: target });
+        }
+        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
+      }
+
+      if (action === "cancel" && payload?.requestId) {
+        const updated = currentList.filter((r: any) => r.id !== payload.requestId);
+        await writeCloudJson("account_registration_requests.json", updated);
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    // ── STOK, CARİ, KASA VE DENETİM İŞLEMLERİ (OTURUMLU TÜM PERSONEL/YÖNETİCİ) ──
     if (type === "parts") {
       if (action === "saveAll" && Array.isArray(payload)) {
         await saveCloudPartsAction(payload);
@@ -224,17 +456,6 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "attendance") {
-      if (action === "scan" && payload) {
-        const res = await processQRScan(
-          payload.deviceId || "",
-          payload.qrCode || "",
-          payload.photoBase64 || "",
-          payload.latitude ?? null,
-          payload.longitude ?? null,
-          payload.staffName || ""
-        );
-        return NextResponse.json(res);
-      }
       if (action === "syncAll" && Array.isArray(payload)) {
         const data = await syncAttendanceRecordsAction(payload);
         return NextResponse.json({ success: true, data });
@@ -250,66 +471,6 @@ export async function POST(req: NextRequest) {
       if (action === "rebindDevice" && payload?.staffName && payload?.deviceId) {
         const res = await forceRebindDevice(payload.staffName, payload.deviceId);
         return NextResponse.json(res);
-      }
-    }
-
-    if (type === "password_reset") {
-      const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
-
-      if (action === "request" && payload) {
-        const filtered = currentList.filter((r: any) => r.userId !== payload.userId);
-        const updated = [payload, ...filtered];
-        await writeCloudJson("password_reset_requests.json", updated);
-        return NextResponse.json({ success: true, data: payload });
-      }
-
-      if (action === "approve" && payload?.requestId) {
-        const target = currentList.find((r: any) => r.id === payload.requestId);
-        if (target) {
-          target.status = "APPROVED";
-          target.reviewedAt = new Date().toISOString();
-          target.reviewedBy = payload.reviewerName || "Yönetici";
-          target.temporaryPassword = payload.temporaryPassword;
-          await writeCloudJson("password_reset_requests.json", currentList);
-
-          // Bulut kullanıcıları içindeki şifreyi de hemen güncelle
-          if (payload.temporaryPassword) {
-            try {
-              const users = (await readCloudJson<any[]>("users_v2.json", [])) || [];
-              const u = users.find(
-                (x: any) =>
-                  (target.userId && x.id === target.userId) ||
-                  (x.email && target.userEmail && x.email.toLowerCase() === target.userEmail.toLowerCase()) ||
-                  (x.fullName && target.userFullName && x.fullName.toLowerCase() === target.userFullName.toLowerCase())
-              );
-              if (u) {
-                u.password = String(payload.temporaryPassword).trim();
-                await writeCloudJson("users_v2.json", users);
-              }
-            } catch {}
-          }
-          return NextResponse.json({ success: true, data: target });
-        }
-        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
-      }
-
-      if (action === "reject" && payload?.requestId) {
-        const target = currentList.find((r: any) => r.id === payload.requestId);
-        if (target) {
-          target.status = "REJECTED";
-          target.reviewedAt = new Date().toISOString();
-          target.reviewedBy = payload.reviewerName || "Yönetici";
-          if (payload.notes) target.reviewNotes = payload.notes;
-          await writeCloudJson("password_reset_requests.json", currentList);
-          return NextResponse.json({ success: true, data: target });
-        }
-        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
-      }
-
-      if (action === "cancel" && payload?.requestId) {
-        const updated = currentList.filter((r: any) => r.id !== payload.requestId);
-        await writeCloudJson("password_reset_requests.json", updated);
-        return NextResponse.json({ success: true });
       }
     }
 
@@ -361,75 +522,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true });
       }
     }
-    if (type === "account_registration") {
-      const currentList = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
-
-      if (action === "request" && payload) {
-        const filtered = currentList.filter(
-          (r: any) => !(r.username === payload.username && (r.status === "PENDING" || r.status === "REJECTED"))
-        );
-        const updated = [payload, ...filtered];
-        await writeCloudJson("account_registration_requests.json", updated);
-        return NextResponse.json({ success: true, data: payload });
-      }
-
-      if (action === "approve" && payload?.requestId) {
-        const target = currentList.find((r: any) => r.id === payload.requestId);
-        if (target) {
-          target.status = "APPROVED";
-          target.reviewedAt = new Date().toISOString();
-          target.reviewedBy = payload.reviewerName || "Yönetici";
-          target.assignedRole = payload.assignedRole || "staff";
-          await writeCloudJson("account_registration_requests.json", currentList);
-
-          // Yeni kullanıcıyı bulut kullanıcılarına (users_v2.json) da hemen ekle
-          try {
-            const users = (await readCloudJson<any[]>("users_v2.json", [])) || [];
-            const cleanUser = target.username.trim().toLowerCase();
-            const exists = users.some(
-              (u: any) => (u.email && u.email.toLowerCase() === cleanUser) || (u.id && u.id === target.id)
-            );
-            if (!exists) {
-              const newUser = {
-                id: `u-${Date.now()}`,
-                fullName: target.fullName.trim(),
-                email: target.username.trim(),
-                phone: target.phone.trim(),
-                password: target.password.trim(),
-                role: target.assignedRole || "staff",
-                roleName: target.department ? `${target.companyName} (${target.department})` : "Personel",
-                status: "ACTIVE",
-                createdAt: new Date().toISOString(),
-              };
-              users.unshift(newUser);
-              await writeCloudJson("users_v2.json", users);
-            }
-          } catch {}
-
-          return NextResponse.json({ success: true, data: target });
-        }
-        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
-      }
-
-      if (action === "reject" && payload?.requestId) {
-        const target = currentList.find((r: any) => r.id === payload.requestId);
-        if (target) {
-          target.status = "REJECTED";
-          target.reviewedAt = new Date().toISOString();
-          target.reviewedBy = payload.reviewerName || "Yönetici";
-          if (payload.notes) target.reviewNotes = payload.notes;
-          await writeCloudJson("account_registration_requests.json", currentList);
-          return NextResponse.json({ success: true, data: target });
-        }
-        return NextResponse.json({ success: false, error: "Talep bulunamadı" });
-      }
-
-      if (action === "cancel" && payload?.requestId) {
-        const updated = currentList.filter((r: any) => r.id !== payload.requestId);
-        await writeCloudJson("account_registration_requests.json", updated);
-        return NextResponse.json({ success: true });
-      }
-    }
 
     if (type === "audit" || type === "submitted_audits") {
       if (action === "append" && payload) {
@@ -460,30 +552,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (type === "security_settings") {
-      if (action === "save" && payload) {
-        const data = await saveCloudSecuritySettingsAction(payload);
-        return NextResponse.json({ success: true, data });
-      }
-    }
-
-    if (type === "admin_login_logs") {
-      if (action === "append" && payload) {
-        const data = await appendCloudAdminLoginLogAction(payload);
-        return NextResponse.json({ success: true, data });
-      }
-      if (action === "delete" && payload?.id) {
-        await deleteCloudAdminLoginLogAction(payload.id);
-        return NextResponse.json({ success: true });
-      }
-      if (action === "clear") {
-        await clearCloudAdminLoginLogsAction();
-        return NextResponse.json({ success: true });
-      }
-    }
-
-    return NextResponse.json({ success: false, error: "Invalid action" }, { status: 400 });
+    return NextResponse.json({ success: false, error: "Geçersiz işlem" }, { status: 400 });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: err?.message || "Sunucu hatası" }, { status: 500 });
   }
 }

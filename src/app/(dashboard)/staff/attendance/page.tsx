@@ -138,7 +138,10 @@ export default function StaffAttendancePage() {
     }
   }, []);
 
-  const handleSwitchAccount = () => {
+  const handleSwitchAccount = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
     document.cookie = "hkn_role=; path=/; max-age=0; SameSite=Lax";
     document.cookie = "hkn_permissions=; path=/; max-age=0; SameSite=Lax";
     document.cookie = "hkn_user=; path=/; max-age=0; SameSite=Lax";

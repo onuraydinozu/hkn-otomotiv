@@ -9,6 +9,7 @@ export interface AdminLoginLog {
   timeFormatted: string;
   dateFormatted: string;
   photoBase64: string | null;
+  hasPhoto?: boolean;
   deviceInfo?: string;
   status: "SUCCESS" | "FAILED" | "PHOTO_BYPASSED";
   note?: string;
@@ -34,7 +35,9 @@ export async function getAdminLoginLogs(): Promise<AdminLoginLog[]> {
       if (json.success && Array.isArray(json.data)) {
         if (typeof window !== "undefined") {
           try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(json.data));
+            // localStorage'a fotoğralsız hafif özet yazarak kotayı/belleği koru
+            const stripped = json.data.map((x: any) => ({ ...x, photoBase64: null }));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(stripped));
           } catch {}
         }
         return json.data;
@@ -42,6 +45,17 @@ export async function getAdminLoginLogs(): Promise<AdminLoginLog[]> {
     }
   } catch {}
   return getLocalAdminLoginLogs();
+}
+
+export async function getAdminLoginPhoto(id: string): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/cloud-sync?type=admin_login_logs&logId=${encodeURIComponent(id)}`);
+    if (res.ok) {
+      const json = await res.json();
+      return json?.data?.photoBase64 || null;
+    }
+  } catch {}
+  return null;
 }
 
 export async function recordAdminLogin(

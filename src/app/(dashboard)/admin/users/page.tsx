@@ -53,6 +53,7 @@ import {
   getAdminLoginLogs,
   deleteAdminLoginLog,
   clearAdminLoginLogs,
+  getAdminLoginPhoto,
   AdminLoginLog,
 } from "@/lib/admin-login-service";
 
@@ -141,6 +142,7 @@ export default function AdminUsersPage() {
   const [adminLoginLogs, setAdminLoginLogs] = useState<AdminLoginLog[]>([]);
   const [selectedPhotoModal, setSelectedPhotoModal] = useState<AdminLoginLog | null>(null);
   const [isLoadingAdminLogs, setIsLoadingAdminLogs] = useState(false);
+  const [isLoadingPhotoDetail, setIsLoadingPhotoDetail] = useState(false);
 
   // Şifre Sıfırlama Talepleri (Yönetici Onayı)
   const [resetRequests, setResetRequests] = useState<PasswordResetRequest[]>([]);
@@ -155,6 +157,20 @@ export default function AdminUsersPage() {
       setAdminLoginLogs(logs);
     } catch {}
     setIsLoadingAdminLogs(false);
+  };
+
+  const handleOpenPhoto = async (log: AdminLoginLog) => {
+    setSelectedPhotoModal(log);
+    if (!log.photoBase64 && (log.hasPhoto || log.status === "SUCCESS")) {
+      setIsLoadingPhotoDetail(true);
+      try {
+        const photo = await getAdminLoginPhoto(log.id);
+        if (photo) {
+          setSelectedPhotoModal((prev) => (prev && prev.id === log.id ? { ...prev, photoBase64: photo } : prev));
+        }
+      } catch {}
+      setIsLoadingPhotoDetail(false);
+    }
   };
 
   const loadResetRequests = async () => {
@@ -193,13 +209,12 @@ export default function AdminUsersPage() {
     const handleResetUpdate = () => loadResetRequests();
     const handleAdminLogsUpdate = () => loadAdminLogs();
 
-    // Buluttan şifre taleplerini canlı yenile (Kota tasarrufu için 15 saniyede bir ve sekme açıkken)
+    // Buluttan şifre taleplerini canlı yenile (Kota tasarrufu için 30 saniyede bir ve sekme açıkken)
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
         loadResetRequests();
-        loadAdminLogs();
       }
-    }, 15000);
+    }, 30000);
 
     window.addEventListener("hkn_users_updated", loadUsers);
     window.addEventListener("hkn_users_deleted_updated", handleDeletedUpdate);
@@ -715,18 +730,22 @@ export default function AdminUsersPage() {
                 {adminLoginLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
                     <td className="py-3 px-4">
-                      {log.photoBase64 ? (
+                      {log.photoBase64 || log.hasPhoto ? (
                         <button
                           type="button"
-                          onClick={() => setSelectedPhotoModal(log)}
-                          className="relative group w-14 h-14 rounded-xl overflow-hidden border-2 border-orange-500/40 hover:border-orange-500 shadow-sm transition block cursor-pointer"
-                          title="Büyük boyutta incele"
+                          onClick={() => handleOpenPhoto(log)}
+                          className="relative group w-14 h-14 rounded-xl overflow-hidden border-2 border-orange-500/40 hover:border-orange-500 shadow-sm transition flex items-center justify-center bg-orange-50/80 cursor-pointer text-[#FF5400]"
+                          title="Fotoğrafı incele"
                         >
-                          <img
-                            src={log.photoBase64}
-                            alt={log.fullName}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                          />
+                          {log.photoBase64 ? (
+                            <img
+                              src={log.photoBase64}
+                              alt={log.fullName}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                          ) : (
+                            <Camera className="w-6 h-6 group-hover:scale-110 transition-transform" />
+                          )}
                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                             <Maximize2 className="w-4 h-4" />
                           </div>
@@ -1230,7 +1249,12 @@ export default function AdminUsersPage() {
               </button>
             </div>
 
-            {selectedPhotoModal.photoBase64 ? (
+            {isLoadingPhotoDetail ? (
+              <div className="rounded-2xl border border-slate-200 p-12 text-center text-slate-500 flex flex-col items-center justify-center">
+                <RefreshCw className="w-8 h-8 animate-spin text-[#FF5400] mb-2" />
+                <p className="text-xs font-mono">Fotoğraf yükleniyor...</p>
+              </div>
+            ) : selectedPhotoModal.photoBase64 ? (
               <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black flex items-center justify-center aspect-square shadow-inner">
                 <img
                   src={selectedPhotoModal.photoBase64}

@@ -969,7 +969,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } catch {}
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
     document.cookie = "hkn_role=; path=/; max-age=0";
     document.cookie = "hkn_permissions=; path=/; max-age=0";
     document.cookie = "hkn_user=; path=/; max-age=0";
