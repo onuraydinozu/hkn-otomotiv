@@ -251,6 +251,8 @@ export async function addUserIfMissing(user: SystemUser & { password: string }):
   const users = await readAllUsersRaw();
   const email = (user.email || "").trim().toLowerCase();
   if (users.some((u) => (u.email || "").trim().toLowerCase() === email || u.id === user.id)) return;
-  users.unshift({ ...user, password: user.password ? hashPassword(user.password.trim()) : "" });
+  const rawPw = (user.password || "").trim();
+  const finalPw = !rawPw ? "" : isHashedPassword(rawPw) ? rawPw : hashPassword(rawPw);
+  users.unshift({ ...user, password: finalPw });
   await writeCloudJson(USERS_CLOUD_KEY, users);
 }

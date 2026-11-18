@@ -54,6 +54,7 @@ import {
 } from "@/app/actions/deviceLocks";
 import { writeCloudJson, readCloudJson } from "@/lib/cloud-kv";
 import { getRequestSession } from "@/lib/auth/request";
+import { hashPassword, isHashedPassword } from "@/lib/auth/password";
 import { setUserPasswordByMatch, addUserIfMissing, syncUsers } from "@/lib/server/users-store";
 
 export const dynamic = "force-dynamic";
@@ -75,14 +76,15 @@ export async function GET(req: NextRequest) {
           !r.userId?.startsWith("u-sim-") &&
           !r.userFullName?.includes("Ahmet Usta (Atölye Teknisyeni)")
       );
+      const sanitized = clean.map((r) => ({ ...r, password: "" }));
       if (requestId) {
-        const item = clean.find((r) => r.id === requestId);
+        const item = sanitized.find((r) => r.id === requestId);
         return NextResponse.json({ success: true, data: item ? [item] : [] });
       }
       if (!session || session.role !== "admin") {
         return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
       }
-      return NextResponse.json({ success: true, data: clean });
+      return NextResponse.json({ success: true, data: sanitized });
     }
 
     if (type === "account_registration") {
@@ -94,14 +96,15 @@ export async function GET(req: NextRequest) {
           !r.username?.startsWith("murat.usta") &&
           !r.fullName?.includes("Murat Usta (Atölye Şefi)")
       );
+      const sanitized = clean.map((r) => ({ ...r, password: "" }));
       if (requestId) {
-        const item = clean.find((r) => r.id === requestId);
+        const item = sanitized.find((r) => r.id === requestId);
         return NextResponse.json({ success: true, data: item ? [item] : [] });
       }
       if (!session || session.role !== "admin") {
         return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
       }
-      return NextResponse.json({ success: true, data: clean });
+      return NextResponse.json({ success: true, data: sanitized });
     }
 
     // Diğer tüm GET istekleri için geçerli bir oturum şarttır
@@ -239,15 +242,18 @@ export async function POST(req: NextRequest) {
       const filtered = currentList.filter(
         (r: any) => !(r.username === payload.username && (r.status === "PENDING" || r.status === "REJECTED"))
       );
+      const rawPw = typeof payload.password === "string" ? payload.password.trim() : "";
+      const hashedPw = !rawPw ? "" : isHashedPassword(rawPw) ? rawPw : hashPassword(rawPw);
       const newReq = {
         ...payload,
+        password: hashedPw,
         id: payload.id || `reg-req-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         status: "PENDING",
         requestedAt: new Date().toISOString(),
       };
       const updated = [newReq, ...filtered];
       await writeCloudJson("account_registration_requests.json", updated);
-      return NextResponse.json({ success: true, data: newReq });
+      return NextResponse.json({ success: true, data: { ...newReq, password: "" } });
     }
 
     // ── GİRİŞ YAPILMIŞ OLMASI ZORUNLU EYLEMLER ──

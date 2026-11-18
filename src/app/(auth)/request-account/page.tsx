@@ -496,14 +496,6 @@ export default function RequestAccountPage() {
                   </div>
                 </div>
 
-                {/* Şifre Güvenlik & Gizlilik Bilgilendirmesi */}
-                <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                  <p className="text-xs font-semibold text-emerald-900">
-                    Şifreniz şifrelenir; yöneticiler dahil hiç kimse şifrenizi göremez.
-                  </p>
-                </div>
-
                 {/* 3. Bölüm: Yöneticiye Not */}
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
