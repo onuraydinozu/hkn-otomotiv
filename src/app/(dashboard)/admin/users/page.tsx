@@ -777,7 +777,7 @@ export default function AdminUsersPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      {log.status === "SUCCESS" && log.photoBase64 ? (
+                      {log.status === "SUCCESS" && (log.photoBase64 || log.hasPhoto) ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                           Fotoğraflı Giriş
