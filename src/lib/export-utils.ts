@@ -65,14 +65,27 @@ export function printDocument(opts: PrintDocumentOptions): void {
         .map(
             (row, idx) => `
         <tr style="background-color: ${idx % 2 === 0 ? "#ffffff" : "#f8fafc"};">
-          <td style="padding: 7px 10px; font-size: 11px; color: #64748b; border-bottom: 1px solid #e2e8f0; width: 36px; text-align: center;">${idx + 1}</td>
+          <td style="padding: 8px 10px; font-size: 11px; color: #ea580c; font-weight: 800; border-bottom: 1px solid #e2e8f0; width: 36px; text-align: center;">${idx + 1}</td>
           ${row
                     .map(
-                        (cell) => `
-            <td style="padding: 7px 10px; font-size: 11px; color: #1e293b; border-bottom: 1px solid #e2e8f0;">
-              ${cell !== null && cell !== undefined ? String(cell) : "-"}
-            </td>
-          `
+                        (cell) => {
+                            const val = cell !== null && cell !== undefined ? String(cell) : "-";
+                            let cellStyle = "padding: 8px 10px; font-size: 11px; color: #1e293b; border-bottom: 1px solid #e2e8f0;";
+                            if (val.includes("₺")) {
+                                if (val.startsWith("-") || val.toLowerCase().includes("borç") || val.toLowerCase().includes("masraf") || val.toLowerCase().includes("ödeme")) {
+                                    cellStyle += " font-weight: 800; color: #dc2626; font-family: monospace;";
+                                } else if (val.startsWith("+") || val.toLowerCase().includes("tahsilat") || val.toLowerCase().includes("alacak")) {
+                                    cellStyle += " font-weight: 800; color: #16a34a; font-family: monospace;";
+                                } else {
+                                    cellStyle += " font-weight: 800; color: #0f172a; font-family: monospace;";
+                                }
+                            } else if (val === "Tahsilat" || val === "GİRİŞ" || val === "Dükkanda (Çalışıyor)") {
+                                cellStyle += " font-weight: 800; color: #16a34a;";
+                            } else if (val === "Masraf" || val === "Tedarikçi Ödemesi" || val === "ÇIKIŞ" || val === "Çıkış Yapmış") {
+                                cellStyle += " font-weight: 800; color: #dc2626;";
+                            }
+                            return `<td style="${cellStyle}">${val}</td>`;
+                        }
                     )
                     .join("")}
         </tr>
@@ -82,11 +95,11 @@ export function printDocument(opts: PrintDocumentOptions): void {
 
     const metaHtml = opts.metaInfo
         ? `
-      <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 11px;">
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 14px; padding: 10px 14px; background: #fff7ed; border: 1.5px solid #fed7aa; border-left: 4px solid #ea580c; border-radius: 8px; font-size: 11px;">
         ${opts.metaInfo
             .map(
                 (m) => `
-          <div><strong style="color: #475569;">${m.label}:</strong> <span style="color: #0f172a; font-weight: 600;">${m.value}</span></div>
+          <div><strong style="color: #9a3412;">${m.label}:</strong> <span style="color: #0f172a; font-weight: 700;">${m.value}</span></div>
         `
             )
             .join("")}
@@ -96,15 +109,18 @@ export function printDocument(opts: PrintDocumentOptions): void {
 
     const summaryCardsHtml = opts.summaryCards
         ? `
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px;">
         ${opts.summaryCards
             .map(
-                (c) => `
-          <div style="padding: 8px 12px; background: #ffffff; border: 1px solid #cbd5e1; border-top: 3px solid ${c.color || "#0f172a"}; border-radius: 6px;">
-            <div style="font-size: 9px; text-transform: uppercase; color: #64748b; font-weight: 700; letter-spacing: 0.5px;">${c.label}</div>
-            <div style="font-size: 14px; font-weight: 800; color: #0f172a; margin-top: 2px;">${c.value}</div>
+                (c) => {
+                    const cardColor = c.color || "#ea580c";
+                    return `
+          <div style="padding: 10px 14px; background: #ffffff; border: 1.5px solid ${cardColor}; border-left: 5px solid ${cardColor}; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 800; letter-spacing: 0.5px;">${c.label}</div>
+            <div style="font-size: 17px; font-weight: 900; color: ${cardColor}; margin-top: 3px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">${c.value}</div>
           </div>
-        `
+        `;
+                }
             )
             .join("")}
       </div>
@@ -120,12 +136,13 @@ export function printDocument(opts: PrintDocumentOptions): void {
       <style>
         @page {
           size: A4 ${orientation};
-          margin: 12mm 12mm 12mm 12mm;
+          margin: 10mm 12mm 12mm 12mm;
         }
         * {
           box-sizing: border-box;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
+          color-adjust: exact !important;
         }
         body {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -136,40 +153,48 @@ export function printDocument(opts: PrintDocumentOptions): void {
           font-size: 12px;
           line-height: 1.4;
         }
+        .accent-stripe {
+          height: 4px;
+          background: linear-gradient(90deg, #ea580c 0%, #f97316 45%, #0284c7 100%);
+          border-radius: 2px;
+          margin-bottom: 12px;
+        }
         .header-bar {
           display: flex;
           justify-content: space-between;
           align-items: flex-start;
-          border-bottom: 2px solid #0f172a;
+          border-bottom: 2px solid #e2e8f0;
           padding-bottom: 12px;
           margin-bottom: 14px;
         }
         .logo-title {
           font-size: 18px;
           font-weight: 900;
-          color: #0f172a;
           letter-spacing: -0.5px;
           display: flex;
           align-items: center;
           gap: 6px;
         }
         .logo-badge {
-          background: #0f172a;
-          color: #ffffff;
+          background: #fff7ed;
+          color: #ea580c;
+          border: 1px solid #fed7aa;
           font-size: 10px;
-          padding: 2px 6px;
+          padding: 2px 7px;
           border-radius: 4px;
-          font-weight: 700;
+          font-weight: 800;
+          letter-spacing: 0.5px;
         }
         .doc-title {
-          font-size: 15px;
-          font-weight: 800;
+          font-size: 16px;
+          font-weight: 900;
           color: #0f172a;
           margin-top: 4px;
         }
         .doc-subtitle {
           font-size: 11px;
           color: #64748b;
+          font-weight: 600;
           margin-top: 1px;
         }
         .doc-meta {
@@ -183,20 +208,21 @@ export function printDocument(opts: PrintDocumentOptions): void {
           margin-bottom: 16px;
         }
         th {
-          background: #0f172a !important;
+          background: #1e293b !important;
           color: #ffffff !important;
           font-size: 10px;
-          font-weight: 700;
+          font-weight: 800;
           text-transform: uppercase;
           letter-spacing: 0.5px;
-          padding: 8px 10px;
+          padding: 9px 10px;
           text-align: left;
-          border: 1px solid #0f172a;
+          border: 1px solid #1e293b;
+          border-bottom: 2.5px solid #ea580c !important;
         }
         .footer-bar {
           margin-top: 20px;
           padding-top: 10px;
-          border-top: 1px solid #cbd5e1;
+          border-top: 1.5px solid #ea580c;
           display: flex;
           justify-content: space-between;
           font-size: 10px;
@@ -205,18 +231,20 @@ export function printDocument(opts: PrintDocumentOptions): void {
       </style>
     </head>
     <body>
+      <div class="accent-stripe"></div>
       <div class="header-bar">
         <div>
           <div class="logo-title">
-            HKN OTOMOTİV <span class="logo-badge">KURUMSAL SİSTEM</span>
+            <span style="color: #ea580c;">HKN</span> <span style="color: #0f172a;">OTOMOTİV</span>
+            <span class="logo-badge">KURUMSAL ERP</span>
           </div>
           <div class="doc-title">${opts.title}</div>
           ${opts.subtitle ? `<div class="doc-subtitle">${opts.subtitle}</div>` : ""}
         </div>
         <div class="doc-meta">
-          <div><strong>Düzenleme Tarihi:</strong> ${dateStr}</div>
-          <div><strong>Belge Türü:</strong> Resmi Sistem Dökümü / Rapor</div>
-          ${opts.badge ? `<div style="margin-top: 4px; display: inline-block; padding: 2px 6px; background: #e0e7ff; color: #3730a3; font-weight: 700; border-radius: 4px;">${opts.badge}</div>` : ""}
+          <div><strong style="color: #0f172a;">Düzenleme Tarihi:</strong> <span style="color: #475569;">${dateStr}</span></div>
+          <div><strong style="color: #0f172a;">Belge Türü:</strong> <span style="color: #475569;">Resmi Sistem Raporu</span></div>
+          ${opts.badge ? `<div style="margin-top: 5px; display: inline-block; padding: 3px 8px; background: #fff7ed; color: #c2410c; border: 1.5px solid #ea580c; font-weight: 800; border-radius: 6px; font-size: 10px; letter-spacing: 0.5px;">${opts.badge}</div>` : ""}
         </div>
       </div>
 
@@ -243,8 +271,8 @@ export function printDocument(opts: PrintDocumentOptions): void {
         }
 
       <div class="footer-bar">
-        <div>${opts.footnote || "HKN Otomotiv ERP Bilgi Sistemi tarafından oluşturulmuştur. Elektronik dökümdür."}</div>
-        <div>Toplam Kayıt: <strong>${opts.rows.length}</strong></div>
+        <div><strong style="color: #ea580c;">HKN Otomotiv</strong> • ${opts.footnote || "ERP Bilgi Sistemi Resmi Elektronik Dökümüdür."}</div>
+        <div>Toplam Kayıt: <strong style="color: #0f172a;">${opts.rows.length} Adet</strong></div>
       </div>
     </body>
     </html>
