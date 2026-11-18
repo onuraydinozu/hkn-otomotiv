@@ -1,6 +1,6 @@
 "use client";
 
-export type UiDesignMode = "classic" | "nova";
+export type UiDesignMode = "classic" | "nova" | "apex";
 
 const STORAGE_KEY = "hkn_ui_design_mode";
 const PROMPT_DISMISSED_KEY = "hkn_ui_design_prompt_seen";
@@ -9,7 +9,7 @@ export function getUiDesignMode(): UiDesignMode {
     if (typeof window === "undefined") return "classic";
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved === "nova" || saved === "classic") {
+        if (saved === "nova" || saved === "classic" || saved === "apex") {
             return saved;
         }
     } catch {

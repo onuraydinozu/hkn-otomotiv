@@ -1939,6 +1939,346 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     );
   };
 
+  const renderPasskeyModal = () => {
+    if (!showPasskeyModal) return null;
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={() => setShowPasskeyModal(false)}
+      >
+        <div
+          className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setShowPasskeyModal(false)}
+            className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+            aria-label="Kapat"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <PasskeyManager compact />
+        </div>
+      </div>
+    );
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TASARIM 3: APEX PRO — KARBON KOKPİT & CANLI TELEMETRİ TERMİNALİ
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (uiMode === "apex") {
+    const activeNavItem = ALL_NAV_ITEMS.find((item) => pathname.startsWith(item.href)) || visibleNavItems[0];
+    const apexNavItems = visibleNavItems.filter((item) => {
+      if (!sidebarSearchQuery.trim()) return true;
+      return item.title.toLowerCase().includes(sidebarSearchQuery.toLowerCase());
+    });
+
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-slate-900">
+        <BarcodeListener onScan={handleGlobalScan} />
+
+        {/* ÜST KARBON TELEMETRİ ÇUBUĞU */}
+        <header className="sticky top-0 z-40 h-14 bg-[#0B0F17] text-white border-b border-slate-800/90 px-3 sm:px-5 flex items-center justify-between gap-3 shadow-lg">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="lg:hidden p-2 rounded-xl bg-slate-800/80 text-slate-200 hover:text-white border border-slate-700"
+              aria-label="Menü"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+
+            <div className="flex items-center gap-2.5 flex-shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#FF5400] flex items-center justify-center shadow-[0_0_16px_rgba(255,84,0,0.45)]">
+                <Wrench className="w-4 h-4 text-white stroke-[2.4]" />
+              </div>
+              <div className="leading-none">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-black tracking-wider text-white">HKN</span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#FF5400]/20 border border-[#FF5400]/50 text-[#FF7A33] text-[9px] font-black tracking-widest">
+                    APEX PRO
+                  </span>
+                </div>
+                <div className="text-[9px] font-mono text-slate-400 tracking-wider hidden sm:block mt-0.5">
+                  KARBON KOKPİT v3
+                </div>
+              </div>
+            </div>
+
+            {activeNavItem && (
+              <div className="hidden sm:flex items-center gap-2 ml-2 pl-3 border-l border-slate-800 min-w-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FF5400]" />
+                <span className="text-xs font-bold text-slate-200 truncate">{activeNavItem.title}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Orta Canlı Telemetri Bandı */}
+          <div className="hidden md:flex items-center gap-3 bg-[#131A26] border border-slate-800 rounded-xl px-3.5 py-1.5 text-[11px] font-mono">
+            <div className="flex items-center gap-1.5 text-slate-300">
+              <Clock className="w-3.5 h-3.5 text-[#FF5400]" />
+              <span>{currentTime || "--:--:--"}</span>
+            </div>
+            <span className="text-slate-700">|</span>
+            <button
+              type="button"
+              onClick={runDatabasePing}
+              className="flex items-center gap-1.5 hover:text-white transition-colors"
+              title="Bağlantıyı test et"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  dbHealth.isOnline ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" : "bg-rose-500"
+                }`}
+              />
+              <span className={dbHealth.isOnline ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                {dbHealth.isOnline ? `${dbHealth.latencyMs ?? 8} ms` : "HATA"}
+              </span>
+            </button>
+          </div>
+
+          {/* Sağ Aksiyonlar */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {renderNotificationBell("dark")}
+
+            <button
+              type="button"
+              onClick={() => setShowPasskeyModal(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition"
+              title="Bu cihaza Face ID / Parmak İzi bağla"
+            >
+              <ScanFace className="w-3.5 h-3.5 text-[#FF5400]" />
+              <span className="hidden xl:inline">Face ID</span>
+            </button>
+
+            <div className="hidden sm:flex items-center bg-[#131A26] border border-slate-800 rounded-xl p-0.5 text-[10.5px] font-bold">
+              <button
+                type="button"
+                onClick={() => setUiDesignMode("classic")}
+                className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition"
+              >
+                Liquid
+              </button>
+              <button
+                type="button"
+                onClick={() => setUiDesignMode("nova")}
+                className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition"
+              >
+                Nova
+              </button>
+              <span className="px-2.5 py-1 rounded-lg bg-[#FF5400] text-white shadow-sm">
+                Apex
+              </span>
+            </div>
+
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#FF5400] to-amber-500 flex items-center justify-center text-xs font-black text-white shadow-sm">
+              {userInitials}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="p-2 rounded-xl bg-slate-800/80 hover:bg-rose-600/20 text-slate-300 hover:text-rose-400 border border-slate-700 hover:border-rose-500/40 transition"
+              title="Sistemden Çıkış Yap"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        <div className="flex flex-1 min-h-0">
+          {/* SOL KARBON DAR RAY (DESKTOP) */}
+          <aside className="hidden lg:flex flex-col w-[248px] bg-[#0F141F] text-slate-300 border-r border-slate-800/90 sticky top-14 h-[calc(100vh-3.5rem)] select-none">
+            <div className="p-3 border-b border-slate-800/80">
+              <div className="relative flex items-center">
+                <Search className="absolute left-3 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+                <input
+                  type="text"
+                  value={sidebarSearchQuery}
+                  onChange={(e) => setSidebarSearchQuery(e.target.value)}
+                  placeholder="Modül ara..."
+                  className="w-full h-9 pl-8 pr-3 rounded-xl bg-[#171F2E] border border-slate-700/70 focus:border-[#FF5400] text-xs font-medium text-white placeholder:text-slate-500 outline-none transition"
+                />
+              </div>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto p-2.5 space-y-1 custom-scrollbar">
+              {apexNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`group relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                      isActive
+                        ? "bg-[#FF5400]/15 text-white border border-[#FF5400]/40 shadow-sm"
+                        : "text-slate-400 hover:text-white hover:bg-slate-800/60 border border-transparent"
+                    }`}
+                  >
+                    {isActive && (
+                      <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#FF5400]" />
+                    )}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon className={`w-4 h-4 flex-shrink-0 ${isActive ? "text-[#FF5400]" : "text-slate-400 group-hover:text-slate-200"}`} />
+                      <span className="truncate">{item.title}</span>
+                    </div>
+                    {isActive && <ChevronRight className="w-3.5 h-3.5 text-[#FF5400] flex-shrink-0" />}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="p-3 border-t border-slate-800/80 bg-[#0B0F17]/60 text-[11px] space-y-2">
+              <div className="flex items-center justify-between text-slate-400">
+                <span>Aktif Rol</span>
+                <span className="px-2 py-0.5 rounded bg-slate-800 text-orange-400 font-mono font-bold uppercase text-[10px]">
+                  {userRole === "admin" ? "YÖNETİCİ" : userRole === "counter" ? "TEZGAH" : "PERSONEL"}
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* MOBİL KARBON ÇEKMECE */}
+          {mobileMenuOpen && (
+            <div className="fixed inset-0 z-50 lg:hidden flex">
+              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
+              <div className="relative w-72 max-w-[82vw] bg-[#0F141F] text-white h-full flex flex-col border-r border-slate-800 z-10">
+                <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="font-black tracking-wider text-sm">HKN</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#FF5400]/20 text-[#FF7A33] text-[9px] font-black">
+                      APEX PRO
+                    </span>
+                  </div>
+                  <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-1.5 text-slate-400">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+                  {visibleNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname.startsWith(item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold ${
+                          isActive ? "bg-[#FF5400]/20 text-white border border-[#FF5400]/40" : "text-slate-300 hover:bg-slate-800/70"
+                        }`}
+                      >
+                        <Icon className={`w-4 h-4 ${isActive ? "text-[#FF5400]" : "text-slate-400"}`} />
+                        <span>{item.title}</span>
+                      </Link>
+                    );
+                  })}
+                </nav>
+                <div className="p-3 border-t border-slate-800 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setUiDesignMode("classic")}
+                      className="py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold"
+                    >
+                      Liquid Glass
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUiDesignMode("nova")}
+                      className="py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold"
+                    >
+                      Nova Dock
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setShowPasskeyModal(true);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-slate-800 text-orange-400 text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <ScanFace className="w-4 h-4" />
+                    <span>Face ID / Biyometrik Bağla</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full py-2.5 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/30 text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Çıkış Yap</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ANA İÇERİK ALANI */}
+          <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-7 pb-20 lg:pb-8 flex flex-col">
+            {hasAuditRejection && pathname !== "/staff/audit" && (
+              <div className="mb-4 p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <AlertTriangle className="w-5 h-5 text-rose-600 flex-shrink-0" />
+                  <span className="text-xs font-bold">Yönetici tarafından yeniden sayım talep edilen kalemler var.</span>
+                </div>
+                <Link
+                  href="/staff/audit"
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold text-center"
+                >
+                  Sayıma Git
+                </Link>
+              </div>
+            )}
+
+            <div className="flex-1">{children}</div>
+
+            <footer className="mt-8 pt-4 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+              <span>© {new Date().getFullYear()} HKN Otomotiv • APEX PRO Kokpit</span>
+              <span>
+                Powered by <strong className="text-slate-800">Onur Aydın</strong>
+              </span>
+            </footer>
+          </main>
+        </div>
+
+        {/* MOBİL ALT HIZLI BARI */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-[#0B0F17]/95 backdrop-blur-lg border-t border-slate-800 flex items-center justify-around px-1">
+          {visibleNavItems.slice(0, 4).map((item) => {
+            const Icon = item.icon;
+            const isActive = pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-col items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold ${
+                  isActive ? "text-[#FF5400]" : "text-slate-400"
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span className="truncate max-w-[64px]">{item.title.split(" ")[0]}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex flex-col items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold text-slate-400"
+          >
+            <Menu className="w-4 h-4 mb-0.5" />
+            <span>Menü</span>
+          </button>
+        </nav>
+
+        {renderPasskeyModal()}
+        {renderFloatingAlertAndModals()}
+      </div>
+    );
+  }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // TASARIM 2: YENİ NESİL PLAZA & MOBİL DOCK KOMUTA MERKEZİ (NOVA ARCHITECTURE)
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2057,16 +2397,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               {/* Yönetici Bildirim Zili & Şifre Talepleri */}
               {renderNotificationBell("dark")}
 
-              {/* 1-Click Tasarım Değiştirme Butonu (Klasik Arayüze Geç) */}
-              <button
-                type="button"
-                onClick={() => setUiDesignMode("classic")}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-slate-800 to-slate-800/90 hover:from-slate-700 hover:to-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-2 active:scale-95 group"
-                title="Tasarım 1 (Klasik Kurumsal Sol Menü) görünümüne geç"
-              >
-                <Palette className="w-4 h-4 text-orange-400 group-hover:rotate-12 transition-transform" />
-                <span>Klasik Tasarıma Geç</span>
-              </button>
+              {/* 1-Click Tasarım Değiştirme Butonları */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUiDesignMode("classic")}
+                  className="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 active:scale-95"
+                  title="Tasarım 1 (Liquid Glass) görünümüne geç"
+                >
+                  <Palette className="w-3.5 h-3.5 text-orange-400" />
+                  <span>Klasik</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUiDesignMode("apex")}
+                  className="px-3 py-2 rounded-xl bg-[#FF5400]/20 hover:bg-[#FF5400] text-orange-300 hover:text-white border border-[#FF5400]/50 text-xs font-black transition-all shadow-sm flex items-center gap-1.5 active:scale-95"
+                  title="Tasarım 3 (APEX PRO Karbon Kokpit) görünümüne geç"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>APEX PRO</span>
+                </button>
+              </div>
 
               {/* Kullanıcı Rozeti & Çıkış */}
               <div className="flex items-center gap-2 pl-3 border-l border-slate-800">
@@ -2723,16 +3074,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             )}
           </div>
 
-          {/* Yeni Nesil Komuta Arayüzüne Geçiş Butonu */}
-          <button
-            type="button"
-            onClick={() => setUiDesignMode("nova")}
-            className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-orange-700 bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-rose-500/10 hover:from-orange-500/20 hover:to-rose-500/20 border border-orange-500/25 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
-            title="Tasarım 2: Yeni Nesil Komuta & Mobil Dock Arayüzüne geç"
-          >
-            <Palette className="w-3.5 h-3.5 text-orange-600" />
-            <span>Yeni Nesil Tasarım</span>
-          </button>
+          {/* Tasarım Seçici (Nova & APEX PRO) */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setUiDesignMode("nova")}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl text-[11px] font-bold text-orange-700 bg-gradient-to-r from-orange-500/10 to-rose-500/10 hover:from-orange-500/20 hover:to-rose-500/20 border border-orange-500/25 transition-all shadow-xs active:scale-[0.98]"
+              title="Tasarım 2: Yeni Nesil Nova Dock Arayüzü"
+            >
+              <Palette className="w-3.5 h-3.5 text-orange-600" />
+              <span>Nova</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUiDesignMode("apex")}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl text-[11px] font-black text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 transition-all shadow-xs active:scale-[0.98]"
+              title="Tasarım 3: APEX PRO Karbon Kokpit"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#FF5400]" />
+              <span>APEX PRO</span>
+            </button>
+          </div>
 
           {/* Face ID / Biyometrik Giriş Bağla Butonu */}
           <button

@@ -840,7 +840,7 @@ export default function SettingsProfilePage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-8">
               {/* TASARIM 1: KLASİK KURUMSAL */}
               <div
                 className={`p-6 rounded-3xl border-2 transition-all relative flex flex-col justify-between ${
@@ -979,6 +979,77 @@ export default function SettingsProfilePage() {
                     </>
                   ) : (
                     <span>Yeni Nesil Tasarımı Seç ve Kullan</span>
+                  )}
+                </button>
+              </div>
+
+              {/* TASARIM 3: APEX PRO (KARBON KOKPİT & TELEMETRİ) */}
+              <div
+                className={`p-6 rounded-3xl border-2 transition-all relative flex flex-col justify-between ${
+                  currentDesign === "apex"
+                    ? "border-orange-500 bg-slate-950 text-white shadow-xl shadow-orange-500/20 ring-4 ring-orange-500/20"
+                    : "border-slate-800 bg-slate-900 text-slate-100 hover:border-orange-500/50 hover:shadow-lg"
+                }`}
+              >
+                {currentDesign === "apex" && (
+                  <div className="absolute -top-3 right-6 px-3 py-1 rounded-full bg-orange-600 text-white text-[11px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>ŞU AN KULLANILIYOR</span>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#FF5400] to-amber-500 text-white flex items-center justify-center shadow-lg shadow-orange-500/30">
+                      <Sparkles className="w-6 h-6 text-white" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-orange-400">Tasarım 3 • Özel</span>
+                      <h3 className="text-lg font-black text-white">APEX PRO (Karbon Kokpit)</h3>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed mb-5">
+                    Otomotiv & servis terminallerinden esinlenen derin karbon siyahı kokpit kabuğu, canlı telemetri üst şeridi ve yüksek kontrastlı turuncu odak çizgileriyle hızlı operasyon arayüzü.
+                  </p>
+
+                  <ul className="space-y-2 text-xs text-slate-300 mb-6">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                      <span>Karanlık karbon üst telemetri & canlı saat/ping çubuğu</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                      <span>Yüksek yoğunluklu dar sol ray + ⌘K hızlı komut arama</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                      <span>Yarış turuncusu (#FF5400) aktif modül göstergeleri</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUiDesignMode("apex");
+                    setCurrentDesign("apex");
+                    setMessage({ type: "success", text: "APEX PRO (Karbon Kokpit) arayüzü aktif edildi!" });
+                  }}
+                  disabled={currentDesign === "apex"}
+                  className={`w-full py-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                    currentDesign === "apex"
+                      ? "bg-slate-800 text-slate-400 cursor-default"
+                      : "bg-[#FF5400] hover:bg-orange-600 text-white shadow-md active:scale-95"
+                  }`}
+                >
+                  {currentDesign === "apex" ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Aktif Tasarım</span>
+                    </>
+                  ) : (
+                    <span>APEX PRO Tasarımını Seç</span>
                   )}
                 </button>
               </div>
