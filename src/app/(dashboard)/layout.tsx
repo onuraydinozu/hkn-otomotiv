@@ -46,7 +46,9 @@ import {
   RefreshCw,
   UserPlus,
   Lock,
+  ScanFace,
 } from "lucide-react";
+import { PasskeyManager } from "@/components/auth/passkey-manager";
 import { BarcodeListener } from "@/components/barcode/barcode-listener";
 import {
   UserPermissions,
@@ -418,6 +420,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [uiMode, setUiMode] = useState<UiDesignMode>("classic");
   const [novaLauncherOpen, setNovaLauncherOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [showPasskeyModal, setShowPasskeyModal] = useState(false);
   const [bellDrawerOpen, setBellDrawerOpen] = useState(false);
   const [commandSearchQuery, setCommandSearchQuery] = useState("");
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
@@ -2087,6 +2090,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
                 <button
                   type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowPasskeyModal(true);
+                  }}
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-700 hover:text-orange-700 bg-white/60 hover:bg-orange-50/80 border border-white/80 hover:border-orange-200 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
+                >
+                  <ScanFace className="w-3.5 h-3.5 text-orange-600" />
+                  <span>Face ID / Biyometrik Bağla</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleLogout}
                   className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 border border-transparent hover:border-rose-800/50 transition-all"
                   title="Sistemden Güvenli Çıkış Yap"
@@ -2719,6 +2734,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <span>Yeni Nesil Tasarım</span>
           </button>
 
+          {/* Face ID / Biyometrik Giriş Bağla Butonu */}
+          <button
+            type="button"
+            onClick={() => setShowPasskeyModal(true)}
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-700 hover:text-orange-700 bg-white/60 hover:bg-orange-50/80 border border-white/80 hover:border-orange-200 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
+            title="Bu cihaza Face ID / Parmak İzi bağla"
+          >
+            <ScanFace className="w-3.5 h-3.5 text-orange-600" />
+            <span>Face ID / Biyometrik Bağla</span>
+          </button>
+
           {/* Sistemden Çıkış Yap Butonu */}
           <button
             type="button"
@@ -2919,6 +2945,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
                 <button
                   type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowPasskeyModal(true);
+                  }}
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-700 hover:text-orange-700 bg-white/60 hover:bg-orange-50/80 border border-white/80 hover:border-orange-200 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
+                >
+                  <ScanFace className="w-3.5 h-3.5 text-orange-600" />
+                  <span>Face ID / Biyometrik Bağla</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleLogout}
                   className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-600 hover:text-rose-600 bg-white/50 hover:bg-rose-50/80 border border-white/80 hover:border-rose-200/80 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
                 >
@@ -2931,6 +2969,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
 
         {/* Personel için Genel Yeniden Sayım Acil Uyarı Bandı */}
+        {showPasskeyModal && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setShowPasskeyModal(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setShowPasskeyModal(false)}
+                className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                aria-label="Kapat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <PasskeyManager compact />
+            </div>
+          </div>
+        )}
         {hasAuditRejection && pathname !== "/staff/audit" && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-top-3">
             <div className="flex items-center gap-3">

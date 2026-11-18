@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { PasskeyManager } from "@/components/auth/passkey-manager";
 import {
   User,
   Mail,
@@ -1146,6 +1147,11 @@ export default function SettingsProfilePage() {
       {isAdmin && activeTab === "security" && (
         <div className="space-y-6 animate-in fade-in duration-300">
           {/* 1. KART: SİLME GÜVENLİK ŞİFRESİ (DELETE PIN) */}
+          {/* Face ID / Biyometrik Şifresiz Giriş */}
+          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 sm:p-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <PasskeyManager />
+          </div>
+
           <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-6 sm:p-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
               <div className="flex items-center gap-3.5">

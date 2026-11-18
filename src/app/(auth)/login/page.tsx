@@ -28,7 +28,9 @@ import {
   FileText,
   X,
   ExternalLink,
+  ScanFace,
 } from "lucide-react";
+import { startAuthentication } from "@simplewebauthn/browser";
 import { authenticateUser } from "@/lib/app-state";
 import { get2FASettings, verifyTotpCode } from "@/lib/security-service";
 import { recordAdminLogin } from "@/lib/admin-login-service";
@@ -269,6 +271,58 @@ export default function LoginPage() {
       }
     };
   }, []);
+
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+
+  const handlePasskeyLogin = async () => {
+    setError(null);
+    if (typeof window !== "undefined" && !window.PublicKeyCredential) {
+      setError("Bu tarayıcı veya cihaz Face ID / biyometrik girişi desteklemiyor.");
+      return;
+    }
+    setPasskeyLoading(true);
+    try {
+      const optRes = await fetch("/api/auth/passkey/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "options" }),
+      });
+      const optJson = await optRes.json();
+      if (!optRes.ok || !optJson?.success || !optJson?.options) {
+        throw new Error(optJson?.error || "Face ID başlatılamadı.");
+      }
+
+      const authResp = await startAuthentication({ optionsJSON: optJson.options });
+
+      const verRes = await fetch("/api/auth/passkey/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", response: authResp }),
+      });
+      const verJson = await verRes.json();
+      if (!verRes.ok || !verJson?.success || !verJson?.user) {
+        throw new Error(verJson?.error || "Face ID doğrulaması başarısız oldu.");
+      }
+
+      if (verJson.next === "admin_verify") {
+        setPendingUser(verJson.user);
+        setLoginStep("admin_photo");
+        setPasskeyLoading(false);
+        return;
+      }
+
+      setPasskeyLoading(false);
+      completeSession(verJson.user);
+    } catch (err: any) {
+      setPasskeyLoading(false);
+      const msg = String(err?.message || "");
+      if (err?.name === "NotAllowedError" || msg.includes("cancelled") || msg.includes("abort")) {
+        setError("Face ID / biyometrik giriş iptal edildi.");
+      } else {
+        setError(msg || "Face ID ile giriş yapılamadı.");
+      }
+    }
+  };
 
   const handleKeyEvent = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.getModifierState) {
@@ -875,6 +929,19 @@ export default function LoginPage() {
                       {!loading && (
                         <ArrowRight className="w-4 h-4 text-[#FF5400] group-hover:translate-x-1 transition-transform" />
                       )}
+                    </button>
+
+                    {/* Face ID / Biyometrik Şifresiz Giriş Butonu */}
+                    <button
+                      type="button"
+                      onClick={handlePasskeyLogin}
+                      disabled={passkeyLoading || loading}
+                      className="w-full py-3 px-5 rounded-2xl bg-white/85 hover:bg-white border border-slate-300/90 hover:border-[#FF5400]/60 text-[#0E1116] font-mono text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-2.5 shadow-sm hover:shadow-md transition-all active:scale-[0.99] disabled:opacity-60"
+                    >
+                      <ScanFace className="w-4 h-4 text-[#FF5400]" />
+                      <span>
+                        {passkeyLoading ? "FACE ID DOĞRULANIYOR..." : "FACE ID / BİYOMETRİK İLE GİRİŞ YAP"}
+                      </span>
                     </button>
                   </div>
 
