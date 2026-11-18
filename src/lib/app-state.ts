@@ -925,30 +925,23 @@ export async function approveAccountRegistrationRequest(
   const target = list.find((r) => r.id === requestId);
   if (!target) return false;
 
-  // 1. Yeni Sistem Kullanıcısını Oluştur ve Kaydet
-  const roleNames: Record<string, string> = {
-    admin: "Sistem Yöneticisi",
-    staff: "Depo & Sayım Sorumlusu",
-    counter: "Tezgâh Satış Görevlisi",
-  };
-
-  const permissions =
-    assignedRole === "admin"
-      ? { ...ALL_PERMISSIONS }
-      : assignedRole === "counter"
-      ? { ...COUNTER_DEFAULT_PERMISSIONS }
-      : { ...STAFF_DEFAULT_PERMISSIONS };
-
-  const createdUser = await saveSystemUser({
-    fullName: target.fullName.trim(),
-    email: target.username.trim(), // Giriş kimliği olarak kullanıcı adı atanır
-    phone: target.phone.trim(),
-    password: target.password.trim(),
-    role: assignedRole,
-    roleName: target.department ? `${target.companyName} (${target.department})` : (roleNames[assignedRole] || "Personel"),
-    status: "ACTIVE",
-    permissions,
-  });
+  // Sunucudaki gerçek hash'lenmiş şifreyle kullanıcıyı oluştur (istemci tarafında şifre boş gelir)
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "account_registration",
+          action: "approve",
+          payload: { requestId, reviewerName, assignedRole },
+        }),
+      });
+      if (!res.ok) return false;
+    } catch {
+      return false;
+    }
+  }
 
   target.status = "APPROVED";
   target.reviewedAt = new Date().toISOString();
@@ -963,20 +956,8 @@ export async function approveAccountRegistrationRequest(
     channel.close();
   } catch {}
 
-  // Bulut KV'ye onayı ilet ve yanıtı bekle
-  if (typeof window !== "undefined") {
-    try {
-      await fetch("/api/cloud-sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "account_registration",
-          action: "approve",
-          payload: { requestId, reviewerName, assignedRole },
-        }),
-      });
-    } catch {}
-  }
+  // Güncel kullanıcı listesini buluttan yenile
+  await getSystemUsers().catch(() => {});
 
   return true;
 }

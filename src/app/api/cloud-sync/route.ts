@@ -392,20 +392,32 @@ export async function POST(req: NextRequest) {
       if (action === "approve" && payload?.requestId) {
         const target = currentList.find((r: any) => r.id === payload.requestId);
         if (target) {
+          const assignedRole: "admin" | "staff" | "counter" =
+            payload.assignedRole === "admin" || payload.assignedRole === "counter"
+              ? payload.assignedRole
+              : "staff";
           target.status = "APPROVED";
           target.reviewedAt = new Date().toISOString();
           target.reviewedBy = session.name || payload.reviewerName || "Yönetici";
-          target.assignedRole = payload.assignedRole || "staff";
+          target.assignedRole = assignedRole;
           await writeCloudJson("account_registration_requests.json", currentList);
 
+          const isAdm = assignedRole === "admin";
+          const isCtr = assignedRole === "counter";
           await addUserIfMissing({
             id: `u-${Date.now()}`,
             fullName: target.fullName.trim(),
             email: target.username.trim(),
             phone: target.phone?.trim() || "",
-            password: target.password ? target.password.trim() : "1",
-            role: target.assignedRole || "staff",
-            roleName: target.department ? `${target.companyName} (${target.department})` : "Personel",
+            password: target.password ? target.password.trim() : "",
+            role: assignedRole,
+            roleName: target.department
+              ? `${target.companyName} (${target.department})`
+              : isAdm
+              ? "Sistem Yöneticisi"
+              : isCtr
+              ? "Tezgâh Satış Görevlisi"
+              : "Depo & Sayım Sorumlusu",
             status: "ACTIVE",
             createdAt: new Date().toISOString(),
             permissions: {
@@ -413,15 +425,15 @@ export async function POST(req: NextRequest) {
               yedpa: true,
               scanner: true,
               audit_staff: true,
-              red_list: false,
-              inventory: false,
-              audit_admin: false,
-              accounts: false,
-              users: false,
+              red_list: isAdm,
+              inventory: isAdm,
+              audit_admin: isAdm,
+              accounts: isAdm || isCtr,
+              users: isAdm,
             },
           });
 
-          return NextResponse.json({ success: true, data: target });
+          return NextResponse.json({ success: true, data: { ...target, password: "" } });
         }
         return NextResponse.json({ success: false, error: "Talep bulunamadı" });
       }

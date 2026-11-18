@@ -173,6 +173,28 @@ export async function authenticate(identity: string, password: string): Promise<
     verifyPassword(password, SEED_USERS[0].password);
     return null;
   }
+
+  // Onaylanmış kayıt taleplerinde şifresi boş kalmış hesapları otomatik onar
+  if (!user.password) {
+    try {
+      const reqs = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
+      const uEmail = (user.email || "").trim().toLowerCase();
+      const matchedReq = reqs.find(
+        (r) =>
+          r.status === "APPROVED" &&
+          r.password &&
+          String(r.username || "").trim().toLowerCase() === uEmail
+      );
+      if (matchedReq && verifyPassword(password, matchedReq.password)) {
+        const rawPw = String(matchedReq.password).trim();
+        user.password = isHashedPassword(rawPw) ? rawPw : hashPassword(rawPw);
+        await writeCloudJson(USERS_CLOUD_KEY, users);
+        return user;
+      }
+    } catch {}
+    return null;
+  }
+
   return verifyPassword(password, user.password) ? user : null;
 }
 
@@ -250,9 +272,16 @@ export async function setUserPasswordByMatch(
 export async function addUserIfMissing(user: SystemUser & { password: string }): Promise<void> {
   const users = await readAllUsersRaw();
   const email = (user.email || "").trim().toLowerCase();
-  if (users.some((u) => (u.email || "").trim().toLowerCase() === email || u.id === user.id)) return;
   const rawPw = (user.password || "").trim();
   const finalPw = !rawPw ? "" : isHashedPassword(rawPw) ? rawPw : hashPassword(rawPw);
+  const existingIdx = users.findIndex((u) => (u.email || "").trim().toLowerCase() === email || u.id === user.id);
+  if (existingIdx >= 0) {
+    if (!users[existingIdx].password && finalPw) {
+      users[existingIdx] = { ...users[existingIdx], password: finalPw };
+      await writeCloudJson(USERS_CLOUD_KEY, users);
+    }
+    return;
+  }
   users.unshift({ ...user, password: finalPw });
   await writeCloudJson(USERS_CLOUD_KEY, users);
 }
