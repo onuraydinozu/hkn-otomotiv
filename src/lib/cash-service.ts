@@ -223,7 +223,11 @@ export function getDeletedCashMovementsLog(): DeletedCashMovementLog[] {
   return [];
 }
 
-export function deleteCashMovement(id: string, deletedBy: string = "Yönetici"): boolean {
+export function deleteCashMovement(
+  id: string,
+  deletedBy: string = "Yönetici",
+  deletePin?: string
+): boolean {
   if (typeof window === "undefined") return false;
   try {
     const list = getCashMovements();
@@ -244,11 +248,11 @@ export function deleteCashMovement(id: string, deletedBy: string = "Yönetici"):
 
     window.dispatchEvent(new CustomEvent("hkn_cash_updated"));
 
-    // Buluttan da anında sil
+    // Buluttan da anında sil (sunucu taraflı PIN doğrulamalı)
     fetch("/api/cloud-sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "cash", action: "delete", payload: { id } }),
+      body: JSON.stringify({ type: "cash", action: "delete", payload: { id, deletePin } }),
     }).catch(() => {});
 
     return true;

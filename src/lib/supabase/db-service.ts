@@ -1013,7 +1013,7 @@ export async function updatePartStockInDb(
 ): Promise<{ success: boolean; error?: string }> {
   const qty = Math.max(0, Math.round(Number(newStock) || 0));
 
-  const currentList = getStoredPartsCache() || MOCK_PARTS;
+  const currentList = getStoredPartsCache() || [];
   let updatedTarget: PartWithInventory | null = null;
   const updatedList = currentList.map((p) => {
     const isMatch =
@@ -1043,7 +1043,12 @@ export async function updatePartStockInDb(
     const targetPart = updatedTarget;
     postCloudSyncApi("parts", "upsert", targetPart, () => upsertCloudPartAction(targetPart)).catch(() => {});
   } else {
-    postCloudSyncApi("parts", "saveAll", updatedList, () => saveCloudPartsAction(updatedList)).catch(() => {});
+    postCloudSyncApi(
+      "parts",
+      "adjustStock",
+      { partId, sku: partInfo?.sku, oem_number: partInfo?.oem_number, targetStock: qty },
+      () => adjustCloudPartStockAction({ partId, sku: partInfo?.sku, oem_number: partInfo?.oem_number, targetStock: qty })
+    ).catch(() => {});
   }
   return { success: true };
 }
@@ -1056,7 +1061,7 @@ export async function updatePartPriceInDb(
 ): Promise<{ success: boolean; error?: string }> {
   const price = Math.max(0, Number(newPrice) || 0);
 
-  const currentList = getStoredPartsCache() || MOCK_PARTS;
+  const currentList = getStoredPartsCache() || [];
   let updatedTarget: PartWithInventory | null = null;
   const updatedList = currentList.map((p) => {
     const isMatch =
@@ -1202,7 +1207,7 @@ export async function updateAccountInDb(
     type?: "CUSTOMER" | "SUPPLIER";
   }
 ) {
-  const currentList = getStoredAccountsCache() || DEFAULT_MOCK_ACCOUNTS;
+  const currentList = getStoredAccountsCache() || [];
   let updatedRecord: AccountRecord | null = null;
 
   const nextList = currentList.map((acc) => {
@@ -1272,7 +1277,7 @@ export async function adjustAccountBalance(accountId: string, delta: number) {
 
 // 7.3 CARİ BAKİYE SIFIRLA (HESAP KAPATMA / MUTABAKAT)
 export async function resetAccountBalance(accountId: string) {
-  const currentList = getStoredAccountsCache() || DEFAULT_MOCK_ACCOUNTS;
+  const currentList = getStoredAccountsCache() || [];
   const existing = currentList.find((a) => a.id === accountId);
 
   const nextList = currentList.map((a) =>
@@ -1332,7 +1337,7 @@ export async function addBarcodeToPart(
   newBarcode: string
 ): Promise<{ success: boolean; error?: string }> {
   const clean = newBarcode.trim().toUpperCase();
-  const currentList = getStoredPartsCache() || MOCK_PARTS;
+  const currentList = getStoredPartsCache() || [];
   let updatedTarget: PartWithInventory | null = null;
   const nextList = currentList.map((p) => {
     if (p.id === partId || p.sku === partId) {

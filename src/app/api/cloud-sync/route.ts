@@ -502,6 +502,14 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && (payload?.id || typeof payload === "string")) {
+        if (session.role !== "admin") {
+          const sec = await getCloudSecuritySettingsAction();
+          const expectedPin = (sec?.deletePin || "5858").trim();
+          const providedPin = String(payload?.deletePin || "").trim();
+          if (!providedPin || providedPin !== expectedPin) {
+            return NextResponse.json({ success: false, error: "Geçersiz güvenlik PIN kodu" }, { status: 403 });
+          }
+        }
         const id = payload?.id || payload;
         await deleteCloudCashMovementAction(id);
         return NextResponse.json({ success: true });

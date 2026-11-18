@@ -288,7 +288,7 @@ export default function StaffCashDeskPage() {
     }
 
     const activeUser = getActiveUserName();
-    const success = deleteCashMovement(deleteTargetMovement.id, activeUser);
+    const success = deleteCashMovement(deleteTargetMovement.id, activeUser, deletePinInput);
     if (success) {
       showToast("Kasa hareketi başarıyla silindi ve geçmişe kaydedildi.");
       setDeleteTargetMovement(null);
