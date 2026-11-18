@@ -193,19 +193,20 @@ export default function ForgotPasswordPage() {
         return;
       }
 
-      const users = await getSystemUsers();
-      const found = users.find((u) => {
-        const uEmail = (u.email || "").toLowerCase().trim();
-        const uName = (u.fullName || "").toLowerCase().trim();
-        const uPhone = (u.phone || "").replace(/\D/g, "");
-        const inputCleanPhone = clean.replace(/\D/g, "");
-
-        return (
-          uEmail === clean ||
-          uName === clean ||
-          (inputCleanPhone.length >= 7 && uPhone.includes(inputCleanPhone))
-        );
+      const lookupRes = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "password_reset",
+          action: "lookup",
+          payload: { identifier: clean },
+        }),
       });
+      const lookupJson = await lookupRes.json().catch(() => null);
+      if (!lookupRes.ok || !lookupJson?.success) {
+        throw new Error(lookupJson?.error || "Kullanıcı sorgulanamadı");
+      }
+      const found = lookupJson.data as SystemUser | null;
 
       if (!found) {
         setError(

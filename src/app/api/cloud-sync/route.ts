@@ -55,7 +55,7 @@ import {
 import { writeCloudJson, readCloudJson } from "@/lib/cloud-kv";
 import { getRequestSession } from "@/lib/auth/request";
 import { hashPassword, isHashedPassword } from "@/lib/auth/password";
-import { setUserPasswordByMatch, addUserIfMissing, syncUsers } from "@/lib/server/users-store";
+import { setUserPasswordByMatch, addUserIfMissing, syncUsers, readAllUsersRaw } from "@/lib/server/users-store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -223,6 +223,39 @@ export async function POST(req: NextRequest) {
     const session = await getRequestSession(req);
 
     // ── HALKA AÇIK İZİNLİ EYLEMLER (Giriş öncesi işlemler) ──
+    if (type === "password_reset" && action === "lookup" && payload?.identifier) {
+      const clean = String(payload.identifier || "").trim().toLowerCase();
+      const inputPhone = clean.replace(/\D/g, "");
+      if (!clean) {
+        return NextResponse.json({ success: false, error: "Kullanıcı bilgisi gerekli." }, { status: 400 });
+      }
+      const allUsers = await readAllUsersRaw();
+      const found = allUsers.find((u) => {
+        const uEmail = (u.email || "").toLowerCase().trim();
+        const uName = (u.fullName || "").toLowerCase().trim();
+        const uPhone = (u.phone || "").replace(/\D/g, "");
+        return (
+          uEmail === clean ||
+          uName === clean ||
+          (inputPhone.length >= 7 && uPhone.includes(inputPhone))
+        );
+      });
+      if (!found) {
+        return NextResponse.json({ success: true, data: null });
+      }
+      return NextResponse.json({
+        success: true,
+        data: {
+          id: found.id,
+          fullName: found.fullName,
+          email: found.email,
+          role: found.role,
+          roleName: found.roleName,
+          is_suspended: found.is_suspended,
+        },
+      });
+    }
+
     if (type === "password_reset" && action === "request" && payload) {
       const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
       const filtered = currentList.filter((r: any) => r.userId !== payload.userId);

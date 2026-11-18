@@ -211,6 +211,7 @@ async function fetchCloudUsersViaApi(): Promise<SystemUser[]> {
   if (typeof window !== "undefined") {
     try {
       const res = await fetch("/api/cloud-sync?type=users", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) return [];
       if (res.ok) {
         const json = await res.json();
         if (json?.success && Array.isArray(json.data)) {
