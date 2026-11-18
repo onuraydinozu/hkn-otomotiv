@@ -8,10 +8,12 @@ import {
   getCloudPartsAction,
   saveCloudPartsAction,
   upsertCloudPartAction,
+  adjustCloudPartStockAction,
   deleteCloudPartAction,
   getCloudAccountsAction,
   saveCloudAccountsAction,
   upsertCloudAccountAction,
+  adjustCloudAccountBalanceAction,
   deleteCloudAccountAction,
   getCloudTransactionsAction,
   appendCloudTransactionAction,
@@ -419,6 +421,10 @@ export async function POST(req: NextRequest) {
         const data = await upsertCloudPartAction(payload);
         return NextResponse.json({ success: true, data });
       }
+      if (action === "adjustStock" && payload) {
+        const data = await adjustCloudPartStockAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
       if (action === "delete" && payload?.partId) {
         if (session.role !== "admin") return requireAdmin();
         await deleteCloudPartAction(payload.partId);
@@ -434,6 +440,13 @@ export async function POST(req: NextRequest) {
       }
       if (action === "upsert" && payload) {
         const data = await upsertCloudAccountAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "adjustBalance" && payload?.accountId) {
+        const data = await adjustCloudAccountBalanceAction(
+          String(payload.accountId),
+          Number(payload.delta) || 0
+        );
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && payload?.accountId) {

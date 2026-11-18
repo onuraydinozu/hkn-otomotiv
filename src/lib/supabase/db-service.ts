@@ -5,10 +5,12 @@ import {
   getCloudPartsAction,
   saveCloudPartsAction,
   upsertCloudPartAction,
+  adjustCloudPartStockAction,
   deleteCloudPartAction,
   getCloudAccountsAction,
   saveCloudAccountsAction,
   upsertCloudAccountAction,
+  adjustCloudAccountBalanceAction,
   deleteCloudAccountAction,
   getCloudTransactionsAction,
   appendCloudTransactionAction,
@@ -344,7 +346,7 @@ async function postCloudSyncApi(
   action: string,
   payload: any,
   fallbackFn: () => Promise<any>
-): Promise<void> {
+): Promise<{ data?: any } | null> {
   if (typeof window !== "undefined") {
     try {
       const res = await fetch("/api/cloud-sync", {
@@ -352,12 +354,18 @@ async function postCloudSyncApi(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type, action, payload }),
       });
-      if (res.ok) return;
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        return json;
+      }
     } catch {}
   }
   try {
-    await fallbackFn();
-  } catch {}
+    const data = await fallbackFn();
+    return { data };
+  } catch {
+    return null;
+  }
 }
 
 export async function getPartsWithInventory(forceRefresh = false): Promise<PartWithInventory[]> {
@@ -747,12 +755,24 @@ export async function createCounterTransaction(payload: CounterTransactionPayloa
       return p;
     });
     savePartsToLocalCache(updatedList);
-    if (updatedPartRef) {
-      const targetPart = updatedPartRef;
-      postCloudSyncApi("parts", "upsert", targetPart, () => upsertCloudPartAction(targetPart)).catch(() => {});
-    } else {
-      postCloudSyncApi("parts", "saveAll", updatedList, () => saveCloudPartsAction(updatedList)).catch(() => {});
-    }
+    const stockDelta = mappedType === "OUT" ? -qty : qty;
+    const adjustPayload = {
+      partId: matchedPart?.id || payload.part_id,
+      sku: payload.sku || matchedPart?.sku || matchedPart?.hkn_sku,
+      oem_number: payload.oem_number || matchedPart?.oem_number,
+      delta: typeof payload.target_stock === "number" ? undefined : stockDelta,
+      targetStock: typeof payload.target_stock === "number" ? lockedStock : undefined,
+      shelf_code: payload.shelf_code,
+    };
+    postCloudSyncApi("parts", "adjustStock", adjustPayload, () => adjustCloudPartStockAction(adjustPayload))
+      .then((res) => {
+        const srvPart = res?.data;
+        if (srvPart && srvPart.id) {
+          const latestLocal = getStoredPartsCache() || currentList;
+          savePartsToLocalCache(latestLocal.map((p) => (p.id === srvPart.id ? srvPart : p)));
+        }
+      })
+      .catch(() => {});
   }
 
   // Hareket geçmişi kaydını yerel ve bulut önbelleğe ekle
@@ -1210,9 +1230,9 @@ export async function updateAccountInDb(
   return { success: true, data: updatedRecord };
 }
 
-// 7.2 CARİ BAKİYE DOĞRUDAN DÜŞ / ARTIR
+// 7.2 CARİ BAKİYE DOĞRUDAN DÜŞ / ARTIR (Sunucu taraflı atomik bakiye güncelleme)
 export async function adjustAccountBalance(accountId: string, delta: number) {
-  const currentList = getStoredAccountsCache() || DEFAULT_MOCK_ACCOUNTS;
+  const currentList = getStoredAccountsCache() || [];
   const existing = currentList.find(
     (a) =>
       a.id === accountId ||
@@ -1228,12 +1248,24 @@ export async function adjustAccountBalance(accountId: string, delta: number) {
       balance: newBalance,
       last_movement_at: new Date().toISOString(),
     };
-    const nextList = currentList.map((a) =>
-      a.id === existing.id ? updatedAcc : a
-    );
+    const nextList = currentList.map((a) => (a.id === existing.id ? updatedAcc : a));
     saveAccountsToLocalCache(nextList);
-    postCloudSyncApi("accounts", "upsert", updatedAcc, () => upsertCloudAccountAction(updatedAcc)).catch(() => {});
   }
+
+  try {
+    const res = await postCloudSyncApi(
+      "accounts",
+      "adjustBalance",
+      { accountId: existing?.id || accountId, delta },
+      () => adjustCloudAccountBalanceAction(existing?.id || accountId, delta)
+    );
+    const srvAcc = res?.data;
+    if (srvAcc && typeof srvAcc.balance === "number") {
+      newBalance = srvAcc.balance;
+      const latest = getStoredAccountsCache() || [];
+      saveAccountsToLocalCache(latest.map((a) => (a.id === srvAcc.id ? srvAcc : a)));
+    }
+  } catch {}
 
   return { success: true, newBalance };
 }

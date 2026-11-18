@@ -224,6 +224,61 @@ export async function upsertCloudPartAction(part: PartWithInventory): Promise<Pa
   }
 }
 
+export async function adjustCloudPartStockAction(params: {
+  partId?: string;
+  sku?: string;
+  oem_number?: string;
+  delta?: number;
+  targetStock?: number;
+  shelf_code?: string;
+}): Promise<PartWithInventory | null> {
+  try {
+    const current = await getCloudPartsAction();
+    const cleanSku = (params.sku || "").trim().toUpperCase();
+    const cleanOem = (params.oem_number || "").trim().toUpperCase();
+
+    const idx = current.findIndex(
+      (p) =>
+        (params.partId && p.id === params.partId) ||
+        (cleanSku && (p.sku || p.hkn_sku || "").trim().toUpperCase() === cleanSku) ||
+        (cleanOem && (p.oem_number || p.barcode || "").trim().toUpperCase() === cleanOem)
+    );
+    if (idx < 0) return null;
+
+    const existing = current[idx];
+    const curStock = Number(existing.available_stock ?? existing.stock_quantity ?? 0);
+    const nextStock =
+      typeof params.targetStock === "number"
+        ? Math.max(0, Math.round(params.targetStock))
+        : Math.max(0, Math.round(curStock + (Number(params.delta) || 0)));
+
+    const updated: PartWithInventory = {
+      ...existing,
+      stock_quantity: nextStock,
+      total_stock: nextStock,
+      available_stock: nextStock,
+      locations:
+        existing.locations && existing.locations.length > 0
+          ? existing.locations.map((l) => ({ ...l, quantity: nextStock }))
+          : [
+              {
+                location_id: "loc-genel",
+                location_code: params.shelf_code || "GENEL",
+                quantity: nextStock,
+                status: "AVAILABLE" as const,
+              },
+            ],
+    };
+
+    const next = [...current];
+    next[idx] = updated;
+    await writeCloudJson(PARTS_CLOUD_KEY, next);
+    return updated;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteCloudPartAction(partIdOrSku: string): Promise<boolean> {
   try {
     const current = await getCloudPartsAction();
@@ -285,6 +340,38 @@ export async function upsertCloudAccountAction(account: AccountRecord): Promise<
     return next;
   } catch {
     return [account];
+  }
+}
+
+export async function adjustCloudAccountBalanceAction(
+  accountId: string,
+  delta: number
+): Promise<AccountRecord | null> {
+  try {
+    const current = await getCloudAccountsAction();
+    const cleanId = (accountId || "").trim().toLowerCase();
+    const idx = current.findIndex(
+      (a) =>
+        a.id === accountId ||
+        (a.code || "").trim().toLowerCase() === cleanId ||
+        (a.name || "").trim().toLowerCase() === cleanId
+    );
+    if (idx < 0) return null;
+
+    const existing = current[idx];
+    const newBalance = Math.round((Number(existing.balance || 0) + (Number(delta) || 0)) * 100) / 100;
+    const updated: AccountRecord = {
+      ...existing,
+      balance: newBalance,
+      last_movement_at: new Date().toISOString(),
+    };
+
+    const next = [...current];
+    next[idx] = updated;
+    await writeCloudJson(ACCOUNTS_CLOUD_KEY, next);
+    return updated;
+  } catch {
+    return null;
   }
 }
 
