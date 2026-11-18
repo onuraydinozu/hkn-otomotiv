@@ -327,7 +327,9 @@ export async function processQRScan(
             check_out: nowIso,
             check_out_photo: photoUrl,
           })
-          .eq("id", latestRecord.id);
+          .eq("staff_name", latestRecord.staff_name)
+          .eq("work_date", latestRecord.work_date)
+          .is("check_out", null);
       } catch {}
     })();
 
@@ -426,13 +428,22 @@ export async function getAttendanceHistory(days = 365) {
 export async function deleteAttendanceRecord(recordId: string) {
   try {
     const allRecords = await getMergedAttendanceRecords();
+    const target = allRecords.find((r) => r.id === recordId);
     const nextList = allRecords.filter((r) => r.id !== recordId);
     await writeCloudJson(ATTENDANCE_CLOUD_KEY, nextList);
 
     void (async () => {
       try {
         const supabase = await createClient();
-        await (supabase as any).from("attendance").delete().eq("id", recordId);
+        if (target?.staff_name && target?.check_in) {
+          await (supabase as any)
+            .from("attendance")
+            .delete()
+            .eq("staff_name", target.staff_name)
+            .eq("check_in", target.check_in);
+        } else {
+          await (supabase as any).from("attendance").delete().eq("id", recordId);
+        }
       } catch {}
     })();
 

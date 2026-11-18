@@ -665,7 +665,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     let isSyncing = false;
 
     const syncPending = async (shouldAlertNew: boolean = true) => {
-      if (isSyncing) return;
+      if (!isManager || isSyncing) return;
       isSyncing = true;
 
       let pwdList: PasswordResetRequest[] = [];
@@ -714,13 +714,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     };
 
-    syncPending(false);
+    if (isManager) {
+      syncPending(false);
+    }
 
-    // Buluttan periyodik yoklama (DDoS koruması ve kararlı bağlantı için 8 saniyede bir)
-    const interval = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      syncPending(true);
-    }, 8000);
+    // Buluttan periyodik yoklama (Yalnızca yönetici oturumlarında, 8 saniyede bir)
+    const interval = isManager
+      ? setInterval(() => {
+          if (typeof document !== "undefined" && document.hidden) return;
+          syncPending(true);
+        }, 8000)
+      : null;
 
     const handleLocalUpdate = () => {
       // LocalStorage değiştiğinde hemen yerel veriden güncelle (0ms ağ gecikmesiz)
@@ -760,7 +764,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
       window.removeEventListener("hkn_password_reset_requests_updated", handleLocalUpdate);
       window.removeEventListener("hkn_account_registration_requests_updated", handleLocalUpdate);
       window.removeEventListener("storage", handleLocalUpdate);
@@ -862,10 +866,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setDbHealth(result);
     } catch {
       setDbHealth({
-        isOnline: true,
-        latencyMs: 8,
-        statusText: "Terminal: Hazır (8 ms)",
-        lastChecked: new Date().toLocaleTimeString("tr-TR"),
+        isOnline: false,
+        latencyMs: null,
+        statusText: "Bağlantı Hatası",
+        lastChecked: new Date().toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul" }),
       });
     } finally {
       setIsPinging(false);

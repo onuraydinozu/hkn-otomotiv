@@ -248,33 +248,14 @@ export async function getSystemUsers(): Promise<SystemUser[]> {
   const localUsers = getCachedSystemUsers();
   const cloudUsers = await fetchCloudUsersViaApi();
 
-  let sbUsers: SystemUser[] = [];
-  try {
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from("hkn_mock_users")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (!error && Array.isArray(data) && data.length > 0) {
-      sbUsers = data.map((u: any) => ({
-        ...u,
-        fullName: u.full_name || u.fullName || "Personel",
-        roleName: u.role_name || u.roleName || "Personel",
-        phone: u.phone || getUserPhone(u.id),
-        createdAt: u.created_at || u.createdAt || "2026-01-01",
-      }));
-    }
-  } catch {}
-
-  const merged = mergeUserLists(DEFAULT_USERS, cloudUsers, sbUsers, localUsers);
+  // Sunucu (Cloud KV) yetkili kaynak olarak kullanılır; eski cihaz önbelleği silinen kullanıcıları geri diriltmez.
+  const base = cloudUsers.length > 0 ? cloudUsers : localUsers;
+  const merged = mergeUserLists(DEFAULT_USERS, base).map((u) => ({
+    ...u,
+    phone: u.phone || getUserPhone(u.id),
+    password: "",
+  }));
   saveUsersToLocalCache(merged);
-
-  // Tarayıcıda oluşturulmuş yerel hesaplar varsa buluta da senkronize et
-  if (typeof window !== "undefined" && merged.length > 0) {
-    syncUsersToCloudApi("syncAll", merged).catch(() => {});
-  }
-
   return merged;
 }
 
@@ -337,24 +318,6 @@ export async function saveSystemUser(user: Omit<SystemUser, "id" | "createdAt">)
   // 2. Cloud API + Cloud KV (R2 + Sunucu Belleği) senkronizasyonu
   await syncUsersToCloudApi("upsert", createdUser);
 
-  // 3. Supabase senkronizasyonu
-  try {
-    const supabase = createClient();
-    await supabase.from("hkn_mock_users").upsert([
-      {
-        id: createdUser.id,
-        full_name: createdUser.fullName,
-        email: createdUser.email,
-        password: createdUser.password,
-        role: createdUser.role,
-        role_name: createdUser.roleName,
-        status: createdUser.status,
-        permissions: createdUser.permissions,
-        is_suspended: createdUser.is_suspended || false,
-      },
-    ]);
-  } catch {}
-
   return createdUser;
 }
 
@@ -381,24 +344,6 @@ export async function updateSystemUser(updatedUser: SystemUser): Promise<void> {
 
   // 2. Cloud API + Cloud KV senkronizasyonu
   await syncUsersToCloudApi("upsert", normalized);
-
-  // 3. Supabase senkronizasyonu
-  try {
-    const supabase = createClient();
-    await supabase
-      .from("hkn_mock_users")
-      .update({
-        full_name: normalized.fullName,
-        email: normalized.email,
-        password: normalized.password,
-        role: normalized.role,
-        role_name: normalized.roleName,
-        status: normalized.status,
-        permissions: normalized.permissions,
-        is_suspended: normalized.is_suspended,
-      })
-      .eq("id", normalized.id);
-  } catch {}
 }
 
 export async function deleteSystemUser(userId: string): Promise<void> {
@@ -415,13 +360,12 @@ export async function deleteSystemUser(userId: string): Promise<void> {
   // 2. Cloud API + Cloud KV'den kaldır
   await syncUsersToCloudApi("delete", { userId });
 
-  // 3. Supabase'den kaldır
+  // 3. Cihaz kilidini temizle
   try {
     const supabase = createClient();
     if (targetUser?.fullName) {
       await supabase.from("device_locks").delete().ilike("staff_name", targetUser.fullName.trim());
     }
-    await supabase.from("hkn_mock_users").delete().eq("id", userId);
   } catch {}
 }
 

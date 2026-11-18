@@ -16,6 +16,25 @@ import { setDisplayCookies } from "@/lib/auth/display-cookies";
 export const dynamic = "force-dynamic";
 
 const MAX_PHOTO_CHARS = 400_000; // ~300 KB JPEG
+const totpAttempts = new Map<string, { count: number; first: number }>();
+const TOTP_WINDOW_MS = 10 * 60 * 1000;
+const MAX_TOTP_ATTEMPTS = 6;
+
+function tooManyTotp(key: string): boolean {
+  const a = totpAttempts.get(key);
+  if (!a) return false;
+  if (Date.now() - a.first > TOTP_WINDOW_MS) {
+    totpAttempts.delete(key);
+    return false;
+  }
+  return a.count >= MAX_TOTP_ATTEMPTS;
+}
+
+function registerTotpFail(key: string) {
+  const a = totpAttempts.get(key);
+  if (!a || Date.now() - a.first > TOTP_WINDOW_MS) totpAttempts.set(key, { count: 1, first: Date.now() });
+  else a.count++;
+}
 
 export async function POST(req: NextRequest) {
   const pending = await verifySession(req.cookies.get(PENDING_COOKIE)?.value);
@@ -35,6 +54,13 @@ export async function POST(req: NextRequest) {
 
   // ADIM 1: Microsoft Authenticator kodu
   if (body?.stage === "totp") {
+    const rateKey = `${getClientIp(req)}|${pending.uid}`;
+    if (tooManyTotp(rateKey)) {
+      return NextResponse.json(
+        { success: false, error: "Çok fazla hatalı doğrulama kodu. Lütfen 10 dakika sonra tekrar deneyin." },
+        { status: 429 }
+      );
+    }
     const sec = await getCloudSecuritySettingsAction();
     if (!sec?.twoFactorEnabled || !sec?.twoFactorSecret) {
       const token = await signSession({ ...pending, totpOk: true }, PENDING_MAX_AGE);
@@ -43,11 +69,13 @@ export async function POST(req: NextRequest) {
       return res;
     }
     if (!verifyTotp(sec.twoFactorSecret, String(body?.code || ""))) {
+      registerTotpFail(rateKey);
       return NextResponse.json(
         { success: false, error: "Geçersiz veya süresi dolmuş kod! Telefonunuzdaki güncel 6 haneli kodu giriniz." },
         { status: 401 }
       );
     }
+    totpAttempts.delete(rateKey);
     const token = await signSession({ ...pending, totpOk: true }, PENDING_MAX_AGE);
     const res = NextResponse.json({ success: true });
     res.cookies.set(PENDING_COOKIE, token, cookieOpts(PENDING_MAX_AGE));

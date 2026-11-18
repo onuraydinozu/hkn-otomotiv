@@ -55,6 +55,12 @@ export function setDeleteSecurityPin(newPin: string): boolean {
 export async function syncSecuritySettingsFromCloud(): Promise<void> {
   if (typeof window === "undefined") return;
   try {
+    const roleCookie = document.cookie
+      .split("; ")
+      .find((c) => c.startsWith("hkn_role="))
+      ?.split("=")[1];
+    if (roleCookie !== "admin") return;
+
     const res = await fetch("/api/cloud-sync?type=security_settings");
     if (!res.ok) return;
     const json = await res.json();

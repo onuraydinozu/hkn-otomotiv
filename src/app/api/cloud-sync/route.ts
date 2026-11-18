@@ -248,18 +248,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, data: newReq });
     }
 
-    if (type === "attendance" && action === "scan" && payload) {
-      const res = await processQRScan(
-        payload.deviceId || "",
-        payload.qrCode || "",
-        payload.photoBase64 || "",
-        payload.latitude ?? null,
-        payload.longitude ?? null,
-        payload.staffName || ""
-      );
-      return NextResponse.json(res);
-    }
-
     // ── GİRİŞ YAPILMIŞ OLMASI ZORUNLU EYLEMLER ──
     if (!session) {
       return NextResponse.json({ success: false, error: "Oturum açmanız gerekiyor" }, { status: 401 });
@@ -418,8 +406,12 @@ export async function POST(req: NextRequest) {
     }
 
     // ── STOK, CARİ, KASA VE DENETİM İŞLEMLERİ (OTURUMLU TÜM PERSONEL/YÖNETİCİ) ──
+    const requireAdmin = () =>
+      NextResponse.json({ success: false, error: "Bu işlem için yönetici yetkisi gerekli" }, { status: 403 });
+
     if (type === "parts") {
       if (action === "saveAll" && Array.isArray(payload)) {
+        if (session.role !== "admin") return requireAdmin();
         await saveCloudPartsAction(payload);
         return NextResponse.json({ success: true });
       }
@@ -428,6 +420,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && payload?.partId) {
+        if (session.role !== "admin") return requireAdmin();
         await deleteCloudPartAction(payload.partId);
         return NextResponse.json({ success: true });
       }
@@ -435,6 +428,7 @@ export async function POST(req: NextRequest) {
 
     if (type === "accounts") {
       if (action === "saveAll" && Array.isArray(payload)) {
+        if (session.role !== "admin") return requireAdmin();
         await saveCloudAccountsAction(payload);
         return NextResponse.json({ success: true });
       }
@@ -443,6 +437,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && payload?.accountId) {
+        if (session.role !== "admin") return requireAdmin();
         await deleteCloudAccountAction(payload.accountId);
         return NextResponse.json({ success: true });
       }
@@ -456,6 +451,20 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "attendance") {
+      if (action === "scan" && payload) {
+        const targetStaff =
+          session.role === "admin" && payload.staffName ? String(payload.staffName) : session.name;
+        const res = await processQRScan(
+          payload.deviceId || "",
+          payload.qrCode || "",
+          payload.photoBase64 || "",
+          payload.latitude ?? null,
+          payload.longitude ?? null,
+          targetStaff
+        );
+        return NextResponse.json(res);
+      }
+      if (session.role !== "admin") return requireAdmin();
       if (action === "syncAll" && Array.isArray(payload)) {
         const data = await syncAttendanceRecordsAction(payload);
         return NextResponse.json({ success: true, data });
@@ -485,6 +494,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true });
       }
       if (action === "saveAll" && Array.isArray(payload)) {
+        if (session.role !== "admin") return requireAdmin();
         await writeCloudJson("cash_movements_v2.json", payload);
         return NextResponse.json({ success: true });
       }
@@ -496,22 +506,26 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && (payload?.id || payload?.txId)) {
+        if (session.role !== "admin") return requireAdmin();
         const txId = payload?.id || payload?.txId;
         const accountId = payload?.accountId;
         await deleteCloudLedgerTransactionAction(accountId, txId);
         return NextResponse.json({ success: true });
       }
       if (action === "clear" && payload?.accountId) {
+        if (session.role !== "admin") return requireAdmin();
         await clearCloudLedgerTransactionsAction(payload.accountId);
         return NextResponse.json({ success: true });
       }
       if (action === "saveAll" && Array.isArray(payload)) {
+        if (session.role !== "admin") return requireAdmin();
         await writeCloudJson("ledger_transactions_v2.json", payload);
         return NextResponse.json({ success: true });
       }
     }
 
     if (type === "deleted_accounts") {
+      if (session.role !== "admin") return requireAdmin();
       if (action === "append" && payload) {
         await appendCloudDeletedAccountAction(payload);
         return NextResponse.json({ success: true });
@@ -529,10 +543,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
       if (action === "saveAll" && Array.isArray(payload)) {
+        if (session.role !== "admin") return requireAdmin();
         await saveCloudSubmittedAuditsAction(payload);
         return NextResponse.json({ success: true });
       }
       if (action === "clear") {
+        if (session.role !== "admin") return requireAdmin();
         await clearCloudSubmittedAuditsAction();
         return NextResponse.json({ success: true });
       }
