@@ -26,6 +26,7 @@ import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { exportToExcel, printDocument, printPartLabel } from "@/lib/export-utils";
+import { ExcelImportModal } from "@/components/inventory/excel-import-modal";
 import {
   Package,
   Search,
@@ -33,6 +34,7 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Download,
+  Upload,
   MapPin,
   X,
   CheckCircle2,
@@ -203,6 +205,7 @@ export default function AdminInventoryPage() {
   // Modallar
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedPart, setSelectedPart] = useState<PartWithInventory | null>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Dışa Aktarma (Excel & PDF) Filtre Modalı State'leri
@@ -761,6 +764,18 @@ export default function AdminInventoryPage() {
               <span>Excel İndir (.xlsx)</span>
             </Button>
 
+            {/* Excel İçe Aktar (.xlsx) */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsImportModalOpen(true)}
+              className="gap-2 text-xs font-semibold h-11 px-4 rounded-xl bg-emerald-50/80 hover:bg-emerald-100 border-emerald-200 text-emerald-800 shadow-sm transition-all active:scale-[0.98]"
+              title="Excel (.xlsx) dosyasından toplu fiyat ve stok güncelle"
+            >
+              <Upload className="w-4 h-4 text-emerald-600" />
+              <span>Excel İçe Aktar</span>
+            </Button>
+
             {/* PDF İndir / Yazdır */}
             <Button
               type="button"
@@ -1213,6 +1228,17 @@ export default function AdminInventoryPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {isImportModalOpen && (
+        <ExcelImportModal
+          parts={data}
+          onClose={() => setIsImportModalOpen(false)}
+          onApplied={(updatedParts, count) => {
+            setData(updatedParts);
+            showToast(`${count} parçanın fiyat/stok bilgisi Excel dosyasından başarıyla güncellendi!`);
+          }}
+        />
       )}
 
       {/* ------------------------------------------------------------- */}

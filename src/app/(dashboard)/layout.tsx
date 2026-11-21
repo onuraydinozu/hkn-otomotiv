@@ -154,6 +154,15 @@ const ALL_NAV_ITEMS: Array<{
     description: "Tüm parçalar, toplam stok, maliyet ve satış fiyatları",
   },
   {
+    title: "İade & Karantina",
+    href: "/admin/returns",
+    icon: RotateCcw,
+    permKey: "inventory" as keyof UserPermissions,
+    adminOnly: true,
+    keywords: ["iade", "karantina", "garanti", "arızalı", "arizali", "hasarlı", "tedarikçi iade", "müşteri iade", "return"],
+    description: "Parça iade, garanti, stok geri alım ve karantina takibi",
+  },
+  {
     title: "Depo Stok Sayımı",
     href: "/staff/audit",
     icon: EyeOff,
@@ -237,6 +246,11 @@ const MODULE_APPLE_STYLES: Record<string, { gradient: string; shadow: string; bo
     gradient: "from-sky-500 via-blue-600 to-cyan-600",
     shadow: "shadow-[0_4px_12px_rgba(14,165,233,0.28)]",
     border: "border-cyan-300/40",
+  },
+  "/admin/returns": {
+    gradient: "from-amber-500 via-orange-600 to-rose-600",
+    shadow: "shadow-[0_4px_12px_rgba(245,158,11,0.32)]",
+    border: "border-amber-300/40",
   },
   "/staff/audit": {
     gradient: "from-indigo-600 via-indigo-700 to-slate-800",
@@ -331,6 +345,7 @@ const NOVA_WORKSPACES: NovaWorkspace[] = [
     items: [
       { title: "Stok Listesi & Envanter", href: "/admin/inventory", icon: Package, permKey: "inventory" as keyof UserPermissions, description: "Tüm şubeler birleşik stok, maliyet ve satış fiyatı" },
       { title: "Kritik Stoklar (Sipariş)", href: "/admin/red-list", icon: Flame, permKey: "red_list" as keyof UserPermissions, description: "Kritik seviye altındaki parçalar ve tedarikçi siparişi" },
+      { title: "İade & Karantina", href: "/admin/returns", icon: RotateCcw, permKey: "inventory" as keyof UserPermissions, adminOnly: true, description: "Müşteri iade, garanti ve arızalı parça karantina takibi" },
     ],
   },
   {

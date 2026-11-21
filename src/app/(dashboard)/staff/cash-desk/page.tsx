@@ -19,7 +19,7 @@ import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import { getActiveUserName } from "@/lib/audit-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { exportToExcel, printDocument } from "@/lib/export-utils";
+import { exportToExcel, printDocument, shareDailySummaryWhatsApp } from "@/lib/export-utils";
 import {
   Wallet,
   Plus,
@@ -41,6 +41,7 @@ import {
   ShieldAlert,
   History,
   RotateCcw,
+  MessageSquare,
 } from "lucide-react";
 
 export default function StaffCashDeskPage() {
@@ -434,6 +435,31 @@ export default function StaffCashDeskPage() {
           >
             <Download className="w-4 h-4 text-emerald-600" />
             <span>Excel İndir (.xlsx)</span>
+          </Button>
+
+          <Button
+            type="button"
+            onClick={() => {
+              const incomeList = todayMovements.filter((m) => m.type === "ODEME_EKLE" && m.paymentType !== "ODEME");
+              const cashTotal = incomeList.filter((m) => !m.paymentMethod || m.paymentMethod === "NAKIT").reduce((s, m) => s + (Number(m.amount) || 0), 0);
+              const cardTotal = incomeList.filter((m) => m.paymentMethod === "KART").reduce((s, m) => s + (Number(m.amount) || 0), 0);
+              const transferTotal = incomeList.filter((m) => m.paymentMethod === "HAVALE").reduce((s, m) => s + (Number(m.amount) || 0), 0);
+              shareDailySummaryWhatsApp({
+                totalPayments: todayTotalPayments,
+                totalExpenses: todayTotalExpenses,
+                totalSupplierPayments: todaySupplierPayments,
+                netCash: todayNetCash,
+                transactionCount: todayMovements.length,
+                cashTotal,
+                cardTotal,
+                transferTotal,
+              });
+            }}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+            title="Bugünkü kasa özetini 0538 201 5058 WhatsApp numarasına gönder"
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>WhatsApp Gün Sonu</span>
           </Button>
 
           <Button

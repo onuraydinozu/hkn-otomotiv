@@ -487,6 +487,64 @@ export function shareRedListOrderWhatsApp(
 }
 
 /**
+ * Gün Sonu Kasa & Operasyon Özetini tek tıkla 0538 201 5058 WhatsApp numarasına gönderir.
+ */
+export function shareDailySummaryWhatsApp(summary: {
+    totalPayments: number;
+    totalExpenses: number;
+    totalSupplierPayments: number;
+    netCash: number;
+    transactionCount: number;
+    cashTotal?: number;
+    cardTotal?: number;
+    transferTotal?: number;
+    activeStaffNames?: string[];
+    criticalPartsCount?: number;
+}): void {
+    if (typeof window === "undefined") return;
+    const today = new Date().toLocaleDateString("tr-TR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: "Europe/Istanbul",
+    });
+    const nowTime = new Date().toLocaleTimeString("tr-TR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Europe/Istanbul",
+    });
+    const fmt = (n: number) => `${Math.round(n || 0).toLocaleString("tr-TR")} ₺`;
+
+    const lines = [
+        `*HKN OTOMOTİV — GÜN SONU KASA ÖZETİ*`,
+        `Tarih: ${today} • Saat: ${nowTime}`,
+        `────────────────────`,
+        `✅ *Bugünkü Tahsilatlar:* +${fmt(summary.totalPayments)}`,
+        ...(summary.cashTotal !== undefined || summary.cardTotal !== undefined
+            ? [
+                  `   • Nakit: ${fmt(summary.cashTotal || 0)} | Kart: ${fmt(summary.cardTotal || 0)} | Havale: ${fmt(summary.transferTotal || 0)}`,
+              ]
+            : []),
+        `🔻 *Dükkan Masrafları:* -${fmt(summary.totalExpenses)}`,
+        `🔻 *Tedarikçi Ödemeleri:* -${fmt(summary.totalSupplierPayments)}`,
+        `────────────────────`,
+        `💰 *NET GÜNLÜK KASA:* ${summary.netCash >= 0 ? "+" : ""}${fmt(summary.netCash)}`,
+        `🧾 *Toplam İşlem:* ${summary.transactionCount} Adet`,
+        ...(typeof summary.criticalPartsCount === "number"
+            ? [`🔥 *Kritik Stok (Kırmızı Liste):* ${summary.criticalPartsCount} Kalem`]
+            : []),
+        ...(summary.activeStaffNames && summary.activeStaffNames.length > 0
+            ? [`👥 *Aktif Personel:* ${summary.activeStaffNames.join(", ")}`]
+            : []),
+        `────────────────────`,
+        `HKN Otomotiv ERP Bilgi Sistemi`,
+    ];
+
+    const url = `https://wa.me/${DEFAULT_WHATSAPP_PHONE}?text=${encodeURIComponent(lines.join("\n"))}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
  * Termal etiket yazıcısı veya A4 için Parça & Raf QR/Barkod etiketi yazdırır (80mm x 50mm).
  */
 export function printPartLabel(part: {

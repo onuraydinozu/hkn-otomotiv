@@ -40,6 +40,10 @@ import {
   getCloudAdminLoginLogsAction,
   deleteCloudAdminLoginLogAction,
   clearCloudAdminLoginLogsAction,
+  getCloudReturnsAction,
+  appendCloudReturnAction,
+  updateCloudReturnStatusAction,
+  deleteCloudReturnAction,
 } from "@/app/actions/cloudStore";
 import {
   getMergedAttendanceRecords,
@@ -170,6 +174,11 @@ export async function GET(req: NextRequest) {
 
     if (type === "branch_stocks") {
       const data = await getCloudBranchStocksAction();
+      return NextResponse.json({ success: true, data });
+    }
+
+    if (type === "returns") {
+      const data = await getCloudReturnsAction();
       return NextResponse.json({ success: true, data });
     }
 
@@ -637,6 +646,23 @@ export async function POST(req: NextRequest) {
       if (action === "save" && payload) {
         const data = await saveCloudBranchStocksAction(payload);
         return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "returns") {
+      if (action === "append" && payload) {
+        const data = await appendCloudReturnAction(payload);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "updateStatus" && payload?.id && payload?.status) {
+        if (session.role !== "admin") return requireAdmin();
+        const data = await updateCloudReturnStatusAction(String(payload.id), payload.status);
+        return NextResponse.json({ success: true, data });
+      }
+      if (action === "delete" && payload?.id) {
+        if (session.role !== "admin") return requireAdmin();
+        await deleteCloudReturnAction(String(payload.id));
+        return NextResponse.json({ success: true });
       }
     }
 

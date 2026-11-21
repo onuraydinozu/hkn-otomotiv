@@ -1,0 +1,608 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  RotateCcw,
+  Plus,
+  ShieldAlert,
+  CheckCircle2,
+  PackageCheck,
+  Trash2,
+  X,
+  Search,
+  Printer,
+  Download,
+} from "lucide-react";
+import {
+  getPartsWithInventory,
+  getAccounts,
+  createCounterTransaction,
+  adjustAccountBalance,
+  AccountRecord,
+} from "@/lib/supabase/db-service";
+import { PartWithInventory } from "@/types/inventory";
+import { appendCustomLedgerTransaction } from "@/lib/account-ledger-service";
+import { getActiveUserName } from "@/lib/audit-service";
+import { exportToExcel, printDocument } from "@/lib/export-utils";
+import type { ReturnRecord } from "@/app/actions/cloudStore";
+
+export default function AdminReturnsPage() {
+  const [returns, setReturns] = useState<ReturnRecord[]>([]);
+  const [parts, setParts] = useState<PartWithInventory[]>([]);
+  const [accounts, setAccounts] = useState<AccountRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterCond, setFilterCond] = useState<"ALL" | "SAGLAM_STOGA" | "ARIZALI_KARANTINA">("ALL");
+  const [searchQ, setSearchQ] = useState("");
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Yeni İade Modal State
+  const [modalOpen, setModalOpen] = useState(false);
+  const [partSearch, setPartSearch] = useState("");
+  const [selectedPart, setSelectedPart] = useState<PartWithInventory | null>(null);
+  const [customPartName, setCustomPartName] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [unitPrice, setUnitPrice] = useState<number>(0);
+  const [accountId, setAccountId] = useState("");
+  const [condition, setCondition] = useState<"SAGLAM_STOGA" | "ARIZALI_KARANTINA">("SAGLAM_STOGA");
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [retRes, pList, aList] = await Promise.all([
+        fetch("/api/cloud-sync?type=returns", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        getPartsWithInventory(false).catch(() => []),
+        getAccounts(false).catch(() => []),
+      ]);
+      if (retRes?.success && Array.isArray(retRes.data)) {
+        setReturns(retRes.data);
+      }
+      setParts(Array.isArray(pList) ? pList : []);
+      setAccounts(Array.isArray(aList) ? aList : []);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const matchedParts = partSearch.trim()
+    ? parts
+        .filter((p) => {
+          const q = partSearch.trim().toLowerCase();
+          return (
+            (p.name || "").toLowerCase().includes(q) ||
+            (p.sku || p.hkn_sku || "").toLowerCase().includes(q) ||
+            (p.oem_number || "").toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 6)
+    : [];
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const partName = selectedPart?.name || customPartName.trim();
+    if (!partName || quantity <= 0) return;
+    setSubmitting(true);
+    try {
+      const totalAmount = Math.round(quantity * (Number(unitPrice) || 0) * 100) / 100;
+      const matchedAcc = accounts.find((a) => a.id === accountId);
+      const now = new Date();
+      const rec: ReturnRecord = {
+        id: `ret-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
+        partId: selectedPart?.id,
+        partName,
+        sku: selectedPart?.sku || selectedPart?.hkn_sku,
+        oem_number: selectedPart?.oem_number,
+        quantity,
+        unitPrice: Number(unitPrice) || 0,
+        totalAmount,
+        accountId: matchedAcc?.id,
+        accountName: matchedAcc?.name,
+        condition,
+        status: condition === "SAGLAM_STOGA" ? "STOGA_ALINDI" : "ACIK",
+        reason: reason.trim() || (condition === "SAGLAM_STOGA" ? "Müşteri iadesi (Sağlam)" : "Arızalı / Garanti iadesi"),
+        createdBy: getActiveUserName() || "Yönetici",
+        createdAt: now.toISOString(),
+      };
+
+      // 1. Buluta iade kaydını yaz
+      const apiRes = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "returns", action: "append", payload: rec }),
+      });
+      const apiJson = await apiRes.json().catch(() => null);
+      if (apiJson?.success && Array.isArray(apiJson.data)) {
+        setReturns(apiJson.data);
+      } else {
+        setReturns((prev) => [rec, ...prev]);
+      }
+
+      // 2. Sağlam ise stoğa otomatik geri ekle
+      if (condition === "SAGLAM_STOGA" && selectedPart) {
+        await createCounterTransaction({
+          part_id: selectedPart.id,
+          part_name: selectedPart.name,
+          sku: selectedPart.sku || selectedPart.hkn_sku,
+          oem_number: selectedPart.oem_number,
+          type: "RETURN_IN",
+          payment_method: "CARI",
+          quantity,
+          unit_price: Number(unitPrice) || 0,
+          total_price: totalAmount,
+          notes: `Sağlam İade Stoğa Alındı: ${rec.reason}`,
+        });
+      }
+
+      // 3. Cari seçildiyse ve tutar > 0 ise bakiyesinden otomatik düş
+      if (matchedAcc && totalAmount > 0) {
+        const resBal = await adjustAccountBalance(matchedAcc.id, -totalAmount);
+        appendCustomLedgerTransaction({
+          id: `led-ret-${now.getTime()}`,
+          accountId: matchedAcc.id,
+          date: now.toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
+          time: now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" }),
+          type: "BAKIYE_DUSUMU",
+          title: `Parça İadesi: ${partName} (${quantity} Adet)`,
+          description: rec.reason,
+          documentNo: rec.id.slice(-8).toUpperCase(),
+          debit: 0,
+          credit: totalAmount,
+          balanceAfter: resBal.newBalance,
+          paymentMethod: "CARI",
+          authorizedBy: rec.createdBy,
+        });
+      }
+
+      setModalOpen(false);
+      setSelectedPart(null);
+      setCustomPartName("");
+      setPartSearch("");
+      setQuantity(1);
+      setUnitPrice(0);
+      setAccountId("");
+      setReason("");
+      showToast(
+        condition === "SAGLAM_STOGA"
+          ? "İade kaydedildi ve sağlam parça stoğa geri eklendi."
+          : "Arızalı parça Karantina / Garanti listesine eklendi."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleStatusChange = async (id: string, status: ReturnRecord["status"]) => {
+    setReturns((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+    await fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "returns", action: "updateStatus", payload: { id, status } }),
+    }).catch(() => {});
+    showToast("İade durumu güncellendi.");
+  };
+
+  const handleDelete = async (id: string) => {
+    setReturns((prev) => prev.filter((r) => r.id !== id));
+    await fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "returns", action: "delete", payload: { id } }),
+    }).catch(() => {});
+    showToast("İade kaydı silindi.");
+  };
+
+  const filtered = returns.filter((r) => {
+    if (filterCond !== "ALL" && r.condition !== filterCond) return false;
+    if (!searchQ.trim()) return true;
+    const q = searchQ.toLowerCase();
+    return (
+      r.partName.toLowerCase().includes(q) ||
+      (r.sku || "").toLowerCase().includes(q) ||
+      (r.oem_number || "").toLowerCase().includes(q) ||
+      (r.accountName || "").toLowerCase().includes(q) ||
+      r.reason.toLowerCase().includes(q)
+    );
+  });
+
+  const healthyCount = returns.filter((r) => r.condition === "SAGLAM_STOGA").length;
+  const quarantineCount = returns.filter((r) => r.condition === "ARIZALI_KARANTINA" && r.status === "ACIK").length;
+  const totalReturnValue = returns.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0);
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6 pb-12">
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span className="text-xs font-semibold">{toast}</span>
+        </div>
+      )}
+
+      {/* Başlık */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold mb-2">
+            <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+            <span>İADE, GARANTİ & KARANTİNA TAKİBİ</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
+            Parça İade & Karantina Yönetimi
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Sağlam iadeleri stoğa ve cari bakiyeye otomatik işleyin; arızalı/garantili parçaları karantinada takip edin.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() =>
+              printDocument({
+                title: "Parça İade ve Karantina Raporu",
+                subtitle: "HKN Otomotiv Garanti & İade Birimi",
+                badge: "İADE RAPORU",
+                summaryCards: [
+                  { label: "Toplam İade", value: `${returns.length} Kayıt`, color: "#3b82f6" },
+                  { label: "Stoğa Alınan", value: `${healthyCount} Adet`, color: "#10b981" },
+                  { label: "Aktif Karantina", value: `${quarantineCount} Adet`, color: "#ef4444" },
+                  { label: "Toplam Tutar", value: `${totalReturnValue.toLocaleString("tr-TR")} ₺`, color: "#f59e0b" },
+                ],
+                headers: ["Tarih", "Parça", "Adet", "Tutar", "Cari", "Durum", "Sebep"],
+                rows: filtered.map((r) => [
+                  new Date(r.createdAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" }),
+                  `${r.partName}${r.sku ? ` (${r.sku})` : ""}`,
+                  r.quantity,
+                  `${r.totalAmount.toLocaleString("tr-TR")} ₺`,
+                  r.accountName || "-",
+                  r.condition === "SAGLAM_STOGA" ? "Stoğa Alındı" : r.status === "TEDARIKCIYE_IADE" ? "Tedarikçiye İade" : "Karantinada",
+                  r.reason,
+                ]),
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs"
+          >
+            <Printer className="w-4 h-4 text-indigo-600" />
+            <span>PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              exportToExcel({
+                filename: `HKN_Iade_Karantina_${new Date().toISOString().slice(0, 10)}.xlsx`,
+                sheetName: "İade & Karantina",
+                headers: ["Tarih", "Parça", "SKU", "OEM", "Adet", "Birim Fiyat", "Toplam", "Cari", "Tür", "Durum", "Sebep"],
+                rows: filtered.map((r) => [
+                  new Date(r.createdAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" }),
+                  r.partName,
+                  r.sku || "-",
+                  r.oem_number || "-",
+                  r.quantity,
+                  r.unitPrice,
+                  r.totalAmount,
+                  r.accountName || "-",
+                  r.condition === "SAGLAM_STOGA" ? "Sağlam (Stoğa)" : "Arızalı (Karantina)",
+                  r.status,
+                  r.reason,
+                ]),
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-md"
+          >
+            <Plus className="w-4 h-4 text-orange-400" />
+            <span>Yeni İade Kaydı</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Özet Kartlar */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">Sağlam (Stoğa Alınan)</span>
+            <div className="text-2xl font-black text-emerald-700 font-mono mt-1">{healthyCount} Kayıt</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200">
+            <PackageCheck className="w-6 h-6" />
+          </div>
+        </div>
+
+        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">Aktif Karantina / Garanti</span>
+            <div className="text-2xl font-black text-rose-600 font-mono mt-1">{quarantineCount} Bekleyen</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+        </div>
+
+        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">Toplam İade Tutarı</span>
+            <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+              {totalReturnValue.toLocaleString("tr-TR")} ₺
+            </div>
+          </div>
+          <div className="p-3 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200">
+            <RotateCcw className="w-6 h-6" />
+          </div>
+        </div>
+      </div>
+
+      {/* Filtre ve Arama */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="Parça, SKU, OEM, cari veya sebep ara..."
+            className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none focus:border-orange-500"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          {[
+            { id: "ALL", label: "Tümü" },
+            { id: "SAGLAM_STOGA", label: "Sağlam (Stok)" },
+            { id: "ARIZALI_KARANTINA", label: "Arızalı (Karantina)" },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilterCond(f.id as any)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
+                filterCond === f.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Liste */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-x-auto">
+        {loading ? (
+          <div className="p-10 text-center text-xs text-slate-400">Yükleniyor...</div>
+        ) : filtered.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-400">Kayıtlı iade bulunmuyor.</div>
+        ) : (
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
+              <tr>
+                <th className="py-3 px-4">Tarih</th>
+                <th className="py-3 px-4">Parça</th>
+                <th className="py-3 px-4">Adet / Tutar</th>
+                <th className="py-3 px-4">Cari</th>
+                <th className="py-3 px-4">Durum</th>
+                <th className="py-3 px-4 text-right">İşlem</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.map((r) => (
+                <tr key={r.id} className="hover:bg-slate-50/60">
+                  <td className="py-3 px-4 font-mono text-slate-500">
+                    {new Date(r.createdAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })}
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="font-bold text-slate-900">{r.partName}</div>
+                    <div className="text-[10.5px] text-slate-400">
+                      {r.sku || "-"} • {r.reason}
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 font-mono">
+                    <div className="font-bold text-slate-900">{r.quantity} Adet</div>
+                    <div className="text-[11px] text-rose-600 font-bold">{r.totalAmount.toLocaleString("tr-TR")} ₺</div>
+                  </td>
+                  <td className="py-3 px-4 font-medium text-slate-700">{r.accountName || "—"}</td>
+                  <td className="py-3 px-4">
+                    {r.condition === "SAGLAM_STOGA" ? (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold">
+                        Stoğa Geri Alındı
+                      </span>
+                    ) : r.status === "TEDARIKCIYE_IADE" ? (
+                      <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10.5px] font-bold">
+                        Tedarikçiye Gönderildi
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10.5px] font-bold">
+                        Karantinada (Arızalı)
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      {r.condition === "ARIZALI_KARANTINA" && r.status === "ACIK" && (
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(r.id, "TEDARIKCIYE_IADE")}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold"
+                        >
+                          Tedarikçiye İade Et
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(r.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="Kaydı Sil"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Yeni İade Modalı */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-black text-slate-900">Yeni Parça İade / Garanti Kaydı</h2>
+              <button type="button" onClick={() => setModalOpen(false)} className="p-1.5 rounded-full text-slate-400 hover:bg-slate-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-600 uppercase">Parça Seç (Stoktan Ara)</label>
+              <input
+                type="text"
+                value={partSearch}
+                onChange={(e) => {
+                  setPartSearch(e.target.value);
+                  setSelectedPart(null);
+                  setCustomPartName(e.target.value);
+                }}
+                placeholder="Parça adı, SKU veya OEM yazın..."
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold outline-none focus:border-orange-500"
+                required
+              />
+              {matchedParts.length > 0 && !selectedPart && (
+                <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-40 overflow-y-auto bg-white">
+                  {matchedParts.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPart(p);
+                        setPartSearch(p.name);
+                        setCustomPartName(p.name);
+                        setUnitPrice(Number(p.sale_price ?? p.sale_price_try ?? 0));
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-orange-50 text-xs flex items-center justify-between"
+                    >
+                      <span className="font-bold text-slate-800 truncate">{p.name}</span>
+                      <span className="font-mono text-[10px] text-slate-500">{p.sku || p.hkn_sku}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-600 uppercase">Adet</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={quantity}
+                  onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-600 uppercase">Birim Fiyat (₺)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={unitPrice}
+                  onChange={(e) => setUnitPrice(Number(e.target.value) || 0)}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-600 uppercase">İade Eden Cari (İsteğe Bağlı — Bakiyeden Düşer)</label>
+              <select
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold"
+              >
+                <option value="">Cari Seçilmedi (Sadece Stok/Karantina)</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({Number(a.balance).toLocaleString("tr-TR")} ₺)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-600 uppercase">Parça Durumu</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCondition("SAGLAM_STOGA")}
+                  className={`p-3 rounded-xl border text-xs font-bold text-left transition ${
+                    condition === "SAGLAM_STOGA"
+                      ? "bg-emerald-50 border-emerald-500 text-emerald-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600"
+                  }`}
+                >
+                  ✅ Sağlam (Stoğa Geri Al)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCondition("ARIZALI_KARANTINA")}
+                  className={`p-3 rounded-xl border text-xs font-bold text-left transition ${
+                    condition === "ARIZALI_KARANTINA"
+                      ? "bg-rose-50 border-rose-500 text-rose-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600"
+                  }`}
+                >
+                  ⚠️ Arızalı (Karantina)
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-600 uppercase">İade / Arıza Sebebi</label>
+              <input
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Örn: Yanlış şasi, kutu açılmamış veya montajda arızalı çıktı..."
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-50"
+            >
+              {submitting ? "Kaydediliyor..." : "İadeyi Kaydet"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

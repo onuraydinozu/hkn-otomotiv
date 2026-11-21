@@ -786,3 +786,71 @@ export async function clearCloudAdminLoginLogsAction(): Promise<boolean> {
     return false;
   }
 }
+
+// ─── 11. PARÇA İADE & KARANTİNA / GARANTİ KAYITLARI (CLOUD KV) ──────────────
+const RETURNS_CLOUD_KEY = "returns_v1.json";
+
+export interface ReturnRecord {
+  id: string;
+  partId?: string;
+  partName: string;
+  sku?: string;
+  oem_number?: string;
+  quantity: number;
+  unitPrice: number;
+  totalAmount: number;
+  accountId?: string;
+  accountName?: string;
+  condition: "SAGLAM_STOGA" | "ARIZALI_KARANTINA";
+  status: "ACIK" | "STOGA_ALINDI" | "TEDARIKCIYE_IADE";
+  reason: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export async function getCloudReturnsAction(): Promise<ReturnRecord[]> {
+  try {
+    const list = await readCloudJson<ReturnRecord[]>(RETURNS_CLOUD_KEY, []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function appendCloudReturnAction(rec: ReturnRecord): Promise<ReturnRecord[]> {
+  try {
+    const current = await getCloudReturnsAction();
+    const next = [rec, ...current.filter((r) => r.id !== rec.id)].slice(0, 500);
+    await writeCloudJson(RETURNS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return [rec];
+  }
+}
+
+export async function updateCloudReturnStatusAction(
+  id: string,
+  status: ReturnRecord["status"]
+): Promise<ReturnRecord[]> {
+  try {
+    const current = await getCloudReturnsAction();
+    const next = current.map((r) => (r.id === id ? { ...r, status } : r));
+    await writeCloudJson(RETURNS_CLOUD_KEY, next);
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteCloudReturnAction(id: string): Promise<boolean> {
+  try {
+    const current = await getCloudReturnsAction();
+    await writeCloudJson(
+      RETURNS_CLOUD_KEY,
+      current.filter((r) => r.id !== id)
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
