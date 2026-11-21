@@ -22,7 +22,8 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/icon") ||
     path.startsWith("/apple-icon") ||
     path === "/manifest.webmanifest" ||
-    path === "/favicon.ico"
+    path === "/favicon.ico" ||
+    path === "/sw.js"
   ) {
     return NextResponse.next({ request });
   }

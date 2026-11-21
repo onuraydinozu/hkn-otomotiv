@@ -47,6 +47,7 @@ import {
   getReturnPortalSettingsAction,
   saveReturnPortalSettingsAction,
 } from "@/app/actions/cloudStore";
+import { sendPushToCustomer } from "@/lib/push-service";
 import {
   getMergedAttendanceRecords,
   syncAttendanceRecordsAction,
@@ -678,6 +679,34 @@ export async function POST(req: NextRequest) {
           adminNote: payload.adminNote,
           condition: payload.condition,
         });
+
+        // Müşteri cihazına otomatik anlık mobil bildirim gönder
+        const updated = Array.isArray(data)
+          ? data.find((r) => r.id === String(payload.id))
+          : null;
+        if (updated && (updated.trackingCode || updated.customerPhone)) {
+          const statusMap: Record<string, string> = {
+            TALEP_ALINDI: "Talep Alındı",
+            INCELENIYOR: "İnceleniyor",
+            ONAYLANDI: "Onaylandı",
+            STOGA_ALINDI: "Onaylandı & Stoğa Alındı",
+            ACIK: "Garanti / Karantina İncelemesinde",
+            TEDARIKCIYE_IADE: "Tedarikçiye / Garantiye Gönderildi",
+            REDDEDILDI: "Talep Reddedildi",
+          };
+          const code = updated.trackingCode || updated.id.slice(-8).toUpperCase();
+          const stLabel = statusMap[updated.status] || updated.status;
+          sendPushToCustomer(
+            { trackingCode: updated.trackingCode, phone: updated.customerPhone },
+            {
+              title: `HKN Otomotiv — ${code}`,
+              body: `Durum: ${stLabel}${updated.adminNote ? ` • ${updated.adminNote}` : ""}`,
+              url: `/iade?code=${encodeURIComponent(code)}`,
+              tag: `return-status-${code}`,
+            }
+          ).catch(() => {});
+        }
+
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && payload?.id) {

@@ -19,7 +19,10 @@ import {
   Upload,
   Lock,
   Sparkles,
+  Bell,
+  BellRing,
 } from "lucide-react";
+import { subscribeToPushNotifications } from "@/lib/push-client";
 
 interface PortalSettings {
   portalEnabled: boolean;
@@ -162,8 +165,16 @@ export default function CustomerReturnPortalPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
-  const [createdResult, setCreatedResult] = useState<{ trackingCode: string; partName: string } | null>(null);
+  const [createdResult, setCreatedResult] = useState<{
+    trackingCode: string;
+    partName: string;
+    phone?: string;
+  } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  // Mobil Push Bildirim State
+  const [pushLoading, setPushLoading] = useState(false);
+  const [pushStatus, setPushStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Tracking state
   const [trackQuery, setTrackQuery] = useState("");
@@ -175,12 +186,19 @@ export default function CustomerReturnPortalPage() {
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
 
   useEffect(() => {
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const urlCode = params?.get("code")?.trim() || "";
+
     fetch("/api/public/returns?mode=settings", { cache: "no-store" })
       .then((r) => r.json())
       .then((res) => {
         if (res?.success && res.settings) {
           setSettings(res.settings);
-          if (!res.settings.allowReturnRequest && res.settings.allowTracking) {
+          if (urlCode && res.settings.allowTracking) {
+            setTrackQuery(urlCode);
+            setActiveTab("track");
+            void handleTrackSearch(undefined, urlCode);
+          } else if (!res.settings.allowReturnRequest && res.settings.allowTracking) {
             setActiveTab("track");
           }
         } else {
@@ -190,6 +208,11 @@ export default function CustomerReturnPortalPage() {
             allowPhotoUpload: true,
             allowTracking: true,
           });
+          if (urlCode) {
+            setTrackQuery(urlCode);
+            setActiveTab("track");
+            void handleTrackSearch(undefined, urlCode);
+          }
         }
       })
       .catch(() => {
@@ -201,7 +224,23 @@ export default function CustomerReturnPortalPage() {
         });
       })
       .finally(() => setLoadingSettings(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleEnablePush = async (code?: string, phone?: string) => {
+    setPushLoading(true);
+    setPushStatus(null);
+    try {
+      const res = await subscribeToPushNotifications({
+        role: "customer",
+        trackingCode: code,
+        phone,
+      });
+      setPushStatus(res);
+    } finally {
+      setPushLoading(false);
+    }
+  };
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -252,7 +291,8 @@ export default function CustomerReturnPortalPage() {
         setFormError(data?.error || "Talep gönderilemedi.");
         return;
       }
-      setCreatedResult({ trackingCode: data.trackingCode, partName });
+      setCreatedResult({ trackingCode: data.trackingCode, partName, phone: customerPhone });
+      setPushStatus(null);
       setPartName("");
       setSku("");
       setInvoiceNo("");
@@ -459,6 +499,40 @@ export default function CustomerReturnPortalPage() {
                           )}
                         </button>
                       </div>
+                    </div>
+
+                    {/* Mobil Bildirim Abonelik Kutusu */}
+                    <div className="max-w-md mx-auto p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-2.5">
+                      <div className="flex items-center justify-center gap-2 text-xs font-black text-indigo-900">
+                        <BellRing className="w-4 h-4 text-indigo-600" />
+                        <span>İade Durumu Değişince Telefonunuza Bildirim Gelsin</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={pushLoading}
+                        onClick={() =>
+                          handleEnablePush(createdResult.trackingCode, createdResult.phone)
+                        }
+                        className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                      >
+                        <Bell className="w-4 h-4" />
+                        <span>
+                          {pushLoading
+                            ? "Bildirim İzni İsteniyor..."
+                            : pushStatus?.ok
+                            ? "Mobil Bildirim Aktif ✓"
+                            : "Mobil Bildirimleri Aç (Ücretsiz)"}
+                        </span>
+                      </button>
+                      {pushStatus && (
+                        <div
+                          className={`text-[11px] font-bold ${
+                            pushStatus.ok ? "text-emerald-700" : "text-rose-700"
+                          }`}
+                        >
+                          {pushStatus.message}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -901,19 +975,39 @@ export default function CustomerReturnPortalPage() {
                                 </div>
                               )}
 
-                              <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
                                 <span className="text-[11px] text-slate-500">
                                   Neden: <strong className="text-slate-700">{item.reason}</strong>
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => openWhatsAppSupport(item.trackingCode, item.partName)}
-                                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
-                                >
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  <span>WhatsApp Destek</span>
-                                </button>
+                                <div className="flex items-center gap-3">
+                                  <button
+                                    type="button"
+                                    disabled={pushLoading}
+                                    onClick={() => handleEnablePush(item.trackingCode)}
+                                    className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline"
+                                  >
+                                    <Bell className="w-3.5 h-3.5" />
+                                    <span>Bildirim Aç</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openWhatsAppSupport(item.trackingCode, item.partName)}
+                                    className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    <span>WhatsApp Destek</span>
+                                  </button>
+                                </div>
                               </div>
+                              {pushStatus && (
+                                <div
+                                  className={`text-[11px] font-bold ${
+                                    pushStatus.ok ? "text-emerald-700" : "text-rose-700"
+                                  }`}
+                                >
+                                  {pushStatus.message}
+                                </div>
+                              )}
                             </div>
                           );
                         })}

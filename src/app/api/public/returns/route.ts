@@ -5,6 +5,7 @@ import {
   appendCloudReturnAction,
   ReturnRecord,
 } from "@/app/actions/cloudStore";
+import { sendPushToAdmins } from "@/lib/push-service";
 
 // Basit bellek içi rate-limit (IP başına dakikada 15 istek)
 const rateMap = new Map<string, { count: number; resetAt: number }>();
@@ -210,6 +211,14 @@ export async function POST(request: NextRequest) {
     };
 
     await appendCloudReturnAction(record);
+
+    // Yönetici cihazlarına anlık mobil/tarayıcı push bildirimi gönder (hata olursa talebi engelleme)
+    sendPushToAdmins({
+      title: "Yeni Müşteri İade Talebi!",
+      body: `${customerName} • ${partName} (${quantity} Adet) — Kod: ${trackingCode}`,
+      url: "/admin/returns",
+      tag: `new-return-${trackingCode}`,
+    }).catch(() => {});
 
     return NextResponse.json({
       success: true,

@@ -20,7 +20,10 @@ import {
   MessageSquare,
   Eye,
   Inbox,
+  Bell,
+  Smartphone,
 } from "lucide-react";
+import { subscribeToPushNotifications } from "@/lib/push-client";
 import {
   getPartsWithInventory,
   getAccounts,
@@ -53,6 +56,8 @@ export default function AdminReturnsPage() {
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [copiedPortalUrl, setCopiedPortalUrl] = useState(false);
+  const [adminPushLoading, setAdminPushLoading] = useState(false);
+  const [adminPushEnabled, setAdminPushEnabled] = useState(false);
 
   // Müşteri Talebi İnceleme & Yanıt Modalı
   const [reviewTarget, setReviewTarget] = useState<ReturnRecord | null>(null);
@@ -175,6 +180,36 @@ export default function AdminReturnsPage() {
     } finally {
       setSavingReview(false);
     }
+  };
+
+  const handleEnableAdminPush = async () => {
+    setAdminPushLoading(true);
+    try {
+      const res = await subscribeToPushNotifications({ role: "admin" });
+      if (res.ok) setAdminPushEnabled(true);
+      showToast(res.message);
+    } finally {
+      setAdminPushLoading(false);
+    }
+  };
+
+  const openCustomerSms = (rec: ReturnRecord) => {
+    const digits = (rec.customerPhone || "").replace(/\D/g, "");
+    const phone = digits.length >= 10 ? `0${digits.slice(-10)}` : "";
+    const statusLabels: Record<ReturnRecord["status"], string> = {
+      TALEP_ALINDI: "Talep Alindi",
+      INCELENIYOR: "Inceleniyor",
+      ONAYLANDI: "Onaylandi",
+      STOGA_ALINDI: "Onaylandi & Stoga Alindi",
+      ACIK: "Garanti / Karantina Incelemesinde",
+      TEDARIKCIYE_IADE: "Tedarikciye / Garantiye Gonderildi",
+      REDDEDILDI: "Reddedildi",
+    };
+    const code = rec.trackingCode || rec.id.slice(-8).toUpperCase();
+    const msg = `HKN OTOMOTIV: ${code} nolu iade talebinizin durumu "${statusLabels[rec.status] || rec.status}" olarak guncellendi.${
+      rec.adminNote ? ` Not: ${rec.adminNote}` : ""
+    } Takip: https://hknotomotiv.shop/iade?code=${code}`;
+    window.location.href = `sms:${phone}?&body=${encodeURIComponent(msg)}`;
   };
 
   const notifyCustomerWhatsApp = (rec: ReturnRecord) => {
@@ -486,6 +521,26 @@ export default function AdminReturnsPage() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              disabled={adminPushLoading}
+              onClick={handleEnableAdminPush}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                adminPushEnabled
+                  ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-300"
+                  : "bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-400/40 text-indigo-200"
+              }`}
+              title="Yeni müşteri iadesi geldiğinde bu cihaza anlık mobil bildirim gönderilsin"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>
+                {adminPushLoading
+                  ? "Açılıyor..."
+                  : adminPushEnabled
+                  ? "Mobil Bildirim Aktif ✓"
+                  : "Yönetici Bildirimini Aç"}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1060,13 +1115,28 @@ export default function AdminReturnsPage() {
               <button
                 type="button"
                 onClick={() =>
+                  openCustomerSms({
+                    ...reviewTarget,
+                    status: reviewStatus,
+                    adminNote: reviewNote.trim(),
+                  })
+                }
+                className="px-3.5 py-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                title="Telefondan hazır SMS ile gönder"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>SMS</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
                   notifyCustomerWhatsApp({
                     ...reviewTarget,
                     status: reviewStatus,
                     adminNote: reviewNote.trim(),
                   })
                 }
-                className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                className="px-3.5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <MessageSquare className="w-4 h-4" />
                 <span>WhatsApp</span>
