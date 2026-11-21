@@ -48,11 +48,12 @@ export default function AdminDashboardPage() {
   const [cashMovements, setCashMovements] = useState<CashMovement[]>([]);
   const [attendance, setAttendance] = useState<AttendanceMini[]>([]);
   const [transactions, setTransactions] = useState<TransactionHistoryItem[]>([]);
+  const [pendingCustomerReturns, setPendingCustomerReturns] = useState<number>(0);
 
   const loadAll = async (force = false) => {
     if (force) setRefreshing(true);
     try {
-      const [pList, aList, cList, attRes, txList] = await Promise.all([
+      const [pList, aList, cList, attRes, txList, retRes] = await Promise.all([
         getPartsWithInventory(force).catch(() => []),
         getAccounts(force).catch(() => []),
         syncCashMovementsFromCloud().catch(() => getCashMovements()),
@@ -60,6 +61,9 @@ export default function AdminDashboardPage() {
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
         getTransactionHistory(500).catch(() => []),
+        fetch("/api/cloud-sync?type=returns", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
       setParts(Array.isArray(pList) ? pList : []);
       setAccounts(Array.isArray(aList) ? aList : []);
@@ -67,6 +71,14 @@ export default function AdminDashboardPage() {
       setTransactions(Array.isArray(txList) ? txList : []);
       if (attRes?.success && Array.isArray(attRes.data)) {
         setAttendance(attRes.data);
+      }
+      if (retRes?.success && Array.isArray(retRes.data)) {
+        const pending = retRes.data.filter(
+          (r: any) =>
+            r?.source === "CUSTOMER_PORTAL" &&
+            (r.status === "TALEP_ALINDI" || r.status === "INCELENIYOR")
+        ).length;
+        setPendingCustomerReturns(pending);
       }
     } finally {
       setLoading(false);
@@ -246,6 +258,32 @@ export default function AdminDashboardPage() {
           </button>
         </div>
       </div>
+
+      {/* BEKLEYEN MÜŞTERİ İADE TALEBİ BİLDİRİMİ */}
+      {pendingCustomerReturns > 0 && (
+        <Link
+          href="/admin/returns"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 text-white shadow-md hover:brightness-105 transition"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center font-black text-lg">
+              {pendingCustomerReturns}
+            </div>
+            <div>
+              <div className="text-sm font-black">
+                Müşteri İade Portalından {pendingCustomerReturns} Yeni İade Talebi Bekliyor!
+              </div>
+              <div className="text-xs text-white/90">
+                Yüklenen görselleri incelemek, onaylamak veya müşteriye yanıt yazmak için tıklayın.
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white text-orange-700 text-xs font-black self-start sm:self-auto">
+            <span>Talepleri Yönet</span>
+            <ChevronRight className="w-4 h-4" />
+          </span>
+        </Link>
+      )}
 
       {/* 4 ANA KPI KARTI */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

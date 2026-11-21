@@ -44,6 +44,8 @@ import {
   appendCloudReturnAction,
   updateCloudReturnStatusAction,
   deleteCloudReturnAction,
+  getReturnPortalSettingsAction,
+  saveReturnPortalSettingsAction,
 } from "@/app/actions/cloudStore";
 import {
   getMergedAttendanceRecords,
@@ -179,6 +181,11 @@ export async function GET(req: NextRequest) {
 
     if (type === "returns") {
       const data = await getCloudReturnsAction();
+      return NextResponse.json({ success: true, data });
+    }
+
+    if (type === "return_portal_settings") {
+      const data = await getReturnPortalSettingsAction();
       return NextResponse.json({ success: true, data });
     }
 
@@ -649,6 +656,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (type === "return_portal_settings") {
+      if (action === "save" && payload) {
+        if (session.role !== "admin") return requireAdmin();
+        const data = await saveReturnPortalSettingsAction({
+          ...payload,
+          updatedBy: session.name || session.email,
+        });
+        return NextResponse.json({ success: true, data });
+      }
+    }
+
     if (type === "returns") {
       if (action === "append" && payload) {
         const data = await appendCloudReturnAction(payload);
@@ -656,7 +674,10 @@ export async function POST(req: NextRequest) {
       }
       if (action === "updateStatus" && payload?.id && payload?.status) {
         if (session.role !== "admin") return requireAdmin();
-        const data = await updateCloudReturnStatusAction(String(payload.id), payload.status);
+        const data = await updateCloudReturnStatusAction(String(payload.id), payload.status, {
+          adminNote: payload.adminNote,
+          condition: payload.condition,
+        });
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && payload?.id) {

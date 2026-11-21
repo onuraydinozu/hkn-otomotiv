@@ -789,23 +789,101 @@ export async function clearCloudAdminLoginLogsAction(): Promise<boolean> {
 
 // ─── 11. PARÇA İADE & KARANTİNA / GARANTİ KAYITLARI (CLOUD KV) ──────────────
 const RETURNS_CLOUD_KEY = "returns_v1.json";
+const RETURN_PORTAL_SETTINGS_KEY = "return_portal_settings_v1.json";
+
+export interface ReturnPortalSettings {
+  portalEnabled: boolean;
+  allowReturnRequest: boolean;
+  allowPhotoUpload: boolean;
+  allowTracking: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+const DEFAULT_RETURN_PORTAL_SETTINGS: ReturnPortalSettings = {
+  portalEnabled: true,
+  allowReturnRequest: true,
+  allowPhotoUpload: true,
+  allowTracking: true,
+};
 
 export interface ReturnRecord {
   id: string;
+  trackingCode?: string;
+  source?: "INTERNAL" | "CUSTOMER_PORTAL";
   partId?: string;
   partName: string;
   sku?: string;
   oem_number?: string;
+  invoiceNo?: string;
   quantity: number;
   unitPrice: number;
   totalAmount: number;
   accountId?: string;
   accountName?: string;
+  customerName?: string;
+  customerPhone?: string;
   condition: "SAGLAM_STOGA" | "ARIZALI_KARANTINA";
-  status: "ACIK" | "STOGA_ALINDI" | "TEDARIKCIYE_IADE";
+  status:
+    | "TALEP_ALINDI"
+    | "INCELENIYOR"
+    | "ONAYLANDI"
+    | "REDDEDILDI"
+    | "ACIK"
+    | "STOGA_ALINDI"
+    | "TEDARIKCIYE_IADE";
   reason: string;
+  adminNote?: string;
+  photos?: string[]; // Sıkıştırılmış data:image/jpeg;base64,... (max 3)
   createdBy?: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export async function getReturnPortalSettingsAction(): Promise<ReturnPortalSettings> {
+  try {
+    const saved = await readCloudJson<Partial<ReturnPortalSettings>>(
+      RETURN_PORTAL_SETTINGS_KEY,
+      {}
+    );
+    return {
+      portalEnabled:
+        typeof saved?.portalEnabled === "boolean"
+          ? saved.portalEnabled
+          : DEFAULT_RETURN_PORTAL_SETTINGS.portalEnabled,
+      allowReturnRequest:
+        typeof saved?.allowReturnRequest === "boolean"
+          ? saved.allowReturnRequest
+          : DEFAULT_RETURN_PORTAL_SETTINGS.allowReturnRequest,
+      allowPhotoUpload:
+        typeof saved?.allowPhotoUpload === "boolean"
+          ? saved.allowPhotoUpload
+          : DEFAULT_RETURN_PORTAL_SETTINGS.allowPhotoUpload,
+      allowTracking:
+        typeof saved?.allowTracking === "boolean"
+          ? saved.allowTracking
+          : DEFAULT_RETURN_PORTAL_SETTINGS.allowTracking,
+      updatedAt: saved?.updatedAt,
+      updatedBy: saved?.updatedBy,
+    };
+  } catch {
+    return { ...DEFAULT_RETURN_PORTAL_SETTINGS };
+  }
+}
+
+export async function saveReturnPortalSettingsAction(
+  settings: ReturnPortalSettings
+): Promise<ReturnPortalSettings> {
+  const clean: ReturnPortalSettings = {
+    portalEnabled: Boolean(settings.portalEnabled),
+    allowReturnRequest: Boolean(settings.allowReturnRequest),
+    allowPhotoUpload: Boolean(settings.allowPhotoUpload),
+    allowTracking: Boolean(settings.allowTracking),
+    updatedAt: new Date().toISOString(),
+    updatedBy: settings.updatedBy,
+  };
+  await writeCloudJson(RETURN_PORTAL_SETTINGS_KEY, clean);
+  return clean;
 }
 
 export async function getCloudReturnsAction(): Promise<ReturnRecord[]> {
@@ -830,11 +908,22 @@ export async function appendCloudReturnAction(rec: ReturnRecord): Promise<Return
 
 export async function updateCloudReturnStatusAction(
   id: string,
-  status: ReturnRecord["status"]
+  status: ReturnRecord["status"],
+  patch?: { adminNote?: string; condition?: ReturnRecord["condition"] }
 ): Promise<ReturnRecord[]> {
   try {
     const current = await getCloudReturnsAction();
-    const next = current.map((r) => (r.id === id ? { ...r, status } : r));
+    const next = current.map((r) =>
+      r.id === id
+        ? {
+            ...r,
+            status,
+            ...(patch?.adminNote !== undefined ? { adminNote: patch.adminNote } : {}),
+            ...(patch?.condition !== undefined ? { condition: patch.condition } : {}),
+            updatedAt: new Date().toISOString(),
+          }
+        : r
+    );
     await writeCloudJson(RETURNS_CLOUD_KEY, next);
     return next;
   } catch {

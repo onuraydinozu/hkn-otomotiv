@@ -968,8 +968,8 @@ export default function LoginPage() {
                     </p>
                   </div>
 
-                  {/* Yeni Hesap Açma Talebi İlet Linki */}
-                  <div className="pt-4 mt-2 border-t border-slate-200/80 text-center">
+                  {/* Yeni Hesap Açma Talebi İlet & Müşteri İade Portalı Linkleri */}
+                  <div className="pt-4 mt-2 border-t border-slate-200/80 text-center space-y-2.5">
                     <p className="text-xs text-slate-500 font-medium">
                       Hesabınız yok mu?{" "}
                       <Link
@@ -980,6 +980,14 @@ export default function LoginPage() {
                         <span>Yeni Hesap Açma Talebi İlet</span>
                       </Link>
                     </p>
+                    <div>
+                      <Link
+                        href="/musteri-iade"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-[#FF5400] border border-slate-200 hover:border-orange-200 text-xs font-bold transition"
+                      >
+                        <span>Müşteri İade &amp; Takip Portalı →</span>
+                      </Link>
+                    </div>
                   </div>
                 </form>
               </>

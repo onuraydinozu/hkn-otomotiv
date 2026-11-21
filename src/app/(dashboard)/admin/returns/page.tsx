@@ -12,6 +12,14 @@ import {
   Search,
   Printer,
   Download,
+  Camera,
+  ExternalLink,
+  Copy,
+  Check,
+  Sliders,
+  MessageSquare,
+  Eye,
+  Inbox,
 } from "lucide-react";
 import {
   getPartsWithInventory,
@@ -24,7 +32,7 @@ import { PartWithInventory } from "@/types/inventory";
 import { appendCustomLedgerTransaction } from "@/lib/account-ledger-service";
 import { getActiveUserName } from "@/lib/audit-service";
 import { exportToExcel, printDocument } from "@/lib/export-utils";
-import type { ReturnRecord } from "@/app/actions/cloudStore";
+import type { ReturnRecord, ReturnPortalSettings } from "@/app/actions/cloudStore";
 
 export default function AdminReturnsPage() {
   const [returns, setReturns] = useState<ReturnRecord[]>([]);
@@ -32,8 +40,26 @@ export default function AdminReturnsPage() {
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterCond, setFilterCond] = useState<"ALL" | "SAGLAM_STOGA" | "ARIZALI_KARANTINA">("ALL");
+  const [sourceTab, setSourceTab] = useState<"ALL" | "PORTAL">("ALL");
   const [searchQ, setSearchQ] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+
+  // Müşteri Portalı Ayarları (Yönetici Aç/Kapa)
+  const [portalSettings, setPortalSettings] = useState<ReturnPortalSettings>({
+    portalEnabled: true,
+    allowReturnRequest: true,
+    allowPhotoUpload: true,
+    allowTracking: true,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [copiedPortalUrl, setCopiedPortalUrl] = useState(false);
+
+  // Müşteri Talebi İnceleme & Yanıt Modalı
+  const [reviewTarget, setReviewTarget] = useState<ReturnRecord | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<ReturnRecord["status"]>("INCELENIYOR");
+  const [reviewNote, setReviewNote] = useState("");
+  const [savingReview, setSavingReview] = useState(false);
+  const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
 
   // Yeni İade Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -55,8 +81,11 @@ export default function AdminReturnsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [retRes, pList, aList] = await Promise.all([
+      const [retRes, setRes, pList, aList] = await Promise.all([
         fetch("/api/cloud-sync?type=returns", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch("/api/cloud-sync?type=return_portal_settings", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
         getPartsWithInventory(false).catch(() => []),
@@ -65,11 +94,115 @@ export default function AdminReturnsPage() {
       if (retRes?.success && Array.isArray(retRes.data)) {
         setReturns(retRes.data);
       }
+      if (setRes?.success && setRes.data) {
+        setPortalSettings(setRes.data);
+      }
       setParts(Array.isArray(pList) ? pList : []);
       setAccounts(Array.isArray(aList) ? aList : []);
     } finally {
       setLoading(false);
     }
+  };
+
+  const togglePortalSetting = async (
+    key: "portalEnabled" | "allowReturnRequest" | "allowPhotoUpload" | "allowTracking"
+  ) => {
+    const next: ReturnPortalSettings = {
+      ...portalSettings,
+      [key]: !portalSettings[key],
+    };
+    setPortalSettings(next);
+    setSavingSettings(true);
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "return_portal_settings",
+          action: "save",
+          payload: next,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json?.success && json.data) {
+        setPortalSettings(json.data);
+        showToast("Müşteri İade Portalı ayarları güncellendi.");
+      } else {
+        showToast("Ayar kaydedilemedi (yetki hatası olabilir).");
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const openReviewModal = (rec: ReturnRecord) => {
+    setReviewTarget(rec);
+    setReviewStatus(rec.status);
+    setReviewNote(rec.adminNote || "");
+  };
+
+  const handleSaveReview = async () => {
+    if (!reviewTarget) return;
+    setSavingReview(true);
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "returns",
+          action: "updateStatus",
+          payload: {
+            id: reviewTarget.id,
+            status: reviewStatus,
+            adminNote: reviewNote.trim(),
+          },
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json?.success && Array.isArray(json.data)) {
+        setReturns(json.data);
+      } else {
+        setReturns((prev) =>
+          prev.map((r) =>
+            r.id === reviewTarget.id
+              ? { ...r, status: reviewStatus, adminNote: reviewNote.trim(), updatedAt: new Date().toISOString() }
+              : r
+          )
+        );
+      }
+      setReviewTarget(null);
+      showToast("Talep durumu ve müşteri yanıtı kaydedildi.");
+    } finally {
+      setSavingReview(false);
+    }
+  };
+
+  const notifyCustomerWhatsApp = (rec: ReturnRecord) => {
+    const digits = (rec.customerPhone || "").replace(/\D/g, "");
+    const phone =
+      digits.length >= 10
+        ? digits.startsWith("90")
+          ? digits
+          : `90${digits.slice(-10)}`
+        : "905382015058";
+    const statusLabels: Record<ReturnRecord["status"], string> = {
+      TALEP_ALINDI: "Talep Alındı",
+      INCELENIYOR: "İnceleniyor",
+      ONAYLANDI: "Onaylandı",
+      STOGA_ALINDI: "Onaylandı & Stoğa Alındı",
+      ACIK: "Garanti / Karantina İncelemesinde",
+      TEDARIKCIYE_IADE: "Tedarikçiye / Garantiye Gönderildi",
+      REDDEDILDI: "Reddedildi",
+    };
+    const msg = [
+      `*HKN OTOMOTİV — İADE DURUM BİLDİRİMİ*`,
+      `Takip Kodu: *${rec.trackingCode || rec.id.slice(-8).toUpperCase()}*`,
+      `Parça: ${rec.partName} (${rec.quantity} Adet)`,
+      `Güncel Durum: *${statusLabels[rec.status] || rec.status}*`,
+      ...(rec.adminNote ? [`Not: ${rec.adminNote}`] : []),
+      `Canlı takip: https://hknotomotiv.shop/musteri-iade`,
+    ].join("\n");
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
 
   useEffect(() => {
@@ -203,7 +336,13 @@ export default function AdminReturnsPage() {
     showToast("İade kaydı silindi.");
   };
 
+  const portalReturns = returns.filter((r) => r.source === "CUSTOMER_PORTAL");
+  const pendingPortalCount = portalReturns.filter(
+    (r) => r.status === "TALEP_ALINDI" || r.status === "INCELENIYOR"
+  ).length;
+
   const filtered = returns.filter((r) => {
+    if (sourceTab === "PORTAL" && r.source !== "CUSTOMER_PORTAL") return false;
     if (filterCond !== "ALL" && r.condition !== filterCond) return false;
     if (!searchQ.trim()) return true;
     const q = searchQ.toLowerCase();
@@ -211,6 +350,9 @@ export default function AdminReturnsPage() {
       r.partName.toLowerCase().includes(q) ||
       (r.sku || "").toLowerCase().includes(q) ||
       (r.oem_number || "").toLowerCase().includes(q) ||
+      (r.trackingCode || "").toLowerCase().includes(q) ||
+      (r.customerName || "").toLowerCase().includes(q) ||
+      (r.customerPhone || "").toLowerCase().includes(q) ||
       (r.accountName || "").toLowerCase().includes(q) ||
       r.reason.toLowerCase().includes(q)
     );
@@ -315,6 +457,118 @@ export default function AdminReturnsPage() {
         </div>
       </div>
 
+      {/* MÜŞTERİ İADE PORTALI YÖNETİCİ KONTROL PANELİ (AÇ / KAPA) */}
+      <div className="p-5 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white shadow-lg border border-slate-700/80 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-orange-500/20 border border-orange-400/30 text-orange-400">
+              <Sliders className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm sm:text-base font-black tracking-tight">
+                  Müşteri İade & Takip Portalı Kontrolü
+                </h2>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    portalSettings.portalEnabled
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                      : "bg-rose-500/20 text-rose-300 border border-rose-400/30"
+                  }`}
+                >
+                  {portalSettings.portalEnabled ? "AKTİF" : "KAPALI"}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Müşteri panelindeki iade talebi, görsel yükleme ve durum takip özelliklerini anlık açıp kapatabilirsiniz.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}/musteri-iade`;
+                navigator.clipboard?.writeText(url);
+                setCopiedPortalUrl(true);
+                showToast("Müşteri portalı linki panoya kopyalandı!");
+                setTimeout(() => setCopiedPortalUrl(false), 2000);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold transition"
+            >
+              {copiedPortalUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedPortalUrl ? "Kopyalandı" : "Portal Linkini Kopyala"}</span>
+            </button>
+            <a
+              href="/musteri-iade"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FF5400] hover:bg-orange-600 text-white text-xs font-bold transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Portalı Önizle</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              key: "portalEnabled" as const,
+              label: "Müşteri Portalı (Genel)",
+              desc: "Müşterilerin /musteri-iade erişimi",
+            },
+            {
+              key: "allowReturnRequest" as const,
+              label: "İade Talebi Oluşturma",
+              desc: "Müşteri yeni iade formu gönderebilsin",
+            },
+            {
+              key: "allowPhotoUpload" as const,
+              label: "Görsel / Fotoğraf Ekleme",
+              desc: "Parça ve hasar fotoğrafı yükleme (max 3)",
+            },
+            {
+              key: "allowTracking" as const,
+              label: "İade Takip & Sorgulama",
+              desc: "Takip kodu / telefon ile canlı durum",
+            },
+          ].map((item) => {
+            const on = portalSettings[item.key];
+            return (
+              <button
+                key={item.key}
+                type="button"
+                disabled={savingSettings}
+                onClick={() => togglePortalSetting(item.key)}
+                className={`p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition ${
+                  on
+                    ? "bg-white/10 border-emerald-400/40 hover:bg-white/15"
+                    : "bg-slate-950/40 border-slate-700/70 hover:bg-slate-800/70 opacity-75"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white truncate">{item.label}</div>
+                  <div className="text-[10.5px] text-slate-400 truncate mt-0.5">{item.desc}</div>
+                </div>
+                <div
+                  className={`w-10 h-6 rounded-full p-0.5 flex-shrink-0 transition-colors ${
+                    on ? "bg-emerald-500" : "bg-slate-600"
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      on ? "translate-x-4" : "translate-x-0"
+                    }`}
+                  />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Özet Kartlar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-between">
@@ -350,35 +604,69 @@ export default function AdminReturnsPage() {
         </div>
       </div>
 
-      {/* Filtre ve Arama */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80">
+      {/* Sekme + Filtre ve Arama */}
+      <div className="flex flex-col gap-3 bg-white p-4 rounded-2xl border border-slate-200/80">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSourceTab("ALL")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition ${
+                sourceTab === "ALL"
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              Tüm İadeler ({returns.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourceTab("PORTAL")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition ${
+                sourceTab === "PORTAL"
+                  ? "bg-[#FF5400] text-white"
+                  : "bg-orange-50 text-orange-800 hover:bg-orange-100 border border-orange-200"
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              <span>Müşteri Portalı Talepleri ({portalReturns.length})</span>
+              {pendingPortalCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono">
+                  {pendingPortalCount} Yeni
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {[
+              { id: "ALL", label: "Tümü" },
+              { id: "SAGLAM_STOGA", label: "Sağlam (Stok)" },
+              { id: "ARIZALI_KARANTINA", label: "Arızalı (Karantina)" },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilterCond(f.id as any)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                  filterCond === f.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
-            placeholder="Parça, SKU, OEM, cari veya sebep ara..."
+            placeholder="Takip kodu, müşteri, telefon, parça, SKU veya sebep ara..."
             className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none focus:border-orange-500"
           />
-        </div>
-        <div className="flex items-center gap-1.5">
-          {[
-            { id: "ALL", label: "Tümü" },
-            { id: "SAGLAM_STOGA", label: "Sağlam (Stok)" },
-            { id: "ARIZALI_KARANTINA", label: "Arızalı (Karantina)" },
-          ].map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilterCond(f.id as any)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
-                filterCond === f.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -407,20 +695,70 @@ export default function AdminReturnsPage() {
                     {new Date(r.createdAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })}
                   </td>
                   <td className="py-3 px-4">
-                    <div className="font-bold text-slate-900">{r.partName}</div>
-                    <div className="text-[10.5px] text-slate-400">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-slate-900">{r.partName}</span>
+                      {r.source === "CUSTOMER_PORTAL" && (
+                        <span className="px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[9.5px] font-black">
+                          PORTAL
+                        </span>
+                      )}
+                      {r.trackingCode && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[9.5px] font-bold">
+                          {r.trackingCode}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10.5px] text-slate-400 mt-0.5">
                       {r.sku || "-"} • {r.reason}
                     </div>
+                    {r.photos && r.photos.length > 0 && (
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        {r.photos.map((src, idx) => (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            key={idx}
+                            src={src}
+                            alt="Görsel"
+                            onClick={() => setZoomPhoto(src)}
+                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 cursor-pointer hover:scale-105 transition"
+                          />
+                        ))}
+                        <span className="text-[10px] text-slate-400 inline-flex items-center gap-0.5">
+                          <Camera className="w-3 h-3" /> {r.photos.length}
+                        </span>
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-4 font-mono">
                     <div className="font-bold text-slate-900">{r.quantity} Adet</div>
-                    <div className="text-[11px] text-rose-600 font-bold">{r.totalAmount.toLocaleString("tr-TR")} ₺</div>
+                    <div className="text-[11px] text-rose-600 font-bold">
+                      {r.totalAmount > 0 ? `${r.totalAmount.toLocaleString("tr-TR")} ₺` : "—"}
+                    </div>
                   </td>
-                  <td className="py-3 px-4 font-medium text-slate-700">{r.accountName || "—"}</td>
                   <td className="py-3 px-4">
-                    {r.condition === "SAGLAM_STOGA" ? (
+                    <div className="font-medium text-slate-700">
+                      {r.customerName || r.accountName || "—"}
+                    </div>
+                    {r.customerPhone && (
+                      <div className="text-[10.5px] font-mono text-slate-400">{r.customerPhone}</div>
+                    )}
+                  </td>
+                  <td className="py-3 px-4">
+                    {r.status === "TALEP_ALINDI" ? (
+                      <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10.5px] font-bold">
+                        Talep Alındı
+                      </span>
+                    ) : r.status === "INCELENIYOR" ? (
+                      <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10.5px] font-bold">
+                        İnceleniyor
+                      </span>
+                    ) : r.status === "ONAYLANDI" || r.status === "STOGA_ALINDI" ? (
                       <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold">
-                        Stoğa Geri Alındı
+                        {r.status === "STOGA_ALINDI" ? "Stoğa Geri Alındı" : "Onaylandı"}
+                      </span>
+                    ) : r.status === "REDDEDILDI" ? (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10.5px] font-bold">
+                        Reddedildi
                       </span>
                     ) : r.status === "TEDARIKCIYE_IADE" ? (
                       <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10.5px] font-bold">
@@ -434,6 +772,25 @@ export default function AdminReturnsPage() {
                   </td>
                   <td className="py-3 px-4 text-right">
                     <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openReviewModal(r)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold"
+                        title="Durumu güncelle & müşteriye yanıt yaz"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Yönet</span>
+                      </button>
+                      {r.source === "CUSTOMER_PORTAL" && (
+                        <button
+                          type="button"
+                          onClick={() => notifyCustomerWhatsApp(r)}
+                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                          title="Müşteriye WhatsApp ile durum bildir"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {r.condition === "ARIZALI_KARANTINA" && r.status === "ACIK" && (
                         <button
                           type="button"
@@ -601,6 +958,145 @@ export default function AdminReturnsPage() {
               {submitting ? "Kaydediliyor..." : "İadeyi Kaydet"}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* MÜŞTERİ TALEBİ İNCELEME & YÖNETİCİ YANITI MODALI */}
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-black">
+                    {reviewTarget.trackingCode || reviewTarget.id.slice(-8).toUpperCase()}
+                  </span>
+                  {reviewTarget.source === "CUSTOMER_PORTAL" && (
+                    <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-black">
+                      Müşteri Portalı Talebi
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-base font-black text-slate-900 mt-1">
+                  {reviewTarget.partName} ({reviewTarget.quantity} Adet)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {reviewTarget.customerName || reviewTarget.accountName || "Müşteri"}
+                  {reviewTarget.customerPhone ? ` • ${reviewTarget.customerPhone}` : ""}
+                  {reviewTarget.invoiceNo ? ` • Fatura: ${reviewTarget.invoiceNo}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+              <div className="text-[10px] font-black text-slate-400 uppercase mb-1">Müşteri İade Nedeni</div>
+              {reviewTarget.reason}
+            </div>
+
+            {reviewTarget.photos && reviewTarget.photos.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-600 uppercase">Yüklenen Fotoğraflar</div>
+                <div className="flex flex-wrap gap-2">
+                  {reviewTarget.photos.map((src, idx) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={idx}
+                      src={src}
+                      alt={`Görsel ${idx + 1}`}
+                      onClick={() => setZoomPhoto(src)}
+                      className="w-20 h-20 rounded-xl object-cover border border-slate-200 cursor-pointer hover:scale-105 transition"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-600 uppercase">İade Durumu</label>
+              <select
+                value={reviewStatus}
+                onChange={(e) => setReviewStatus(e.target.value as ReturnRecord["status"])}
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+              >
+                <option value="TALEP_ALINDI">1. Talep Alındı</option>
+                <option value="INCELENIYOR">2. İnceleniyor</option>
+                <option value="ONAYLANDI">3. Onaylandı</option>
+                <option value="STOGA_ALINDI">4. Onaylandı & Stoğa Alındı</option>
+                <option value="ACIK">5. Arızalı / Karantina İncelemesinde</option>
+                <option value="TEDARIKCIYE_IADE">6. Tedarikçiye / Garantiye Gönderildi</option>
+                <option value="REDDEDILDI">7. Talep Reddedildi</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-600 uppercase">
+                Müşteriye Görünecek Yönetici Yanıtı / Notu
+              </label>
+              <textarea
+                rows={3}
+                value={reviewNote}
+                onChange={(e) => setReviewNote(e.target.value)}
+                placeholder="Örn: Parça incelendi, garanti kapsamına alındı. Yeni ürün yarın kargolanacaktır..."
+                className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleSaveReview}
+                disabled={savingReview}
+                className="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black disabled:opacity-50"
+              >
+                {savingReview ? "Kaydediliyor..." : "Durumu & Yanıtı Kaydet"}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  notifyCustomerWhatsApp({
+                    ...reviewTarget,
+                    status: reviewStatus,
+                    adminNote: reviewNote.trim(),
+                  })
+                }
+                className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>WhatsApp</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fotoğraf Büyütme (Lightbox) */}
+      {zoomPhoto && (
+        <div
+          onClick={() => setZoomPhoto(null)}
+          className="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="relative max-w-2xl w-full">
+            <button
+              type="button"
+              onClick={() => setZoomPhoto(null)}
+              className="absolute -top-10 right-0 p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={zoomPhoto}
+              alt="Büyük Görsel"
+              className="w-full max-h-[80vh] object-contain rounded-2xl shadow-2xl"
+            />
+          </div>
         </div>
       )}
     </div>
