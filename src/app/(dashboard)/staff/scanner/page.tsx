@@ -408,7 +408,7 @@ export default function StaffScannerPage() {
             onChange={(e) => setManualCode(e.target.value)}
             className="h-11 liquid-glass-input text-xs font-mono uppercase text-slate-900 rounded-xl"
           />
-          <Button type="submit" size="sm" className="px-4 h-11 bg-slate-900 hover:bg-slate-800 text-white rounded-xl">
+          <Button type="submit" size="sm" aria-label="Parça ara" title="Parça ara" className="px-4 h-11 bg-slate-900 hover:bg-slate-800 text-white rounded-xl">
             <Search className="w-4 h-4" />
           </Button>
         </form>
@@ -799,7 +799,7 @@ export default function StaffScannerPage() {
               </div>
               <h3 className="text-base font-bold text-slate-900">Parça Okutulması Bekleniyor</h3>
               <p className="text-xs text-slate-500 max-w-sm mt-1">
-                El terminali veya USB barkod okuyucu ile barkodu okutun, ya da sol taraftaki test kodlarından birine tıklayarak hemen deneyebilirsiniz.
+                El terminali, kamera veya USB barkod okuyucu ile barkodu okutun ya da yukarıdaki arama çubuğundan manuel OEM/Barkod girin.
               </p>
             </div>
           )}

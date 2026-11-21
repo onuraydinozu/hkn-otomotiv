@@ -1147,7 +1147,7 @@ export default function YedpaBranchPage() {
                           <button
                             type="button"
                             onClick={() => handleZeroStock(part)}
-                            className="h-8 px-2 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-bold text-[11px] transition-colors"
+                            className="h-8 px-2.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-bold text-[11px] whitespace-nowrap transition-colors"
                             title="Yedpa Şube Stoğunu Sıfırla (0 Yap)"
                           >
                             0 Yap

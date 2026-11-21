@@ -119,8 +119,23 @@ export default function AdminAuditVariancePage() {
     }
   };
 
+  const syncAuditStateFromCloud = async () => {
+    try {
+      const res = await fetch("/api/cloud-sync?type=audit_state", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      if (json?.success && typeof json.data?.isActive === "boolean") {
+        setAuditActive(json.data.isActive);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("hkn_blind_audit_active", json.data.isActive ? "true" : "false");
+        }
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     setAuditActive(isBlindAuditActive());
+    void syncAuditStateFromCloud();
     void loadAuditComparisons();
 
     // 4 saniyede bir buluttan yeni sayım var mı diye otomatik kontrol et
