@@ -380,10 +380,12 @@ export async function exportToExcel(opts: ExcelExportOptions): Promise<void> {
     }
 }
 
+const DEFAULT_WHATSAPP_PHONE = "905382015058"; // 0538 201 5058
+
 function formatTrWhatsAppPhone(phone?: string | null): string {
-    if (!phone) return "";
+    if (!phone) return DEFAULT_WHATSAPP_PHONE;
     const digits = phone.replace(/\D/g, "");
-    if (!digits) return "";
+    if (!digits) return DEFAULT_WHATSAPP_PHONE;
     if (digits.startsWith("90") && digits.length >= 12) return digits;
     if (digits.startsWith("0") && digits.length === 11) return `9${digits}`;
     if (digits.length === 10 && digits.startsWith("5")) return `90${digits}`;
@@ -430,10 +432,8 @@ export function shareAccountStatementWhatsApp(account: {
         `İyi çalışmalar dileriz.`,
     ];
 
-    const phone = formatTrWhatsAppPhone(account.phone);
-    const url = phone
-        ? `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`
-        : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+    const phone = DEFAULT_WHATSAPP_PHONE;
+    const url = `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
     window.open(url, "_blank", "noopener,noreferrer");
 }
 
@@ -482,9 +482,7 @@ export function shareRedListOrderWhatsApp(
     ];
 
     const cleanPhone = formatTrWhatsAppPhone(phone);
-    const url = cleanPhone
-        ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join("\n"))}`
-        : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join("\n"))}`;
     window.open(url, "_blank", "noopener,noreferrer");
 }
 
