@@ -379,3 +379,220 @@ export async function exportToExcel(opts: ExcelExportOptions): Promise<void> {
         throw error;
     }
 }
+
+function formatTrWhatsAppPhone(phone?: string | null): string {
+    if (!phone) return "";
+    const digits = phone.replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("90") && digits.length >= 12) return digits;
+    if (digits.startsWith("0") && digits.length === 11) return `9${digits}`;
+    if (digits.length === 10 && digits.startsWith("5")) return `90${digits}`;
+    return digits;
+}
+
+/**
+ * Cari hesap güncel ekstre/bakiye özetini tek tıkla WhatsApp'tan paylaşır.
+ */
+export function shareAccountStatementWhatsApp(account: {
+    name: string;
+    code?: string;
+    phone?: string | null;
+    balance: number;
+    type?: string;
+}): void {
+    if (typeof window === "undefined") return;
+    const today = new Date().toLocaleDateString("tr-TR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: "Europe/Istanbul",
+    });
+    const absBal = Math.abs(Number(account.balance) || 0).toLocaleString("tr-TR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+    const statusText =
+        account.balance > 0
+            ? `Güncel Borç Bakiyeniz: *${absBal} ₺*`
+            : account.balance < 0
+            ? `Güncel Alacak Bakiyeniz: *${absBal} ₺*`
+            : `Güncel Bakiyeniz: *0,00 ₺ (Mutabık / Denk)*`;
+
+    const lines = [
+        `*HKN OTOMOTİV YEDEK PARÇA*`,
+        `Cari Mutabakat & Bakiye Özeti (${today})`,
+        `────────────────────`,
+        `Sayın *${account.name}*${account.code ? ` (${account.code})` : ""},`,
+        ``,
+        statusText,
+        ``,
+        `Detaylı hesap ekstresi veya mutabakat için bizimle iletişime geçebilirsiniz.`,
+        `İyi çalışmalar dileriz.`,
+    ];
+
+    const phone = formatTrWhatsAppPhone(account.phone);
+    const url = phone
+        ? `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`
+        : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Kırmızı Liste (Kritik Stok) eksik parça sipariş listesini tek tıkla WhatsApp'tan tedarikçiye gönderir.
+ */
+export function shareRedListOrderWhatsApp(
+    items: Array<{
+        name: string;
+        sku?: string;
+        oem_number?: string;
+        brand?: string;
+        available_stock?: number;
+        min_stock?: number;
+    }>,
+    phone?: string
+): void {
+    if (typeof window === "undefined" || items.length === 0) return;
+    const today = new Date().toLocaleDateString("tr-TR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: "Europe/Istanbul",
+    });
+
+    const maxItems = items.slice(0, 35);
+    const itemLines = maxItems.map((item, idx) => {
+        const cur = Number(item.available_stock ?? 0);
+        const min = Number(item.min_stock ?? 5);
+        const orderQty = Math.max(1, min - cur + 2);
+        const code = item.oem_number || item.sku || "-";
+        const brand = item.brand ? ` (${item.brand})` : "";
+        return `${idx + 1}. *${code}* • ${item.name}${brand} — *${orderQty} Adet*`;
+    });
+
+    const lines = [
+        `*HKN OTOMOTİV — TEDARİK SİPARİŞ LİSTESİ*`,
+        `Tarih: ${today} • Toplam ${items.length} Kalem`,
+        `────────────────────`,
+        ...itemLines,
+        ...(items.length > maxItems.length
+            ? [`... ve ${items.length - maxItems.length} kalem daha.`]
+            : []),
+        `────────────────────`,
+        `Fiyat ve stok teyidi rica ederiz. İyi çalışmalar.`,
+    ];
+
+    const cleanPhone = formatTrWhatsAppPhone(phone);
+    const url = cleanPhone
+        ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join("\n"))}`
+        : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Termal etiket yazıcısı veya A4 için Parça & Raf QR/Barkod etiketi yazdırır (80mm x 50mm).
+ */
+export function printPartLabel(part: {
+    name: string;
+    sku?: string;
+    hkn_sku?: string;
+    oem_number?: string;
+    brand?: string;
+    barcode?: string;
+    shelf?: string;
+    sale_price?: number;
+}): void {
+    if (typeof window === "undefined") return;
+
+    const oldFrame = document.getElementById("hkn-label-frame");
+    if (oldFrame) oldFrame.remove();
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "hkn-label-frame";
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "none";
+    iframe.style.zIndex = "-9999";
+    document.body.appendChild(iframe);
+
+    const sku = part.sku || part.hkn_sku || "-";
+    const oem = part.oem_number || "-";
+    const barcodeVal = part.barcode || part.sku || part.oem_number || "HKN";
+    const shelf = part.shelf || "GENEL";
+    const qrUrl = `https://quickchart.io/qr?size=160&margin=1&text=${encodeURIComponent(barcodeVal)}`;
+    const priceStr =
+        typeof part.sale_price === "number" && part.sale_price > 0
+            ? `${part.sale_price.toLocaleString("tr-TR")} ₺`
+            : "";
+
+    const html = `
+    <!DOCTYPE html>
+    <html lang="tr">
+    <head>
+      <meta charset="utf-8" />
+      <title>Etiket - ${sku}</title>
+      <style>
+        @page { size: 80mm 50mm; margin: 2mm; }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #fff; }
+        .label {
+          width: 76mm; height: 46mm; border: 1.5px solid #0f172a; border-radius: 4px;
+          padding: 3mm; display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #ea580c; padding-bottom: 1.5mm; }
+        .brand { font-size: 9px; font-weight: 900; letter-spacing: 0.4px; }
+        .brand span { color: #ea580c; }
+        .shelf { background: #0f172a; color: #fff; font-size: 9px; font-weight: 900; padding: 1px 5px; border-radius: 3px; font-family: monospace; }
+        .mid { display: flex; gap: 2.5mm; align-items: center; flex: 1; padding: 1.5mm 0; }
+        .info { flex: 1; min-width: 0; }
+        .name { font-size: 10.5px; font-weight: 800; line-height: 1.2; max-height: 26px; overflow: hidden; margin-bottom: 2px; }
+        .meta { font-size: 8.5px; color: #334155; font-family: monospace; line-height: 1.35; }
+        .meta strong { color: #0f172a; }
+        .qr { width: 19mm; height: 19mm; border: 1px solid #cbd5e1; border-radius: 3px; padding: 1px; flex-shrink: 0; }
+        .qr img { width: 100%; height: 100%; display: block; }
+        .bot { display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 1mm; font-size: 8.5px; font-family: monospace; }
+        .price { font-weight: 900; font-size: 10px; color: #ea580c; }
+      </style>
+    </head>
+    <body>
+      <div class="label">
+        <div class="top">
+          <div class="brand"><span>HKN</span> OTOMOTİV</div>
+          <div class="shelf">RAF: ${shelf}</div>
+        </div>
+        <div class="mid">
+          <div class="info">
+            <div class="name">${part.name}</div>
+            <div class="meta">
+              <div><strong>SKU:</strong> ${sku}</div>
+              <div><strong>OEM:</strong> ${oem}</div>
+              ${part.brand ? `<div><strong>MRK:</strong> ${part.brand}</div>` : ""}
+            </div>
+          </div>
+          <div class="qr"><img src="${qrUrl}" alt="QR" /></div>
+        </div>
+        <div class="bot">
+          <span>${barcodeVal}</span>
+          ${priceStr ? `<span class="price">${priceStr}</span>` : ""}
+        </div>
+      </div>
+    </body>
+    </html>
+    `;
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc) return;
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    setTimeout(() => {
+        try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+        } catch {}
+        setTimeout(() => iframe.remove(), 3000);
+    }, 600);
+}

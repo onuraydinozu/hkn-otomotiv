@@ -5,7 +5,7 @@ import { getPartsWithInventory, getCachedParts, createCounterTransaction } from 
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { exportToExcel, printDocument } from "@/lib/export-utils";
+import { exportToExcel, printDocument, shareRedListOrderWhatsApp } from "@/lib/export-utils";
 import {
   AlertTriangle,
   Flame,
@@ -277,7 +277,18 @@ export default function RedListPage() {
             className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-white hover:bg-emerald-50 border-slate-200 text-emerald-800 shadow-sm transition-all active:scale-95"
           >
             <MessageSquare className="w-4 h-4 text-emerald-600" />
-            <span>WhatsApp Sipariş Kopyala</span>
+            <span>Siparişi Kopyala</span>
+          </Button>
+
+          <Button
+            type="button"
+            onClick={() => shareRedListOrderWhatsApp(redList)}
+            disabled={redList.length === 0}
+            className="gap-2 text-xs font-bold h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 transition-all active:scale-95 disabled:opacity-50"
+            title="Sipariş listesini doğrudan WhatsApp'tan tedarikçiye gönder"
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>WhatsApp'tan Gönder</span>
           </Button>
 
           <Button

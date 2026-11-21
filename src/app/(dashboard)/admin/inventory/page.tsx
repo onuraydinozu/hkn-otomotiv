@@ -25,7 +25,7 @@ import {
 import { PartWithInventory } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { exportToExcel, printDocument } from "@/lib/export-utils";
+import { exportToExcel, printDocument, printPartLabel } from "@/lib/export-utils";
 import {
   Package,
   Search,
@@ -640,17 +640,43 @@ export default function AdminInventoryPage() {
       {
         id: "actions",
         header: "İşlem",
-        cell: ({ row }) => (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setSelectedPart(row.original)}
-            className="h-8 px-2.5 text-xs font-semibold gap-1.5 bg-white hover:bg-slate-50 border-slate-200"
-          >
-            <Eye className="w-3.5 h-3.5 text-slate-600" />
-            <span>İncele</span>
-          </Button>
-        ),
+        cell: ({ row }) => {
+          const p = row.original;
+          const shelfCode = p.locations?.[0]?.location_code || "GENEL";
+          return (
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSelectedPart(p)}
+                className="h-8 px-2.5 text-xs font-semibold gap-1.5 bg-white hover:bg-slate-50 border-slate-200"
+              >
+                <Eye className="w-3.5 h-3.5 text-slate-600" />
+                <span>İncele</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  printPartLabel({
+                    name: p.name,
+                    sku: p.sku || p.hkn_sku,
+                    oem_number: p.oem_number,
+                    brand: p.brand,
+                    barcode: p.barcode || p.barcodes?.[0] || p.sku || p.oem_number,
+                    shelf: shelfCode,
+                    sale_price: p.sale_price || p.sale_price_try,
+                  })
+                }
+                className="h-8 px-2 text-xs font-semibold gap-1 bg-orange-50/70 hover:bg-orange-100 border-orange-200 text-orange-800"
+                title="80x50mm Raf & QR Barkod Etiketi Yazdır"
+              >
+                <Printer className="w-3.5 h-3.5 text-orange-600" />
+                <span className="hidden xl:inline">Etiket</span>
+              </Button>
+            </div>
+          );
+        },
       },
     ],
     [locationFilter, hknStocks, yedpaStocks, saliCumaStocks]
@@ -1161,9 +1187,30 @@ export default function AdminInventoryPage() {
               );
             })()}
 
-            <Button type="button" onClick={() => setSelectedPart(null)} className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
-              Tamam
-            </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  printPartLabel({
+                    name: selectedPart.name,
+                    sku: selectedPart.sku || selectedPart.hkn_sku,
+                    oem_number: selectedPart.oem_number,
+                    brand: selectedPart.brand,
+                    barcode: selectedPart.barcode || selectedPart.barcodes?.[0] || selectedPart.sku || selectedPart.oem_number,
+                    shelf: selectedPart.locations?.[0]?.location_code || "GENEL",
+                    sale_price: selectedPart.sale_price || selectedPart.sale_price_try,
+                  })
+                }
+                className="w-full h-11 rounded-xl border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800 font-bold gap-2"
+              >
+                <Printer className="w-4 h-4 text-orange-600" />
+                <span>QR / Raf Etiketi Bas</span>
+              </Button>
+              <Button type="button" onClick={() => setSelectedPart(null)} className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">
+                Tamam
+              </Button>
+            </div>
           </div>
         </div>
       )}

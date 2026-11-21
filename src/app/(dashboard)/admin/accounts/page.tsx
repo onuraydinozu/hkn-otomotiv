@@ -29,7 +29,7 @@ import {
 } from "@/lib/account-ledger-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { exportToExcel, printDocument } from "@/lib/export-utils";
+import { exportToExcel, printDocument, shareAccountStatementWhatsApp } from "@/lib/export-utils";
 import { verifyDeleteSecurityPin } from "@/lib/security-service";
 import {
   Users,
@@ -62,6 +62,7 @@ import {
   CalendarDays,
   Trash2,
   Lock,
+  MessageSquare,
 } from "lucide-react";
 
 interface AccountItem {
@@ -982,6 +983,17 @@ export default function AdminAccountsPage() {
                         >
                           <CalendarDays className="w-3.5 h-3.5 text-indigo-600" />
                           <span className="hidden sm:inline">5 Yıllık Takvim</span>
+                        </Button>
+
+                        {/* WHATSAPP EKSTRE / MUTABAKAT */}
+                        <Button
+                          size="sm"
+                          onClick={() => shareAccountStatementWhatsApp(acc)}
+                          className="h-8 px-2.5 text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg shadow-sm gap-1"
+                          title="Güncel bakiye ve mutabakat özetini WhatsApp'tan gönder"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="hidden xl:inline">WhatsApp</span>
                         </Button>
 
                         {/* ÖDEME EKLE */}

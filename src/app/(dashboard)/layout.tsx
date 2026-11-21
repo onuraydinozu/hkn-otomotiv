@@ -81,6 +81,15 @@ const ALL_NAV_ITEMS: Array<{
   description: string;
 }> = [
   {
+    title: "Yönetici Özet Kokpiti",
+    href: "/admin/dashboard",
+    icon: LayoutGrid,
+    permKey: "inventory" as keyof UserPermissions,
+    adminOnly: true,
+    keywords: ["özet", "ozet", "kokpit", "dashboard", "ana sayfa", "rapor", "ciro", "kasa", "durum"],
+    description: "Canlı kasa, cari, kritik stok ve personel özet paneli",
+  },
+  {
     title: "Hızlı Satış & Stok Sorgu",
     href: "/staff/counter",
     icon: Store,
@@ -249,6 +258,11 @@ const MODULE_APPLE_STYLES: Record<string, { gradient: string; shadow: string; bo
     shadow: "shadow-[0_4px_12px_rgba(99,102,241,0.28)]",
     border: "border-blue-300/40",
   },
+  "/admin/dashboard": {
+    gradient: "from-orange-500 via-rose-500 to-amber-600",
+    shadow: "shadow-[0_4px_12px_rgba(249,115,22,0.35)]",
+    border: "border-orange-300/40",
+  },
   "/settings": {
     gradient: "from-slate-500 via-slate-600 to-zinc-700",
     shadow: "shadow-[0_4px_12px_rgba(100,116,139,0.28)]",
@@ -284,6 +298,7 @@ const NOVA_WORKSPACES: NovaWorkspace[] = [
     shortName: "Satış",
     icon: Store,
     items: [
+      { title: "Yönetici Özet Kokpiti", href: "/admin/dashboard", icon: LayoutGrid, permKey: "inventory" as keyof UserPermissions, adminOnly: true, description: "Canlı kasa, cari, kritik stok ve personel özet paneli" },
       { title: "Hızlı Satış & Stok Sorgu", href: "/staff/counter", icon: Store, permKey: "counter" as keyof UserPermissions, description: "Tezgah satış ve hızlı parça sorgu konsolu" },
       { title: "Kasa & Cari İşlemleri", href: "/staff/cash-desk", icon: Wallet, permKey: "counter" as keyof UserPermissions, description: "Nakit/kart tahsilat, bakiye düşümü ve gün sonu" },
     ],
