@@ -835,7 +835,7 @@ export default function SettingsProfilePage() {
                 Arayüz & Tasarım Tercihi
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-                Sistemimizde mevcut tasarımı bozmadan iki bağımsız modern arayüz mimarisi sunulmaktadır.
+                Sistemimizde mevcut tasarımı bozmadan üç bağımsız modern arayüz mimarisi sunulmaktadır.
                 İstediğiniz tasarımı seçebilir ve istediğiniz an buradan veya üst bardan tek tıkla değiştirebilirsiniz.
               </p>
             </div>

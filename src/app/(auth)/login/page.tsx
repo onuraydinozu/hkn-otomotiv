@@ -340,7 +340,7 @@ export default function LoginPage() {
     } catch {}
 
     const targetRole = authResult.role === "admin" ? "admin" : "staff";
-    setUiDesignMode(selectedUiMode);
+    setUiDesignMode(getUiDesignMode() || selectedUiMode);
 
     setLoginSuccess(true);
     showHud(

@@ -2251,7 +2251,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
 
         {/* MOBİL ALT HIZLI BARI */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-[#0B0F17]/95 backdrop-blur-lg border-t border-slate-800 flex items-center justify-around px-1">
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 min-h-14 pb-[env(safe-area-inset-bottom)] bg-[#0B0F17]/95 backdrop-blur-lg border-t border-slate-800 flex items-center justify-around px-1">
           {visibleNavItems.slice(0, 4).map((item) => {
             const Icon = item.icon;
             const isActive = pathname.startsWith(item.href);
@@ -2426,23 +2426,40 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
               {/* Kullanıcı Rozeti & Çıkış */}
               <div className="flex items-center gap-2 pl-3 border-l border-slate-800">
-                <Link
-                  href="/settings"
-                  className="flex items-center gap-2 p-1.5 pr-3 rounded-xl hover:bg-slate-800/80 transition-colors"
-                  title="Profil ve Ayarları Aç"
-                >
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-orange-500 to-rose-600 border border-orange-400/40 flex items-center justify-center text-xs font-black text-white shadow-sm">
-                    {userInitials}
-                  </div>
-                  <div className="text-left text-xs hidden sm:block">
-                    <div className="font-bold text-slate-200 leading-tight">
-                      {userRole === "admin" ? "Yönetici" : "Personel"}
+                {userRole === "admin" ? (
+                  <Link
+                    href="/settings"
+                    className="flex items-center gap-2 p-1.5 pr-3 rounded-xl hover:bg-slate-800/80 transition-colors"
+                    title="Profil ve Ayarları Aç"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-orange-500 to-rose-600 border border-orange-400/40 flex items-center justify-center text-xs font-black text-white shadow-sm">
+                      {userInitials}
                     </div>
-                    <div className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Çevrimiçi
+                    <div className="text-left text-xs hidden sm:block">
+                      <div className="font-bold text-slate-200 leading-tight">Yönetici</div>
+                      <div className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Çevrimiçi
+                      </div>
                     </div>
-                  </div>
-                </Link>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowPasskeyModal(true)}
+                    className="flex items-center gap-2 p-1.5 pr-3 rounded-xl hover:bg-slate-800/80 transition-colors"
+                    title="Hesap ve Face ID Ayarları"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-orange-500 to-rose-600 border border-orange-400/40 flex items-center justify-center text-xs font-black text-white shadow-sm">
+                      {userInitials}
+                    </div>
+                    <div className="text-left text-xs hidden sm:block">
+                      <div className="font-bold text-slate-200 leading-tight">Personel</div>
+                      <div className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Çevrimiçi
+                      </div>
+                    </div>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2577,7 +2594,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {renderNotificationBell("dark")}
+
             {/* Arama Butonu */}
             <button
               type="button"
@@ -2588,13 +2607,34 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Search className="w-4 h-4 text-orange-400" />
             </button>
 
-            {/* Hızlı Tasarım Değiştirici */}
+            {/* Face ID Bağla */}
+            <button
+              type="button"
+              onClick={() => setShowPasskeyModal(true)}
+              className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-orange-400"
+              title="Face ID / Biyometrik Bağla"
+            >
+              <ScanFace className="w-4 h-4" />
+            </button>
+
+            {/* Hızlı Tasarım Değiştirici (APEX PRO & Klasik) */}
+            <button
+              type="button"
+              onClick={() => setUiDesignMode("apex")}
+              className="px-2 py-1.5 rounded-xl bg-[#FF5400]/20 border border-[#FF5400]/50 text-[10.5px] font-black text-orange-300 flex items-center gap-1 active:scale-95"
+              title="APEX PRO Karbon Kokpit"
+            >
+              <Sparkles className="w-3 h-3 text-[#FF5400]" />
+              <span>Apex</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setUiDesignMode("classic")}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1.5 active:scale-95"
+              className="px-2 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-[10.5px] font-bold text-slate-200 flex items-center gap-1 active:scale-95"
+              title="Klasik Liquid Glass"
             >
-              <Palette className="w-3.5 h-3.5 text-orange-400" />
+              <Palette className="w-3 h-3 text-orange-400" />
               <span>Klasik</span>
             </button>
 
@@ -2783,6 +2823,46 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <button
                   type="button"
                   onClick={() => {
+                    setUiDesignMode("apex");
+                    setCommandPaletteOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-800 text-slate-300 transition-all text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-xl bg-[#FF5400]/20 text-[#FF5400]">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">APEX PRO (Karbon Kokpit)</div>
+                      <div className="text-[10px] text-slate-400">Tasarım 3: Koyu karbon kokpit & canlı telemetri barı</div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-orange-400 font-bold">Aktif Et →</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommandPaletteOpen(false);
+                    setShowPasskeyModal(true);
+                  }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-800 text-slate-300 transition-all text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-xl bg-slate-800 text-orange-400">
+                      <ScanFace className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Face ID / Biyometrik Giriş Bağla</div>
+                      <div className="text-[10px] text-slate-400">Bu cihazla şifresiz girişi etkinleştir</div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-orange-400 font-bold">Aç →</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
                     runDatabasePing();
                     setCommandPaletteOpen(false);
                   }}
@@ -2797,7 +2877,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       <div className="text-[10px] text-slate-400">Supabase bulut bağlantısını test et</div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono text-emerald-400 font-bold">{dbHealth.latencyMs || 8} ms</span>
+                  <span className={`text-[11px] font-mono font-bold ${dbHealth.isOnline ? "text-emerald-400" : "text-rose-400"}`}>
+                    {dbHealth.isOnline ? `${dbHealth.latencyMs ?? 8} ms` : "HATA"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -3145,12 +3227,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {renderNotificationBell("apple")}
             <button
               type="button"
+              onClick={() => setUiDesignMode("apex")}
+              className="px-2 py-1.5 rounded-xl bg-slate-900 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 shadow-xs"
+              title="APEX PRO Karbon Kokpit"
+            >
+              <Sparkles className="w-3 h-3 text-[#FF5400]" />
+              <span>Apex</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setUiDesignMode("nova")}
-              className="px-2.5 py-1.5 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-700 text-[11px] font-bold flex items-center gap-1 active:scale-95 backdrop-blur-md shadow-xs"
+              className="px-2 py-1.5 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-700 text-[10.5px] font-bold flex items-center gap-1 active:scale-95 backdrop-blur-md shadow-xs"
               title="Yeni Nesil Komuta Arayüzüne geç"
             >
               <Palette className="w-3 h-3 text-orange-600" />
-              <span>Yeni Tasarım</span>
+              <span>Nova</span>
             </button>
             <button
               onClick={() => setMobileMenuOpen(true)}
