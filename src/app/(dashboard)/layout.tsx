@@ -442,7 +442,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const updateClock = () => {
       const now = new Date();
       setCurrentTime(
-        now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        now.toLocaleTimeString("tr-TR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          timeZone: "Europe/Istanbul",
+        })
       );
     };
     updateClock();
@@ -2441,14 +2446,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setShowPasskeyModal(true);
-                  }}
-                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-700 hover:text-orange-700 bg-white/60 hover:bg-orange-50/80 border border-white/80 hover:border-orange-200 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
+                  onClick={() => setShowPasskeyModal(true)}
+                  className="p-2 rounded-xl text-slate-300 hover:text-orange-400 hover:bg-slate-800 border border-transparent hover:border-slate-700 transition-all"
+                  title="Face ID / Biyometrik Giriş Bağla"
                 >
-                  <ScanFace className="w-3.5 h-3.5 text-orange-600" />
-                  <span>Face ID / Biyometrik Bağla</span>
+                  <ScanFace className="w-4 h-4" />
                 </button>
 
                 <button
@@ -2880,6 +2882,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
 
         {/* Canlı Yönetici Bildirimleri ve Hızlı Onay Modalları */}
+        {renderPasskeyModal()}
         {renderFloatingAlertAndModals()}
       </div>
     );
@@ -3305,13 +3308,38 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   )}
                 </div>
 
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setUiDesignMode("nova");
+                    }}
+                    className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-2xl text-[11px] font-bold text-orange-700 bg-orange-50 border border-orange-200"
+                  >
+                    <Palette className="w-3.5 h-3.5 text-orange-600" />
+                    <span>Nova</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setUiDesignMode("apex");
+                    }}
+                    className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-2xl text-[11px] font-black text-white bg-slate-900 border border-slate-800"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#FF5400]" />
+                    <span>APEX PRO</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
                     setShowPasskeyModal(true);
                   }}
-                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-700 hover:text-orange-700 bg-white/60 hover:bg-orange-50/80 border border-white/80 hover:border-orange-200 transition-all shadow-xs backdrop-blur-md active:scale-[0.98]"
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-2xl text-xs font-bold text-slate-700 hover:text-orange-700 bg-white/60 hover:bg-orange-50/80 border border-white/80 hover:border-orange-200 transition-all shadow-xs"
                 >
                   <ScanFace className="w-3.5 h-3.5 text-orange-600" />
                   <span>Face ID / Biyometrik Bağla</span>
@@ -3331,27 +3359,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
 
         {/* Personel için Genel Yeniden Sayım Acil Uyarı Bandı */}
-        {showPasskeyModal && (
-          <div
-            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setShowPasskeyModal(false)}
-          >
-            <div
-              className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={() => setShowPasskeyModal(false)}
-                className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-                aria-label="Kapat"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <PasskeyManager compact />
-            </div>
-          </div>
-        )}
+        {renderPasskeyModal()}
         {hasAuditRejection && pathname !== "/staff/audit" && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-top-3">
             <div className="flex items-center gap-3">

@@ -363,8 +363,8 @@ export default function AdminAttendancePage() {
           check_out: item.check_out ?? prev?.check_out ?? null,
           check_in_photo: item.check_in_photo ?? prev?.check_in_photo ?? null,
           check_out_photo: item.check_out_photo ?? prev?.check_out_photo ?? null,
-          latitude: item.latitude ?? prev?.latitude ?? STORE_DEFAULT_LAT,
-          longitude: item.longitude ?? prev?.longitude ?? STORE_DEFAULT_LNG,
+          latitude: item.latitude !== undefined ? item.latitude : prev?.latitude ?? null,
+          longitude: item.longitude !== undefined ? item.longitude : prev?.longitude ?? null,
         });
       }
     }
@@ -375,7 +375,13 @@ export default function AdminAttendancePage() {
 
     if (typeof window !== "undefined") {
       try {
-        localStorage.setItem("hkn_attendance_records_v1", JSON.stringify(mergedAll));
+        // Tarayıcı localStorage 5MB kotasını aşmamak için Base64 fotoğrafları önbelleğe yazma
+        const lightCache = mergedAll.map((r) => ({
+          ...r,
+          check_in_photo: null,
+          check_out_photo: null,
+        }));
+        localStorage.setItem("hkn_attendance_records_v1", JSON.stringify(lightCache));
       } catch {}
     }
 
@@ -475,8 +481,8 @@ export default function AdminAttendancePage() {
           lastCheckOutPhoto: r.check_out_photo || null,
           lastCheckInTime: formatTime(r.check_in),
           lastCheckOutTime: r.check_out ? formatTime(r.check_out) : undefined,
-          lastLatitude: r.latitude ?? STORE_DEFAULT_LAT,
-          lastLongitude: r.longitude ?? STORE_DEFAULT_LNG,
+          lastLatitude: r.latitude ?? null,
+          lastLongitude: r.longitude ?? null,
         };
       } else {
         // En güncel fotoğrafları eksikse tamamla

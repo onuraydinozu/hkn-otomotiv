@@ -24,7 +24,8 @@ export function getRpAndOrigin(req: NextRequest): { rpID: string; origin: string
     req.nextUrl.host ||
     "localhost:3000";
   const host = rawHost.split(",")[0].trim();
-  const rpID = host.split(":")[0];
+  const rawRpID = host.split(":")[0].toLowerCase();
+  const rpID = rawRpID === "www.hknotomotiv.shop" ? "hknotomotiv.shop" : rawRpID;
 
   const protoHeader = req.headers.get("x-forwarded-proto");
   const proto = protoHeader

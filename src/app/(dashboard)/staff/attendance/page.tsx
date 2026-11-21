@@ -595,15 +595,22 @@ export default function StaffAttendancePage() {
           <CheckCircle2 className="w-20 h-20 mx-auto text-emerald-500" />
           <p className="font-black text-xl">{message}</p>
           <div className="flex justify-center">
-            <a
-              href={`https://maps.google.com/?q=${staffStatus?.latitude ?? STORE_DEFAULT_LAT},${staffStatus?.longitude ?? STORE_DEFAULT_LNG}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs bg-white/90 text-blue-700 px-3 py-1.5 rounded-xl border border-blue-200 hover:bg-blue-50 font-bold shadow-xs"
-            >
-              <MapPin className="w-3.5 h-3.5 text-blue-600" />
-              <span>Konum Kaydedildi • Haritada Gör</span>
-            </a>
+            {typeof staffStatus?.latitude === "number" && typeof staffStatus?.longitude === "number" ? (
+              <a
+                href={`https://maps.google.com/?q=${staffStatus.latitude},${staffStatus.longitude}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs bg-white/90 text-blue-700 px-3 py-1.5 rounded-xl border border-blue-200 hover:bg-blue-50 font-bold shadow-xs"
+              >
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                <span>Konum Kaydedildi • Haritada Gör</span>
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs bg-amber-50 text-amber-800 px-3 py-1.5 rounded-xl border border-amber-200 font-semibold">
+                <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                <span>GPS Konumu Alınamadı (İzin Verilmedi)</span>
+              </span>
+            )}
           </div>
           <Button 
             onClick={() => setStatus("IDLE")} 

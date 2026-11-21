@@ -375,10 +375,10 @@ export default function LoginPage() {
 
     const authResult = await authenticateUser(email, password);
 
-    if (!authResult) {
+    if (!authResult || !authResult.user) {
       setTimeout(() => {
         setLoading(false);
-        setError("Geçersiz e-posta veya parola. Lütfen yöneticinizden yetki alınız.");
+        setError(authResult?.error || "Geçersiz kullanıcı adı veya parola. Lütfen yöneticinizden yetki alınız.");
       }, 250);
       return;
     }

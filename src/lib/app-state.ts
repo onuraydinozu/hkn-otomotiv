@@ -371,9 +371,10 @@ export async function deleteSystemUser(userId: string): Promise<void> {
 }
 
 export interface AuthResponse {
-  user: SystemUser;
-  next: "done" | "admin_verify";
+  user?: SystemUser;
+  next?: "done" | "admin_verify";
   requires2fa?: boolean;
+  error?: string;
 }
 
 export async function authenticateUser(
@@ -390,8 +391,10 @@ export async function authenticateUser(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: input, password: cleanPass }),
     });
-    if (!res.ok) return null;
-    const json = await res.json();
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { error: json?.error || "Geçersiz kullanıcı adı veya parola. Lütfen yöneticinizden yetki alınız." };
+    }
     if (json?.success && json.user) {
       return {
         user: json.user,
@@ -400,7 +403,7 @@ export async function authenticateUser(
       };
     }
   } catch {}
-  return null;
+  return { error: "Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol ediniz." };
 }
 
 // 2. KÖR SAYIM AÇ/KAPA
