@@ -753,10 +753,10 @@ export default function AdminAttendancePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
         {/* SABİT QR KOD ALANI */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm text-center flex flex-col items-center justify-center space-y-6">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm text-center flex flex-col items-center justify-start space-y-5 lg:sticky lg:top-6">
           <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center">
             <QrCode className="w-8 h-8" />
           </div>
@@ -836,7 +836,7 @@ export default function AdminAttendancePage() {
             <select
               value={selectedStaffFilter}
               onChange={(e) => setSelectedStaffFilter(e.target.value)}
-              className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 w-full sm:w-56"
+              className="h-10 px-3 py-0 leading-[38px] rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 w-full sm:w-56"
             >
               <option value="ALL">Tüm Personeller</option>
               {staffSummaries.map((s) => (

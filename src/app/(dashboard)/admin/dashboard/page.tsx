@@ -387,7 +387,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* HIZLI İŞLEM KISAYOLLARI */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {[
           { label: "Tezgah Satış", href: "/staff/counter", icon: QrCode, color: "text-orange-600 bg-orange-50 border-orange-200" },
           { label: "Stok & Envanter", href: "/admin/inventory", icon: Package, color: "text-blue-600 bg-blue-50 border-blue-200" },

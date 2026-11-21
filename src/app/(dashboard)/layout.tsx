@@ -443,9 +443,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lastScannedGlobal, setLastScannedGlobal] = useState<string | null>(null);
-  const [permissions, setPermissions] = useState<UserPermissions | null>(() => readPermissionsCookie());
-  const [userRole, setUserRole] = useState<string>(() => readRoleCookie());
-  const [userInitials, setUserInitials] = useState<string>(() => readUserCookie());
+  const [permissions, setPermissions] = useState<UserPermissions | null>(null);
+  const [userRole, setUserRole] = useState<string>("staff");
+  const [userInitials, setUserInitials] = useState<string>("HK");
   const [isAuthSynced, setIsAuthSynced] = useState<boolean>(false);
   const [uiMode, setUiMode] = useState<UiDesignMode>("classic");
   const [novaLauncherOpen, setNovaLauncherOpen] = useState(false);
@@ -460,12 +460,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const isManager =
     userRole === "admin" ||
-    readRoleCookie() === "admin" ||
     permissions?.users === true ||
     userInitials === "OA" ||
     userInitials === "HA" ||
-    readUserCookie() === "OA" ||
-    readUserCookie() === "HA" ||
     pathname.startsWith("/admin");
 
   useEffect(() => {

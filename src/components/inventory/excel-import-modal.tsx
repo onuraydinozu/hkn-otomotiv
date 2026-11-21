@@ -190,6 +190,13 @@ export function ExcelImportModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Excel ile Toplu Fiyat ve Stok Güncelle"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
@@ -212,6 +219,8 @@ export function ExcelImportModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Kapat"
+            title="Kapat"
             className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />

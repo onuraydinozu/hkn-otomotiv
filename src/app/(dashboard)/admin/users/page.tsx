@@ -109,7 +109,7 @@ function PermissionToggle({
 }
 
 export default function AdminUsersPage() {
-  const [users, setUsers] = useState<SystemUser[]>(() => getCachedSystemUsers());
+  const [users, setUsers] = useState<SystemUser[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewingUser, setViewingUser] = useState<SystemUser | null>(null);
@@ -503,14 +503,14 @@ export default function AdminUsersPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600">
-              <tr className="text-[11px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                <th className="px-5 py-3">Personel</th>
-                <th className="px-5 py-3">Kullanıcı Adı / E-Posta</th>
-                <th className="px-5 py-3">Telefon</th>
-                <th className="px-5 py-3">Giriş Parolası</th>
-                <th className="px-5 py-3">Rol</th>
-                <th className="px-5 py-3">Modül İzinleri</th>
-                <th className="px-5 py-3 text-right">İşlemler</th>
+              <tr className="text-[10.5px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                <th className="px-3 py-3">Personel</th>
+                <th className="px-3 py-3">Kullanıcı</th>
+                <th className="px-3 py-3 hidden xl:table-cell">Telefon</th>
+                <th className="px-3 py-3">Parola</th>
+                <th className="px-3 py-3">Rol</th>
+                <th className="px-3 py-3">İzinler</th>
+                <th className="px-3 py-3 text-right">İşlemler</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -519,19 +519,20 @@ export default function AdminUsersPage() {
                 const totalPerms = PERMISSION_DEFS.length;
                 return (
                   <tr key={u.id} className="hover:bg-white/90 transition-colors">
-                    <td className="px-5 py-4">
-                      <span className="font-bold text-slate-900 block">{u.fullName}</span>
+                    <td className="px-3 py-3">
+                      <span className="font-bold text-slate-900 block text-xs sm:text-sm whitespace-nowrap">{u.fullName}</span>
+                      <span className="xl:hidden text-[10px] font-mono text-slate-400 block">{u.phone || ""}</span>
                     </td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-700">{u.email}</td>
-                    <td className="px-5 py-4 text-xs text-slate-600 font-mono">{u.phone || "—"}</td>
-                    <td className="px-5 py-4 text-xs">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-mono text-[11px] font-bold border border-slate-200">
-                        <Lock className="w-3 h-3 text-slate-500" />
-                        •••••••• (Korumalı)
+                    <td className="px-3 py-3 font-mono text-xs text-slate-700 whitespace-nowrap">{u.email}</td>
+                    <td className="px-3 py-3 text-xs text-slate-600 font-mono hidden xl:table-cell whitespace-nowrap">{u.phone || "—"}</td>
+                    <td className="px-3 py-3 text-xs">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-[10.5px] font-bold border border-slate-200 whitespace-nowrap">
+                        <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                        Korumalı
                       </span>
                     </td>
-                    <td className="px-5 py-4">
-                      <span className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                    <td className="px-3 py-3">
+                      <span className={`inline-block px-2 py-0.5 rounded-md text-[10.5px] font-bold whitespace-nowrap ${
                         u.role === "admin" ? "bg-purple-50 text-purple-800 border border-purple-200" :
                         u.role === "counter" ? "bg-blue-50 text-blue-800 border border-blue-200" :
                         "bg-orange-50 text-orange-800 border border-orange-200"
@@ -539,9 +540,9 @@ export default function AdminUsersPage() {
                         {u.roleName}
                       </span>
                     </td>
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-1.5 rounded-full bg-slate-200 max-w-[80px] overflow-hidden">
+                    <td className="px-3 py-3">
+                      <div className="flex items-center gap-1.5">
+                        <div className="hidden xl:block flex-1 h-1.5 rounded-full bg-slate-200 max-w-[60px] overflow-hidden">
                           <div
                             className="h-full rounded-full bg-emerald-500 transition-all"
                             style={{ width: `${(activePerms / totalPerms) * 100}%` }}
@@ -558,7 +559,8 @@ export default function AdminUsersPage() {
                         </button>
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-right flex items-center justify-end gap-2">
+                    <td className="px-3 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
                       {u.email !== "admin@hknotomotiv.com" && u.email !== "onur" && (
                         <>
                           <Button
@@ -568,7 +570,7 @@ export default function AdminUsersPage() {
                               setFormData(u);
                               setIsModalOpen(true);
                             }}
-                            className="h-8 px-2.5 text-xs text-blue-600 hover:bg-blue-50 border-blue-200"
+                            className="h-7 px-2 text-[11px] text-blue-600 hover:bg-blue-50 border-blue-200"
                           >
                             Düzenle
                           </Button>
@@ -580,7 +582,7 @@ export default function AdminUsersPage() {
                               await updateSystemUser(updatedUser);
                               loadUsers();
                             }}
-                            className={`h-8 px-2.5 text-xs ${u.is_suspended ? 'text-green-600 hover:bg-green-50 border-green-200' : 'text-amber-600 hover:bg-amber-50 border-amber-200'}`}
+                            className={`h-7 px-2 text-[11px] ${u.is_suspended ? 'text-green-600 hover:bg-green-50 border-green-200' : 'text-amber-600 hover:bg-amber-50 border-amber-200'}`}
                           >
                             {u.is_suspended ? 'Aktifleştir' : 'Dondur'}
                           </Button>
@@ -622,7 +624,7 @@ export default function AdminUsersPage() {
                                       showToast(`"${u.fullName}" için bugünkü yoklama sıfırlandı.`);
                                     }
                                   }}
-                                  className="h-8 px-2 text-xs text-indigo-600 hover:bg-indigo-50 border-indigo-200"
+                                  className="h-7 px-2 text-xs text-indigo-600 hover:bg-indigo-50 border-indigo-200"
                                   title="Bugünkü Yoklama Kaydını Sıfırla"
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
@@ -634,13 +636,14 @@ export default function AdminUsersPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleDelete(u)}
-                            className="h-8 px-2.5 text-xs text-rose-600 hover:bg-rose-50 border-rose-200"
+                            className="h-7 px-2 text-xs text-rose-600 hover:bg-rose-50 border-rose-200"
                             title="Personeli Şifreyle Sil"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>
                         </>
                       )}
+                      </div>
                     </td>
                   </tr>
                 );

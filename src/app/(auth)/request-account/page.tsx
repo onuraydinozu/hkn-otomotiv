@@ -376,21 +376,17 @@ export default function RequestAccountPage() {
                       <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                         DEPARTMAN / BİRİM *
                       </label>
-                      <div className="relative">
-                        <select
-                          value={department}
-                          onChange={(e) => setDepartment(e.target.value)}
-                          style={{ WebkitAppearance: "none", MozAppearance: "none", appearance: "none" }}
-                          className="w-full h-11 pl-3.5 pr-9 py-0 leading-[42px] rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all cursor-pointer appearance-none"
-                        >
-                          <option value="Yedek Parça & Depo">Yedek Parça & Depo</option>
-                          <option value="Tezgâh Satış">Tezgâh Satış</option>
-                          <option value="Kasa & Ön Muhasebe">Kasa & Ön Muhasebe</option>
-                          <option value="Atölye & Servis">Atölye & Servis</option>
-                          <option value="Yönetim / Genel">Yönetim / Genel</option>
-                        </select>
-                        <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-                      </div>
+                      <select
+                        value={department}
+                        onChange={(e) => setDepartment(e.target.value)}
+                        className="w-full h-11 px-3.5 py-0 leading-[42px] rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all cursor-pointer"
+                      >
+                        <option value="Yedek Parça & Depo">Yedek Parça & Depo</option>
+                        <option value="Tezgâh Satış">Tezgâh Satış</option>
+                        <option value="Kasa & Ön Muhasebe">Kasa & Ön Muhasebe</option>
+                        <option value="Atölye & Servis">Atölye & Servis</option>
+                        <option value="Yönetim / Genel">Yönetim / Genel</option>
+                      </select>
                     </div>
                   </div>
 
