@@ -21,6 +21,7 @@ import {
   Sparkles,
   Bell,
   BellRing,
+  Smartphone,
 } from "lucide-react";
 import { subscribeToPushNotifications } from "@/lib/push-client";
 
@@ -187,7 +188,7 @@ export default function CustomerReturnPortalPage() {
 
   useEffect(() => {
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-    const urlCode = params?.get("code")?.trim() || "";
+    const urlCode = (params?.get("code") || params?.get("phone") || params?.get("tel") || "").trim();
 
     fetch("/api/public/returns?mode=settings", { cache: "no-store" })
       .then((r) => r.json())
@@ -819,8 +820,8 @@ export default function CustomerReturnPortalPage() {
                         İade & Garanti Durumu Sorgula
                       </h1>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Size verilen <strong>Takip Kodu</strong> (örn. HKN-IADE-4821) veya kayıtlı{" "}
-                        <strong>Telefon Numaranız</strong> ile canlı durumu görüntüleyin.
+                        <strong>Telefon Numaranız</strong> (05XX...), <strong>Takip Kodunuz</strong> (HKN-IADE-...) veya{" "}
+                        <strong>Fatura No</strong> ile canlı durumu sorgulayın ya da SMS ile bilgi isteyin.
                       </p>
                     </div>
 
@@ -829,7 +830,7 @@ export default function CustomerReturnPortalPage() {
                         type="text"
                         value={trackQuery}
                         onChange={(e) => setTrackQuery(e.target.value)}
-                        placeholder="Takip Kodu (HKN-IADE-...) veya Telefon No"
+                        placeholder="Tel No (05XX...), Takip Kodu (HKN-IADE-...) veya Fatura No"
                         className="flex-1 px-4 py-3 rounded-2xl border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                       />
                       <button
@@ -841,6 +842,27 @@ export default function CustomerReturnPortalPage() {
                         <span>{tracking ? "Sorgulanıyor..." : "Sorgula"}</span>
                       </button>
                     </form>
+
+                    {/* SMS ile İade Takibi Kısayolu */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                      <div className="flex items-center gap-2 text-xs text-slate-600">
+                        <Smartphone className="w-4 h-4 text-slate-700 shrink-0" />
+                        <span>
+                          Telefonunuzdan doğrudan <strong>SMS ile iade durumu</strong> sormak ister misiniz?
+                        </span>
+                      </div>
+                      <a
+                        href={`sms:05382015058?&body=${encodeURIComponent(
+                          `HKN OTOMOTIV IADE TAKIP: ${
+                            trackQuery.trim() || "Tel No / Takip Kodu"
+                          } icin guncel durum bilgisi rica ediyorum.`
+                        )}`}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition whitespace-nowrap"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 text-orange-400" />
+                        <span>SMS ile Sor (0538 201 5058)</span>
+                      </a>
+                    </div>
 
                     {trackError && (
                       <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
@@ -979,16 +1001,30 @@ export default function CustomerReturnPortalPage() {
                                 <span className="text-[11px] text-slate-500">
                                   Neden: <strong className="text-slate-700">{item.reason}</strong>
                                 </span>
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-3 flex-wrap">
                                   <button
                                     type="button"
                                     disabled={pushLoading}
-                                    onClick={() => handleEnablePush(item.trackingCode)}
+                                    onClick={() =>
+                                      handleEnablePush(
+                                        item.trackingCode,
+                                        trackQuery.replace(/\D/g, "").length >= 10 ? trackQuery : undefined
+                                      )
+                                    }
                                     className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline"
                                   >
                                     <Bell className="w-3.5 h-3.5" />
                                     <span>Bildirim Aç</span>
                                   </button>
+                                  <a
+                                    href={`sms:?&body=${encodeURIComponent(
+                                      `HKN OTOMOTIV Iade Takip: ${item.trackingCode} (${item.partName}) - Durum: ${meta.label} | https://hknotomotiv.shop/iade?code=${item.trackingCode}`
+                                    )}`}
+                                    className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:underline"
+                                  >
+                                    <Smartphone className="w-3.5 h-3.5" />
+                                    <span>SMS Paylaş</span>
+                                  </a>
                                   <button
                                     type="button"
                                     onClick={() => openWhatsAppSupport(item.trackingCode, item.partName)}

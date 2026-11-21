@@ -266,8 +266,11 @@ export default function AdminReturnsPage() {
       const totalAmount = Math.round(quantity * (Number(unitPrice) || 0) * 100) / 100;
       const matchedAcc = accounts.find((a) => a.id === accountId);
       const now = new Date();
+      const randCode = Math.floor(1000 + Math.random() * 9000);
       const rec: ReturnRecord = {
         id: `ret-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
+        trackingCode: `HKN-IADE-${randCode}`,
+        source: "INTERNAL",
         partId: selectedPart?.id,
         partName,
         sku: selectedPart?.sku || selectedPart?.hkn_sku,
@@ -277,11 +280,14 @@ export default function AdminReturnsPage() {
         totalAmount,
         accountId: matchedAcc?.id,
         accountName: matchedAcc?.name,
+        customerName: matchedAcc?.name,
+        customerPhone: matchedAcc?.phone || undefined,
         condition,
         status: condition === "SAGLAM_STOGA" ? "STOGA_ALINDI" : "ACIK",
         reason: reason.trim() || (condition === "SAGLAM_STOGA" ? "Müşteri iadesi (Sağlam)" : "Arızalı / Garanti iadesi"),
         createdBy: getActiveUserName() || "Yönetici",
         createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
       };
 
       // 1. Buluta iade kaydını yaz

@@ -100,6 +100,7 @@ export async function GET(request: NextRequest) {
 
     const matched = all.filter((r) => {
       if (r.trackingCode && r.trackingCode.toUpperCase() === qUpper) return true;
+      if (r.invoiceNo && r.invoiceNo.trim().toUpperCase() === qUpper) return true;
       if (qPhone.length >= 10 && r.customerPhone) {
         return normalizePhone(r.customerPhone) === qPhone;
       }
