@@ -200,7 +200,7 @@ export default function AdminReturnsPage() {
       `Parça: ${rec.partName} (${rec.quantity} Adet)`,
       `Güncel Durum: *${statusLabels[rec.status] || rec.status}*`,
       ...(rec.adminNote ? [`Not: ${rec.adminNote}`] : []),
-      `Canlı takip: https://hknotomotiv.shop/musteri-iade`,
+      `Canlı takip: https://hknotomotiv.shop/iade`,
     ].join("\n");
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
@@ -489,7 +489,7 @@ export default function AdminReturnsPage() {
             <button
               type="button"
               onClick={() => {
-                const url = `${window.location.origin}/musteri-iade`;
+                const url = `${window.location.origin}/iade`;
                 navigator.clipboard?.writeText(url);
                 setCopiedPortalUrl(true);
                 showToast("Müşteri portalı linki panoya kopyalandı!");
@@ -501,7 +501,7 @@ export default function AdminReturnsPage() {
               <span>{copiedPortalUrl ? "Kopyalandı" : "Portal Linkini Kopyala"}</span>
             </button>
             <a
-              href="/musteri-iade"
+              href="/iade"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FF5400] hover:bg-orange-600 text-white text-xs font-bold transition"
@@ -517,7 +517,7 @@ export default function AdminReturnsPage() {
             {
               key: "portalEnabled" as const,
               label: "Müşteri Portalı (Genel)",
-              desc: "Müşterilerin /musteri-iade erişimi",
+              desc: "Müşterilerin hknotomotiv.shop/iade erişimi",
             },
             {
               key: "allowReturnRequest" as const,

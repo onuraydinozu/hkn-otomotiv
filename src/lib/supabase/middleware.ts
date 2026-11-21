@@ -5,6 +5,7 @@ const PUBLIC_PAGES = new Set([
   "/login",
   "/forgot-password",
   "/request-account",
+  "/iade",
   "/musteri-iade",
   "/kvkk",
   "/privacy",
