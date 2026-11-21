@@ -2735,7 +2735,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             onClick={() => setNovaLauncherOpen(true)}
             className="flex flex-col items-center justify-center -mt-5"
           >
-            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-600 text-white flex items-center justify-center shadow-lg shadow-orange-500/40 border-2 border-[#0E131F] active:scale-95 transition-transform">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-orange-500 via-amber-500 to-rose-600 text-white flex items-center justify-center shadow-lg shadow-orange-500/40 border-2 border-[#0E131F] active:scale-95 transition-transform">
               <LayoutGrid className="w-6 h-6 stroke-[2.5]" />
             </div>
             <span className="text-[10px] font-black text-orange-400 mt-1">Modüller</span>

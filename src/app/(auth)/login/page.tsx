@@ -60,6 +60,15 @@ export default function LoginPage() {
   const [verifying2fa, setVerifying2fa] = useState(false);
   const [legalModal, setLegalModal] = useState<"kvkk" | "privacy" | null>(null);
 
+  useEffect(() => {
+    if (!legalModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLegalModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [legalModal]);
+
   // Yönetici Girişi Kamera & Güvenlik Fotoğrafı Stateleri
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -660,11 +669,11 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-xl font-black tracking-tight text-[#0E1116] uppercase font-sans">
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+              <h2 className="text-base sm:text-xl font-black tracking-tight text-[#0E1116] uppercase font-sans whitespace-nowrap">
                 HKN <span className="text-[#FF5400]">OTOMOTİV</span>
               </h2>
-              <span className="text-[9px] font-mono tracking-widest bg-[#0E1116] text-amber-400 px-2 py-0.5 rounded uppercase font-semibold">
+              <span className="text-[9px] font-mono tracking-widest bg-[#0E1116] text-amber-400 px-2 py-0.5 rounded uppercase font-semibold whitespace-nowrap shrink-0">
                 PORTAL V4
               </span>
             </div>
@@ -1289,8 +1298,20 @@ export default function LoginPage() {
 
       {/* YASAL METİNLER AÇILIR MODALI */}
       {legalModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-2xl rounded-3xl bg-white border border-slate-200/90 shadow-2xl p-6 sm:p-8 max-h-[85vh] flex flex-col">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={legalModal === "kvkk" ? "KVKK Aydınlatma Metni" : "Gizlilik ve Çerez Politikası"}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setLegalModal(null);
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLegalModal(null);
+          }}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-200"
+        >
+          <div className="relative w-full max-w-2xl rounded-3xl bg-white border border-slate-200 shadow-2xl p-6 sm:p-8 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-200/80 flex items-center justify-center text-[#FF5400]">

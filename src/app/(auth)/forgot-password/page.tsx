@@ -418,33 +418,34 @@ export default function ForgotPasswordPage() {
       )}
 
       {/* ── ÜST KURUMSAL HEADER ── */}
-      <header className="relative z-10 w-full pt-6 px-6 lg:px-14 flex items-center justify-between border-b border-black/[0.06] pb-5">
-        <Link href="/login" className="flex items-center gap-4 group">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0E1116] to-slate-900 border border-slate-700/60 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform">
+      <header className="relative z-10 w-full pt-5 sm:pt-6 px-4 sm:px-6 lg:px-14 flex items-center justify-between gap-3 border-b border-black/[0.06] pb-4 sm:pb-5">
+        <Link href="/login" className="flex items-center gap-3 sm:gap-4 group min-w-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#0E1116] to-slate-900 border border-slate-700/60 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform shrink-0">
             <Wrench className="w-5 h-5 text-[#FF5400] transform -rotate-45" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-black tracking-tight text-[#0E1116] uppercase font-sans">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-base sm:text-lg font-black tracking-tight text-[#0E1116] uppercase font-sans whitespace-nowrap">
                 HKN <span className="text-[#FF5400]">OTOMOTİV</span>
               </h1>
-              <span className="text-[9px] font-mono tracking-widest bg-[#0E1116] text-amber-400 px-2 py-0.5 rounded uppercase font-semibold">
+              <span className="hidden sm:inline-block text-[9px] font-mono tracking-widest bg-[#0E1116] text-amber-400 px-2 py-0.5 rounded uppercase font-semibold whitespace-nowrap">
                 YÖNETİCİ ONAY SİSTEMİ
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 font-medium">
+            <p className="text-[11px] text-slate-500 font-medium truncate">
               Güvenli Personel Şifre Sıfırlama Portalı
             </p>
           </div>
         </Link>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 shrink-0">
           <Link
             href="/login"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition-all shadow-xs active:scale-95"
+            className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition-all shadow-sm active:scale-95 whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4 text-[#FF5400]" />
-            <span>Giriş Ekranına Dön</span>
+            <ArrowLeft className="w-4 h-4 text-[#FF5400] shrink-0" />
+            <span className="hidden sm:inline">Giriş Ekranına Dön</span>
+            <span className="sm:hidden">Giriş</span>
           </Link>
         </div>
       </header>
@@ -490,7 +491,7 @@ export default function ForgotPasswordPage() {
                       onChange={(e) => setIdentifier(e.target.value)}
                       placeholder="Kullanıcı adı veya e-posta adresi"
                       autoFocus
-                      className="w-full h-13 px-4 rounded-2xl bg-white border-2 border-slate-300 focus:border-[#FF5400] focus:ring-4 focus:ring-orange-500/15 text-sm font-semibold text-slate-900 outline-none transition-all shadow-xs"
+                      className="w-full h-12 px-4 rounded-2xl bg-white border-2 border-slate-300 focus:border-[#FF5400] focus:ring-4 focus:ring-orange-500/15 text-sm font-semibold text-slate-900 outline-none transition-all shadow-sm"
                     />
                   </div>
 
@@ -504,7 +505,7 @@ export default function ForgotPasswordPage() {
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-13 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-black text-xs tracking-wider uppercase transition-all shadow-xl active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                    className="w-full h-12 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-black text-xs tracking-wider uppercase transition-all shadow-xl active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <>
@@ -733,7 +734,7 @@ export default function ForgotPasswordPage() {
                     consumePasswordResetRequest(activeRequest.id);
                   }
                 }}
-                className="w-full h-13 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2"
+                className="w-full h-12 rounded-2xl bg-[#0E1116] hover:bg-slate-800 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2"
               >
                 <span>Giriş Ekranına Git ve Oturum Aç</span>
                 <ArrowRight className="w-4 h-4 text-[#FF5400]" />
@@ -957,7 +958,7 @@ export default function ForgotPasswordPage() {
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-13 rounded-2xl bg-[#FF5400] hover:bg-orange-600 text-white font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-orange-500/25 active:scale-[0.99] flex items-center justify-center gap-2"
+                    className="w-full h-12 rounded-2xl bg-[#FF5400] hover:bg-orange-600 text-white font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-orange-500/25 active:scale-[0.99] flex items-center justify-center gap-2"
                   >
                     {loading ? (
                       <>

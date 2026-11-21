@@ -2047,7 +2047,7 @@ export default function CounterAndStockEntryPage() {
 
                   <Button
                     type="submit"
-                    className="w-full h-13 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-sm shadow-md gap-2"
+                    className="w-full h-12 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-sm shadow-md gap-2"
                   >
                     <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
                     <span>[+ GİRDİ] {entryQty} Adet Parçayı Stoğa Kabul Et</span>

@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   Send,
   Layers,
+  ChevronDown,
 } from "lucide-react";
 import {
   saveAccountRegistrationRequest,
@@ -375,17 +376,21 @@ export default function RequestAccountPage() {
                       <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                         DEPARTMAN / BİRİM *
                       </label>
-                      <select
-                        value={department}
-                        onChange={(e) => setDepartment(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all cursor-pointer"
-                      >
-                        <option value="Yedek Parça & Depo">Yedek Parça & Depo</option>
-                        <option value="Tezgâh Satış">Tezgâh Satış</option>
-                        <option value="Kasa & Ön Muhasebe">Kasa & Ön Muhasebe</option>
-                        <option value="Atölye & Servis">Atölye & Servis</option>
-                        <option value="Yönetim / Genel">Yönetim / Genel</option>
-                      </select>
+                      <div className="relative">
+                        <select
+                          value={department}
+                          onChange={(e) => setDepartment(e.target.value)}
+                          style={{ WebkitAppearance: "none", MozAppearance: "none", appearance: "none" }}
+                          className="w-full h-11 pl-3.5 pr-9 py-0 leading-[42px] rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all cursor-pointer appearance-none"
+                        >
+                          <option value="Yedek Parça & Depo">Yedek Parça & Depo</option>
+                          <option value="Tezgâh Satış">Tezgâh Satış</option>
+                          <option value="Kasa & Ön Muhasebe">Kasa & Ön Muhasebe</option>
+                          <option value="Atölye & Servis">Atölye & Servis</option>
+                          <option value="Yönetim / Genel">Yönetim / Genel</option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
                     </div>
                   </div>
 
@@ -473,6 +478,8 @@ export default function RequestAccountPage() {
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"}
+                          title={showPassword ? "Şifreyi gizle" : "Şifreyi göster"}
                           className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
                         >
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -484,14 +491,25 @@ export default function RequestAccountPage() {
                       <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                         ŞİFRE TEKRARI *
                       </label>
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        required
-                        value={passwordConfirm}
-                        onChange={(e) => setPasswordConfirm(e.target.value)}
-                        placeholder="Şifreyi yeniden yazın"
-                        className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all font-mono"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          required
+                          value={passwordConfirm}
+                          onChange={(e) => setPasswordConfirm(e.target.value)}
+                          placeholder="Şifreyi yeniden yazın"
+                          className="w-full h-11 px-3.5 pr-9 rounded-xl bg-white border border-slate-200 focus:border-[#FF5400] text-xs font-semibold text-slate-900 outline-none transition-all font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? "Şifre tekrarını gizle" : "Şifre tekrarını göster"}
+                          title={showPassword ? "Şifre tekrarını gizle" : "Şifre tekrarını göster"}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
