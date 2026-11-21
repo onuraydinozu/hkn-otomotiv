@@ -276,21 +276,30 @@ export default function StaffAttendancePage() {
 
   const takePhotoAndSubmit = async () => {
     try {
-      setStatus("PROCESSING");
+      // ÖNCE video aktifken fotoğrafı çek (setStatus("PROCESSING") video elementini kapatmadan önce!)
       const canvas = document.createElement("canvas");
+      let photoBase64 = "";
       if (videoRef.current) {
-        const rawW = videoRef.current.videoWidth || 360;
-        const rawH = videoRef.current.videoHeight || 480;
+        const video = videoRef.current;
+        // iOS Safari'de video karesi henüz hazır değilse kısa süre bekle
+        if (video.readyState < 2 || video.videoWidth === 0) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        const rawW = video.videoWidth || 360;
+        const rawH = video.videoHeight || 480;
         const scale = Math.min(1, 280 / Math.max(rawW, 1));
         canvas.width = Math.round(rawW * scale);
         canvas.height = Math.round(rawH * scale);
         const ctx = canvas.getContext("2d");
-        
-        ctx?.translate(canvas.width, 0);
-        ctx?.scale(-1, 1);
-        ctx?.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+        if (ctx) {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          photoBase64 = canvas.toDataURL("image/jpeg", 0.62);
+        }
       }
-      const photoBase64 = canvas.toDataURL("image/jpeg", 0.55);
+
+      setStatus("PROCESSING");
 
       // Önceden alınmış konumu anında kullan (0ms); yoksa en fazla 400ms bekle, bina içindeyse mağaza QR konumunu ata
       let lat = coordsRef.current?.lat ?? null;

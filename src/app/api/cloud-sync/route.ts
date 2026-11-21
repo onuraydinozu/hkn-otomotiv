@@ -201,11 +201,11 @@ export async function GET(req: NextRequest) {
         const found = list.find((l) => l.id === logId);
         return NextResponse.json({ success: true, data: found || null });
       }
-      // Kota tasarrufu: Liste döndürülürken 300KB Base64 fotoğraflar strip edilir, tıklanınca tek çekilir
-      const sanitized = list.map((l) => ({
+      // Son 15 fotoğrafı tabloda anında önizleme için gönder, daha eskilerini tıklandığında yükle
+      const sanitized = list.map((l, idx) => ({
         ...l,
         hasPhoto: Boolean(l.photoBase64),
-        photoBase64: null,
+        photoBase64: idx < 15 ? l.photoBase64 : null,
       }));
       return NextResponse.json({ success: true, data: sanitized });
     }

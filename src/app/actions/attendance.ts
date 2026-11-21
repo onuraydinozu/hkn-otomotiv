@@ -120,14 +120,13 @@ function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceR
   );
 
   // JSON şişmesini ve Vercel 4.5MB limitini önlemek için:
-  // Son 40 kayıt veya son 14 gün dışındaki eski selfie Base64 fotoğraflarını temizle,
-  // ancak personel yoklama saatleri, konum ve devam geçmişini eksiksiz koru.
+  // Son 100 kayıt ve son 90 gün içindeki tüm personel selfie fotoğraflarını eksiksiz koru.
   const nowMs = Date.now();
-  const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+  const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
   return sorted.map((record, index) => {
-    const isOld = record.check_in && nowMs - new Date(record.check_in).getTime() > FOURTEEN_DAYS_MS;
-    if (index > 40 || isOld) {
+    const isOld = record.check_in && nowMs - new Date(record.check_in).getTime() > NINETY_DAYS_MS;
+    if (index >= 100 || isOld) {
       return {
         ...record,
         check_in_photo: null,
