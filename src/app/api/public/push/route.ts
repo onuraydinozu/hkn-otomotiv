@@ -6,6 +6,11 @@ const pushRateMap = new Map<string, { count: number; resetAt: number }>();
 
 function checkPushRateLimit(ip: string, maxPerMin = 20): boolean {
   const now = Date.now();
+  if (pushRateMap.size > 200) {
+    pushRateMap.forEach((v, k) => {
+      if (v.resetAt < now) pushRateMap.delete(k);
+    });
+  }
   const cur = pushRateMap.get(ip);
   if (!cur || cur.resetAt < now) {
     pushRateMap.set(ip, { count: 1, resetAt: now + 60_000 });

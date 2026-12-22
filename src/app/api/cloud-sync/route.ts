@@ -655,7 +655,11 @@ export async function POST(req: NextRequest) {
 
     if (type === "audit_state") {
       if (action === "save" && payload) {
-        const data = await saveCloudAuditStateAction(payload);
+        const safePatch =
+          session.role === "admin"
+            ? payload
+            : { rejectionNotice: payload.rejectionNotice ?? null };
+        const data = await saveCloudAuditStateAction(safePatch);
         return NextResponse.json({ success: true, data });
       }
     }
@@ -725,7 +729,7 @@ export async function POST(req: NextRequest) {
               url: `/iade?code=${encodeURIComponent(code)}`,
               tag: `return-status-${code}`,
             }
-          ).catch(() => {});
+          ).catch((err) => console.error("[cloud-sync] Müşteri push hatası:", err));
         }
 
         return NextResponse.json({ success: true, data });

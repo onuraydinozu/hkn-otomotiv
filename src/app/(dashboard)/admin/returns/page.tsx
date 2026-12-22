@@ -399,23 +399,48 @@ export default function AdminReturnsPage() {
   };
 
   const handleStatusChange = async (id: string, status: ReturnRecord["status"]) => {
+    const prevList = returns;
     setReturns((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-    await fetch("/api/cloud-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "returns", action: "updateStatus", payload: { id, status } }),
-    }).catch(() => {});
-    showToast("İade durumu güncellendi.");
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "returns", action: "updateStatus", payload: { id, status } }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setReturns(prevList);
+        showToast(json?.error || "İade durumu güncellenemedi.");
+        return;
+      }
+      if (Array.isArray(json.data)) setReturns(json.data);
+      showToast("İade durumu güncellendi.");
+    } catch {
+      setReturns(prevList);
+      showToast("Sunucuya bağlanılamadı, durum güncellenemedi.");
+    }
   };
 
   const handleDelete = async (id: string) => {
+    const prevList = returns;
     setReturns((prev) => prev.filter((r) => r.id !== id));
-    await fetch("/api/cloud-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "returns", action: "delete", payload: { id } }),
-    }).catch(() => {});
-    showToast("İade kaydı silindi.");
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "returns", action: "delete", payload: { id } }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setReturns(prevList);
+        showToast(json?.error || "İade kaydı silinemedi.");
+        return;
+      }
+      showToast("İade kaydı silindi.");
+    } catch {
+      setReturns(prevList);
+      showToast("Sunucuya bağlanılamadı, kayıt silinemedi.");
+    }
   };
 
   const portalReturns = returns.filter((r) => r.source === "CUSTOMER_PORTAL");

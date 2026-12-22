@@ -98,8 +98,12 @@ async function r2Request(method: "GET" | "PUT", objectKey: string, body?: string
       cache: "no-store",
     });
     clearTimeout(timer);
+    if (!response.ok && response.status !== 404) {
+      console.error(`[cloud-kv] R2 ${method} ${objectKey} HTTP ${response.status}`);
+    }
     return response;
-  } catch {
+  } catch (err: any) {
+    console.error(`[cloud-kv] R2 ${method} ${objectKey} error:`, err?.message || err);
     return null;
   }
 }
@@ -112,8 +116,8 @@ export async function readCloudJson<T>(key: string, defaultValue: T): Promise<T>
       const parsed = (await res.json()) as T;
       globalStore.__hknCloudMemCache![key] = { data: parsed, updatedAt: Date.now() };
       return parsed;
-    } catch {
-      // fall through
+    } catch (err: any) {
+      console.error(`[cloud-kv] JSON parse error for ${key}:`, err?.message || err);
     }
   }
   if (mem !== undefined) {
@@ -123,7 +127,12 @@ export async function readCloudJson<T>(key: string, defaultValue: T): Promise<T>
 }
 
 export async function writeCloudJson<T>(key: string, data: T): Promise<boolean> {
-  globalStore.__hknCloudMemCache![key] = { data, updatedAt: Date.now() };
   const res = await r2Request("PUT", key, JSON.stringify(data));
-  return !!(res && res.ok);
+  const ok = !!(res && res.ok);
+  if (ok) {
+    globalStore.__hknCloudMemCache![key] = { data, updatedAt: Date.now() };
+  } else {
+    console.error(`[cloud-kv] R2 write failed for ${key}`);
+  }
+  return ok;
 }

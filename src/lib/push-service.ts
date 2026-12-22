@@ -135,6 +135,8 @@ async function dispatchPush(
         const status = err?.statusCode;
         if (status === 404 || status === 410) {
           expiredEndpoints.add(t.subscription.endpoint);
+        } else {
+          console.error("[push-service] Bildirim gönderim hatası:", status, err?.message || err);
         }
       }
     })

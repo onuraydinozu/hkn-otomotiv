@@ -140,7 +140,9 @@ export default function AdminAuditVariancePage() {
 
     // 4 saniyede bir buluttan yeni sayım var mı diye otomatik kontrol et
     const pollTimer = setInterval(() => {
-      void loadAuditComparisons();
+      if (typeof document !== "undefined" && !document.hidden) {
+        void loadAuditComparisons();
+      }
     }, 4000);
 
     const handleSync = () => {

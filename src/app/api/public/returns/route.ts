@@ -12,6 +12,11 @@ const rateMap = new Map<string, { count: number; resetAt: number }>();
 
 function checkRateLimit(ip: string, maxPerMin = 15): boolean {
   const now = Date.now();
+  if (rateMap.size > 200) {
+    rateMap.forEach((v, k) => {
+      if (v.resetAt < now) rateMap.delete(k);
+    });
+  }
   const cur = rateMap.get(ip);
   if (!cur || cur.resetAt < now) {
     rateMap.set(ip, { count: 1, resetAt: now + 60_000 });
@@ -234,7 +239,7 @@ export async function POST(request: NextRequest) {
       body: `${customerName} • ${partName} (${quantity} Adet) — Kod: ${trackingCode}`,
       url: "/admin/returns",
       tag: `new-return-${trackingCode}`,
-    }).catch(() => {});
+    }).catch((err) => console.error("[public/returns] Admin push hatası:", err));
 
     return NextResponse.json({
       success: true,
