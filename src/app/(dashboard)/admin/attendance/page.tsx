@@ -590,10 +590,10 @@ export default function AdminAttendancePage() {
 
   const formatGroupDateTitle = (dateStr: string) => {
     try {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
       const yesterday = new Date();
       yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = yesterday.toISOString().slice(0, 10);
+      const yesterdayStr = yesterday.toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
 
       const d = new Date(dateStr);
       const formatted = d.toLocaleDateString("tr-TR", {

@@ -772,7 +772,7 @@ export default function CounterAndStockEntryPage() {
       appendCustomLedgerTransaction({
         id: `tx-sale-${Date.now()}`,
         accountId: matchedAccount.id,
-        date: new Date().toISOString().slice(0, 10),
+        date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
         time: now,
         type: "SATIS",
         title: `${activePart.name} (${numSaleQty} Adet)`,

@@ -69,7 +69,7 @@ export default function StaffCashDeskPage() {
 
   // 2. Gün Sonu Ekle State
   const [closingForm, setClosingForm] = useState({
-    date: new Date().toISOString().slice(0, 10),
+    date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
     cashAmount: "" as number | "",
     posAmount: "" as number | "",
     description: "",
@@ -202,7 +202,7 @@ export default function StaffCashDeskPage() {
     showToast(`Gün sonu kaydedildi: Nakit ${cash.toLocaleString("tr-TR")} ₺ + POS ${pos.toLocaleString("tr-TR")} ₺`);
     setActiveModal(null);
     setClosingForm({
-      date: new Date().toISOString().slice(0, 10),
+      date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
       cashAmount: "",
       posAmount: "",
       description: "",
@@ -320,7 +320,7 @@ export default function StaffCashDeskPage() {
     ]);
 
     await exportToExcel({
-      filename: `HKN_Kasa_Raporu_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filename: `HKN_Kasa_Raporu_${new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" })}.xlsx`,
       sheetName: "Kasa Hareketleri",
       headers,
       rows,

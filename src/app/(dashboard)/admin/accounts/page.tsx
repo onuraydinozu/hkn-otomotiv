@@ -96,7 +96,7 @@ export default function AdminAccountsPage() {
         taxNo: a.tax_number || "Belirtilmedi",
         phone: a.phone || "-",
         balance: Number(a.balance) || 0,
-        lastMovement: a.last_movement_at ? a.last_movement_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
+        lastMovement: a.last_movement_at ? a.last_movement_at.slice(0, 10) : new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
       }));
       setAccounts(formatted);
     } else {
@@ -275,7 +275,7 @@ export default function AdminAccountsPage() {
       taxNo: newAcc.taxNo || "1111111111",
       phone: newAcc.phone || "0500 000 00 00",
       balance: Number(newAcc.initialBalance) || 0,
-      lastMovement: new Date().toISOString().slice(0, 10),
+      lastMovement: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
     };
 
     const res = await createAccountInDb({
@@ -327,7 +327,7 @@ export default function AdminAccountsPage() {
                 phone: editAcc.phone || "-",
                 taxNo: editAcc.taxNo || "Belirtilmedi",
                 balance: editAcc.balance,
-                lastMovement: new Date().toISOString().slice(0, 10),
+                lastMovement: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
               }
             : item
         )
@@ -353,7 +353,7 @@ export default function AdminAccountsPage() {
     appendCustomLedgerTransaction({
       id: `tx-pay-${Date.now()}`,
       accountId: paymentModalAccount.id,
-      date: new Date().toISOString().slice(0, 10),
+      date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
       time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
       type: paymentType === "TAHSILAT" ? "TAHSILAT" : "ODEME",
       title: paymentType === "TAHSILAT" ? "Cari Tahsilat Makbuzu" : "Cari Ödeme Makbuzu",
@@ -371,7 +371,7 @@ export default function AdminAccountsPage() {
           return {
             ...item,
             balance: newBal,
-            lastMovement: new Date().toISOString().slice(0, 10),
+            lastMovement: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
           };
         }
         return item;
@@ -402,7 +402,7 @@ export default function AdminAccountsPage() {
     appendCustomLedgerTransaction({
       id: `tx-deduct-${Date.now()}`,
       accountId: deductModalAccount.id,
-      date: new Date().toISOString().slice(0, 10),
+      date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
       time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
       type: "BAKIYE_DUSUMU",
       title: `Bakiye Düşümü (${deductReason})`,
@@ -420,7 +420,7 @@ export default function AdminAccountsPage() {
           ? {
               ...item,
               balance: newBal,
-              lastMovement: new Date().toISOString().slice(0, 10),
+              lastMovement: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
             }
           : item
       )
@@ -449,7 +449,7 @@ export default function AdminAccountsPage() {
     appendCustomLedgerTransaction({
       id: `tx-reset-${Date.now()}`,
       accountId: resetModalAccount.id,
-      date: new Date().toISOString().slice(0, 10),
+      date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
       time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
       type: "CARI_SIFIRLAMA",
       title: "Cari Hesap Sıfırlama (Hesap Kapatıldı)",
@@ -467,7 +467,7 @@ export default function AdminAccountsPage() {
           ? {
               ...item,
               balance: 0,
-              lastMovement: new Date().toISOString().slice(0, 10),
+              lastMovement: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
             }
           : item
       )
@@ -515,7 +515,7 @@ export default function AdminAccountsPage() {
     setAccounts((prev) =>
       prev.map((acc) =>
         acc.id === calendarModalAccount.id
-          ? { ...acc, balance: updatedBal, lastMovement: new Date().toISOString().slice(0, 10) }
+          ? { ...acc, balance: updatedBal, lastMovement: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }) }
           : acc
       )
     );
@@ -583,7 +583,7 @@ export default function AdminAccountsPage() {
     ]);
 
     await exportToExcel({
-      filename: `HKN_Cari_Hesaplar_Listesi_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filename: `HKN_Cari_Hesaplar_Listesi_${new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" })}.xlsx`,
       sheetName: "Cari Hesaplar",
       headers,
       rows,

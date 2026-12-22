@@ -494,8 +494,8 @@ export function restoreDeletedAccount(accountId: string) {
         city: "İstanbul",
         tax_number: restoredItem.taxNo || null,
         balance: restoredItem.balance || 0,
-        last_movement_at: new Date().toISOString().slice(0, 10),
-        created_at: new Date().toISOString().slice(0, 10),
+        last_movement_at: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
+        created_at: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
       };
       saveAccountsToLocalCache([...accounts.filter((a) => a.id !== restoredAcc.id), restoredAcc]);
       postCloudSyncApi("accounts", "upsert", restoredAcc, () => upsertCloudAccountAction(restoredAcc)).catch(() => {});
