@@ -31,8 +31,8 @@ interface RedListItem extends PartWithInventory {
 }
 
 export default function RedListPage() {
-  const [loading, setLoading] = useState(() => !getCachedParts());
-  const [rawParts, setRawParts] = useState<PartWithInventory[]>(() => getCachedParts() || []);
+  const [loading, setLoading] = useState(true);
+  const [rawParts, setRawParts] = useState<PartWithInventory[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [maxStockFilter, setMaxStockFilter] = useState<number>(3); // Varsayılan: Stok <= 3 olanlar
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -61,6 +61,11 @@ export default function RedListPage() {
   }, []);
 
   useEffect(() => {
+    const cached = getCachedParts();
+    if (cached && cached.length > 0) {
+      setRawParts(cached);
+      setLoading(false);
+    }
     fetchLiveRedList();
 
     // Diğer sekmeler veya satış işlemlerinden gelen güncellemeleri anlık dinle

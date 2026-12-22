@@ -164,7 +164,12 @@ export default function AdminReturnsPage() {
         }),
       });
       const json = await res.json().catch(() => null);
-      if (json?.success && Array.isArray(json.data)) {
+      if (!res.ok || !json?.success) {
+        showToast(json?.error || "Talep güncellenemedi (yetki veya bağlantı hatası).");
+        return;
+      }
+
+      if (Array.isArray(json.data)) {
         setReturns(json.data);
       } else {
         setReturns((prev) =>
@@ -175,8 +180,44 @@ export default function AdminReturnsPage() {
           )
         );
       }
+
+      // Müşteri portalı iadesi ilk kez STOGA_ALINDI yapıldıysa eşleşen envanter parçasının stoğunu otomatik artır
+      let stockNote = "";
+      if (reviewStatus === "STOGA_ALINDI" && reviewTarget.status !== "STOGA_ALINDI") {
+        const targetSku = (reviewTarget.sku || "").trim().toLowerCase();
+        const targetOem = (reviewTarget.oem_number || "").trim().toLowerCase();
+        const matchedPart = parts.find((p) => {
+          if (reviewTarget.partId && p.id === reviewTarget.partId) return true;
+          if (targetSku && ((p.sku || "").toLowerCase() === targetSku || (p.hkn_sku || "").toLowerCase() === targetSku)) {
+            return true;
+          }
+          if (targetOem && (p.oem_number || "").toLowerCase() === targetOem) return true;
+          return false;
+        });
+
+        if (matchedPart && reviewTarget.quantity > 0) {
+          await createCounterTransaction({
+            part_id: matchedPart.id,
+            part_name: matchedPart.name,
+            sku: matchedPart.sku || matchedPart.hkn_sku,
+            oem_number: matchedPart.oem_number,
+            type: "RETURN_IN",
+            payment_method: "CARI",
+            quantity: reviewTarget.quantity,
+            unit_price: Number(reviewTarget.unitPrice || matchedPart.sale_price || 0),
+            total_price: Number(reviewTarget.totalAmount || 0),
+            notes: `Portal İadesi Stoğa Alındı (${reviewTarget.trackingCode || reviewTarget.id.slice(-8)}): ${reviewTarget.reason}`,
+          });
+          stockNote = " ve eşleşen parça stoğa eklendi.";
+        } else {
+          stockNote = " (Envanterde SKU/OEM eşleşmediği için stoğu manuel güncelleyebilirsiniz).";
+        }
+      }
+
       setReviewTarget(null);
-      showToast("Talep durumu ve müşteri yanıtı kaydedildi.");
+      showToast(`Talep durumu ve müşteri yanıtı kaydedildi${stockNote}`);
+    } catch {
+      showToast("Sunucuya bağlanılamadı, değişiklik kaydedilmedi.");
     } finally {
       setSavingReview(false);
     }

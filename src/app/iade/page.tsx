@@ -1017,7 +1017,7 @@ export default function CustomerReturnPortalPage() {
                                     <span>Bildirim Aç</span>
                                   </button>
                                   <a
-                                    href={`sms:?&body=${encodeURIComponent(
+                                    href={`sms:&body=${encodeURIComponent(
                                       `HKN OTOMOTIV Iade Takip: ${item.trackingCode} (${item.partName}) - Durum: ${meta.label} | https://hknotomotiv.shop/iade?code=${item.trackingCode}`
                                     )}`}
                                     className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:underline"

@@ -184,8 +184,23 @@ export async function POST(request: NextRequest) {
         .slice(0, 3);
     }
 
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
-    const trackingCode = `HKN-IADE-${randomCode}`;
+    const existingReturns = await getCloudReturnsAction();
+    const existingCodes = new Set(
+      existingReturns.map((r) => (r.trackingCode || "").toUpperCase()).filter(Boolean)
+    );
+
+    let randomCode = Math.floor(1000 + Math.random() * 9000);
+    let trackingCode = `HKN-IADE-${randomCode}`;
+    let attempts = 0;
+    while (existingCodes.has(trackingCode) && attempts < 15) {
+      randomCode = Math.floor(1000 + Math.random() * 9000);
+      trackingCode = `HKN-IADE-${randomCode}`;
+      attempts += 1;
+    }
+    if (existingCodes.has(trackingCode)) {
+      randomCode = Math.floor(100000 + Math.random() * 900000);
+      trackingCode = `HKN-IADE-${randomCode}`;
+    }
     const nowIso = new Date().toISOString();
 
     const record: ReturnRecord = {

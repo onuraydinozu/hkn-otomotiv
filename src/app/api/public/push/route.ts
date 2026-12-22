@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPublicVapidKey, savePushSubscription } from "@/lib/push-service";
 import { SESSION_COOKIE, getFullSession } from "@/lib/auth/session";
 
+const pushRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkPushRateLimit(ip: string, maxPerMin = 20): boolean {
+  const now = Date.now();
+  const cur = pushRateMap.get(ip);
+  if (!cur || cur.resetAt < now) {
+    pushRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (cur.count >= maxPerMin) return false;
+  cur.count += 1;
+  return true;
+}
+
 export async function GET() {
   try {
     const publicKey = await getPublicVapidKey();
@@ -16,6 +30,17 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    const ip =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip") ||
+      "unknown";
+    if (!checkPushRateLimit(ip, 20)) {
+      return NextResponse.json(
+        { success: false, error: "Çok fazla bildirim isteği gönderildi. Lütfen 1 dakika bekleyin." },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json().catch(() => null);
     if (!body || !body.subscription?.endpoint) {
       return NextResponse.json(
