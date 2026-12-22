@@ -46,6 +46,8 @@ import {
   deleteCloudReturnAction,
   getReturnPortalSettingsAction,
   saveReturnPortalSettingsAction,
+  getMaintenanceSettingsAction,
+  saveMaintenanceSettingsAction,
 } from "@/app/actions/cloudStore";
 import { sendPushToCustomer } from "@/lib/push-service";
 import {
@@ -187,6 +189,14 @@ export async function GET(req: NextRequest) {
 
     if (type === "return_portal_settings") {
       const data = await getReturnPortalSettingsAction();
+      return NextResponse.json({ success: true, data });
+    }
+
+    if (type === "maintenance_settings") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
+      }
+      const data = await getMaintenanceSettingsAction();
       return NextResponse.json({ success: true, data });
     }
 
@@ -661,6 +671,17 @@ export async function POST(req: NextRequest) {
       if (action === "save" && payload) {
         if (session.role !== "admin") return requireAdmin();
         const data = await saveReturnPortalSettingsAction({
+          ...payload,
+          updatedBy: session.name || session.email,
+        });
+        return NextResponse.json({ success: true, data });
+      }
+    }
+
+    if (type === "maintenance_settings") {
+      if (action === "save" && payload) {
+        if (session.role !== "admin") return requireAdmin();
+        const data = await saveMaintenanceSettingsAction({
           ...payload,
           updatedBy: session.name || session.email,
         });

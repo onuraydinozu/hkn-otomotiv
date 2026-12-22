@@ -20,6 +20,7 @@ import {
   TrendingUp,
   BarChart3,
   Trophy,
+  Printer,
 } from "lucide-react";
 import {
   getPartsWithInventory,
@@ -30,7 +31,7 @@ import {
 } from "@/lib/supabase/db-service";
 import { PartWithInventory } from "@/types/inventory";
 import { getCashMovements, syncCashMovementsFromCloud, CashMovement } from "@/lib/cash-service";
-import { shareRedListOrderWhatsApp, shareDailySummaryWhatsApp } from "@/lib/export-utils";
+import { shareRedListOrderWhatsApp, shareDailySummaryWhatsApp, printExecutiveReportPDF } from "@/lib/export-utils";
 
 interface AttendanceMini {
   id: string;
@@ -224,6 +225,36 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() =>
+              printExecutiveReportPDF({
+                todayIncome,
+                todayOutflow,
+                todayNet,
+                cashTotal: todayCashTotal,
+                cardTotal: todayCardTotal,
+                transferTotal: todayTransferTotal,
+                totalReceivables,
+                totalPayables,
+                criticalPartsCount: criticalParts.length,
+                totalPartsCount: parts.length,
+                last7Days,
+                topSellingParts,
+                topDebtors: topDebtors.map((a) => ({
+                  name: a.name,
+                  phone: a.phone,
+                  balance: Number(a.balance) || 0,
+                })),
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md transition active:scale-95"
+            title="SVG Grafikli Yönetici Özet PDF Raporu Yazdır"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Yönetici Raporu (PDF)</span>
+          </button>
+
           <button
             type="button"
             onClick={() =>

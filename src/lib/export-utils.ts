@@ -652,3 +652,260 @@ export function printPartLabel(part: {
         setTimeout(() => iframe.remove(), 3000);
     }, 600);
 }
+
+/**
+ * SVG Grafikli Kapsamlı Yönetici Özet PDF Raporu (Donut Grafik + 7 Günlük Bar Grafik + En Çok Satanlar + En Yüksek Cariler).
+ */
+export function printExecutiveReportPDF(data: {
+    todayIncome: number;
+    todayOutflow: number;
+    todayNet: number;
+    cashTotal: number;
+    cardTotal: number;
+    transferTotal: number;
+    totalReceivables: number;
+    totalPayables: number;
+    criticalPartsCount: number;
+    totalPartsCount: number;
+    last7Days: Array<{ shortLabel: string; dayName: string; income: number; outflow: number }>;
+    topSellingParts: Array<{ name: string; sku: string; qty: number; revenue: number }>;
+    topDebtors: Array<{ name: string; phone?: string | null; balance: number }>;
+}): void {
+    if (typeof window === "undefined") return;
+
+    const oldFrame = document.getElementById("hkn-exec-print-frame");
+    if (oldFrame) oldFrame.remove();
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "hkn-exec-print-frame";
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "none";
+    iframe.style.zIndex = "-9999";
+    document.body.appendChild(iframe);
+
+    const fmt = (n: number) => `${Math.round(n || 0).toLocaleString("tr-TR")} ₺`;
+    const nowStr = new Date().toLocaleString("tr-TR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Europe/Istanbul",
+    });
+
+    // 1. SVG Donut Grafik (Tahsilat Yöntemleri: Nakit / Kart / Havale)
+    const totalMethods = Math.max(1, data.cashTotal + data.cardTotal + data.transferTotal);
+    const hasMethods = data.cashTotal + data.cardTotal + data.transferTotal > 0;
+    const R = 42;
+    const C = 2 * Math.PI * R;
+    const segments = [
+        { label: "Nakit", value: data.cashTotal, color: "#10b981" },
+        { label: "Kredi Kartı", value: data.cardTotal, color: "#6366f1" },
+        { label: "Havale / EFT", value: data.transferTotal, color: "#f59e0b" },
+    ];
+    let offsetAcc = 0;
+    const donutCircles = hasMethods
+        ? segments
+              .filter((s) => s.value > 0)
+              .map((s) => {
+                  const len = (s.value / totalMethods) * C;
+                  const circle = `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${s.color}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-offsetAcc).toFixed(2)}" transform="rotate(-90 60 60)" />`;
+                  offsetAcc += len;
+                  return circle;
+              })
+              .join("")
+        : `<circle cx="60" cy="60" r="${R}" fill="none" stroke="#e2e8f0" stroke-width="18" />`;
+
+    // 2. SVG 7 Günlük Bar Grafik
+    const maxBar = Math.max(1, ...data.last7Days.map((d) => Math.max(d.income, d.outflow)));
+    const weekIn = data.last7Days.reduce((s, d) => s + d.income, 0);
+    const weekOut = data.last7Days.reduce((s, d) => s + d.outflow, 0);
+    const barSvg = data.last7Days
+        .map((d, i) => {
+            const gx = 16 + i * 54;
+            const hIn = Math.max(2, Math.round((d.income / maxBar) * 86));
+            const hOut = Math.max(2, Math.round((d.outflow / maxBar) * 86));
+            return `
+              <rect x="${gx}" y="${96 - hIn}" width="16" height="${hIn}" rx="3" fill="#10b981" />
+              <rect x="${gx + 19}" y="${96 - hOut}" width="16" height="${hOut}" rx="3" fill="#f43f5e" />
+              <text x="${gx + 17}" y="110" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">${d.dayName}</text>
+              <text x="${gx + 17}" y="120" text-anchor="middle" font-size="7.5" fill="#64748b">${d.shortLabel}</text>
+            `;
+        })
+        .join("");
+
+    const topPartsRows =
+        data.topSellingParts.length > 0
+            ? data.topSellingParts
+                  .map(
+                      (p, i) => `
+                  <tr>
+                    <td><strong>#${i + 1}</strong></td>
+                    <td><strong>${p.name}</strong><div style="font-size:9px;color:#64748b;font-family:monospace;">${p.sku}</div></td>
+                    <td style="text-align:right;font-family:monospace;font-weight:800;color:#ea580c;">${p.qty} Adet</td>
+                    <td style="text-align:right;font-family:monospace;font-weight:700;">${fmt(p.revenue)}</td>
+                  </tr>`
+                  )
+                  .join("")
+            : `<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:12px;">Kayıtlı satış bulunmuyor.</td></tr>`;
+
+    const topDebtorsRows =
+        data.topDebtors.length > 0
+            ? data.topDebtors
+                  .map(
+                      (a, i) => `
+                  <tr>
+                    <td><strong>#${i + 1}</strong></td>
+                    <td><strong>${a.name}</strong>${a.phone ? `<div style="font-size:9px;color:#64748b;font-family:monospace;">${a.phone}</div>` : ""}</td>
+                    <td style="text-align:right;font-family:monospace;font-weight:800;color:#4338ca;">${fmt(a.balance)}</td>
+                  </tr>`
+                  )
+                  .join("")
+            : `<tr><td colspan="3" style="text-align:center;color:#10b981;padding:12px;">Açık alacak bakiyesi yok.</td></tr>`;
+
+    const html = `<!DOCTYPE html>
+    <html lang="tr">
+    <head>
+      <meta charset="utf-8" />
+      <title>HKN Otomotiv — Yönetici Özet Raporu</title>
+      <style>
+        @page { size: A4 portrait; margin: 12mm; }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 11px; }
+        .hdr { background: linear-gradient(135deg, #0f172a, #1e293b); color: #fff; padding: 16px 20px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #f97316; margin-bottom: 14px; }
+        .hdr h1 { margin: 0; font-size: 18px; font-weight: 900; letter-spacing: -0.3px; }
+        .hdr span { color: #f97316; }
+        .hdr-sub { font-size: 10px; color: #94a3b8; margin-top: 3px; }
+        .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+        .kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; border-top: 3px solid #f97316; }
+        .kpi-lbl { font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; }
+        .kpi-val { font-size: 15px; font-weight: 900; font-family: monospace; margin-top: 4px; color: #0f172a; }
+        .kpi-sub { font-size: 9px; color: #64748b; margin-top: 2px; }
+        .charts { display: grid; grid-template-columns: 1fr 1.6fr; gap: 12px; margin-bottom: 14px; }
+        .card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; background: #fff; }
+        .card-title { font-size: 11px; font-weight: 900; color: #0f172a; margin: 0 0 10px; display: flex; justify-content: space-between; }
+        .legend { display: flex; flex-direction: column; gap: 6px; font-size: 10px; }
+        .leg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 5px; }
+        .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        table { width: 100%; border-collapse: collapse; font-size: 10px; }
+        th { text-align: left; font-size: 8.5px; text-transform: uppercase; color: #64748b; border-bottom: 1px solid #e2e8f0; padding: 6px 4px; }
+        td { padding: 6px 4px; border-bottom: 1px solid #f1f5f9; }
+        .ftr { margin-top: 16px; padding-top: 8px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 9px; color: #64748b; }
+      </style>
+    </head>
+    <body>
+      <div class="hdr">
+        <div>
+          <h1><span>HKN</span> OTOMOTİV — YÖNETİCİ ÖZET RAPORU</h1>
+          <div class="hdr-sub">Kasa Performansı, Tahsilat Dağılımı, Çok Satan Parçalar &amp; Cari Alacak Analizi</div>
+        </div>
+        <div style="text-align:right;font-family:monospace;font-size:10px;color:#cbd5e1;">
+          <div>Rapor Tarihi</div>
+          <strong style="color:#fff;">${nowStr}</strong>
+        </div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi" style="border-top-color:#10b981;">
+          <div class="kpi-lbl">Bugün Net Kasa</div>
+          <div class="kpi-val" style="color:${data.todayNet >= 0 ? "#047857" : "#be123c"};">${data.todayNet >= 0 ? "+" : ""}${fmt(data.todayNet)}</div>
+          <div class="kpi-sub">+${fmt(data.todayIncome)} / -${fmt(data.todayOutflow)}</div>
+        </div>
+        <div class="kpi" style="border-top-color:#6366f1;">
+          <div class="kpi-lbl">Toplam Cari Alacak</div>
+          <div class="kpi-val" style="color:#4338ca;">${fmt(data.totalReceivables)}</div>
+          <div class="kpi-sub">Tedarikçi Borç: ${fmt(data.totalPayables)}</div>
+        </div>
+        <div class="kpi" style="border-top-color:#f97316;">
+          <div class="kpi-lbl">7 Günlük Net Kasa</div>
+          <div class="kpi-val">${weekIn - weekOut >= 0 ? "+" : ""}${fmt(weekIn - weekOut)}</div>
+          <div class="kpi-sub">Giriş: +${fmt(weekIn)}</div>
+        </div>
+        <div class="kpi" style="border-top-color:#f43f5e;">
+          <div class="kpi-lbl">Kritik Stok (Kırmızı)</div>
+          <div class="kpi-val" style="color:#be123c;">${data.criticalPartsCount} Kalem</div>
+          <div class="kpi-sub">${data.totalPartsCount} Parça İçinde</div>
+        </div>
+      </div>
+
+      <div class="charts">
+        <div class="card">
+          <div class="card-title"><span>Bugünkü Tahsilat Dağılımı</span></div>
+          <div style="display:flex;align-items:center;gap:14px;">
+            <svg width="110" height="110" viewBox="0 0 120 120" style="flex-shrink:0;">
+              ${donutCircles}
+              <text x="60" y="58" text-anchor="middle" font-size="9" font-weight="800" fill="#64748b">TOPLAM</text>
+              <text x="60" y="70" text-anchor="middle" font-size="10" font-weight="900" fill="#0f172a" font-family="monospace">${Math.round(data.todayIncome).toLocaleString("tr-TR")}₺</text>
+            </svg>
+            <div class="legend" style="flex:1;">
+              ${segments
+                  .map(
+                      (s) => `
+                <div class="leg-row">
+                  <span><span class="dot" style="background:${s.color};"></span>${s.label}</span>
+                  <strong style="font-family:monospace;">${fmt(s.value)}</strong>
+                </div>`
+                  )
+                  .join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Son 7 Günlük Kasa Trendi</span>
+            <span style="font-size:9px;color:#64748b;font-weight:700;">
+              <span style="color:#10b981;">■ Tahsilat</span> &nbsp; <span style="color:#f43f5e;">■ Gider</span>
+            </span>
+          </div>
+          <svg width="100%" viewBox="0 0 400 128" style="display:block;">
+            <line x1="10" y1="96" x2="390" y2="96" stroke="#cbd5e1" stroke-width="1" />
+            ${barSvg}
+          </svg>
+        </div>
+      </div>
+
+      <div class="tables">
+        <div class="card">
+          <div class="card-title"><span>En Çok Satan 5 Parça</span></div>
+          <table>
+            <thead><tr><th>#</th><th>Parça</th><th style="text-align:right;">Adet</th><th style="text-align:right;">Ciro</th></tr></thead>
+            <tbody>${topPartsRows}</tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>En Yüksek Alacaklı 5 Cari</span></div>
+          <table>
+            <thead><tr><th>#</th><th>Cari Ünvanı</th><th style="text-align:right;">Bakiye</th></tr></thead>
+            <tbody>${topDebtorsRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="ftr">
+        <div><strong style="color:#ea580c;">HKN Otomotiv ERP</strong> • Otomatik Yönetici Analiz Raporu</div>
+        <div>Gizli Kurumsal Belge</div>
+      </div>
+    </body>
+    </html>`;
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc) return;
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    setTimeout(() => {
+        try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+        } catch {}
+        setTimeout(() => iframe.remove(), 3000);
+    }, 500);
+}

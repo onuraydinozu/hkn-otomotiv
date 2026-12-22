@@ -32,7 +32,9 @@ import {
   EyeOff,
   ToggleLeft,
   ToggleRight,
+  Wrench,
 } from "lucide-react";
+import type { MaintenanceSettings } from "@/app/actions/cloudStore";
 import {
   SystemUser,
   UserProfileChangeRequest,
@@ -102,12 +104,34 @@ export default function SettingsProfilePage() {
   const [testTotpResult, setTestTotpResult] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
 
+  // Sistem Bakım Modu (503 Koruması) Stateleri
+  const [maintenance, setMaintenance] = useState<MaintenanceSettings>({
+    enabled: false,
+    title: "Sistem Bakım & Sayım Çalışması",
+    message:
+      "HKN Otomotiv ERP ve Müşteri İade Portalı kısa süreli bakım / envanter güncellemesi nedeniyle geçici olarak durdurulmuştur. En kısa sürede yeniden yayındayız.",
+    targetDate: "",
+    showCountdown: true,
+    autoDisable: true,
+  });
+  const [savingMaintenance, setSavingMaintenance] = useState(false);
+
   // Başlangıçta güvenlik ayarlarını yükle
   useEffect(() => {
     if (typeof window !== "undefined") {
       setCurrentPin(getDeleteSecurityPin());
       setTwoFactorConfig(get2FASettings());
       setCurrentDesign(getUiDesignMode());
+
+      // Yönetici ise bakım modu ayarlarını buluttan yükle
+      fetch("/api/cloud-sync?type=maintenance_settings", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (res?.success && res.data) {
+            setMaintenance(res.data);
+          }
+        })
+        .catch(() => {});
 
       const handleDesignChange = (e: any) => {
         if (e?.detail) setCurrentDesign(e.detail);
@@ -200,6 +224,39 @@ export default function SettingsProfilePage() {
         type: "error",
         text: "Geçersiz veya süresi dolmuş kod! Lütfen telefonunuzdaki Microsoft Authenticator uygulamasındaki anlık kodu giriniz.",
       });
+    }
+  };
+
+  const handleSaveMaintenance = async (override?: Partial<MaintenanceSettings>) => {
+    const payload = { ...maintenance, ...(override || {}) };
+    setMaintenance(payload);
+    setSavingMaintenance(true);
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "maintenance_settings",
+          action: "save",
+          payload,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) {
+        setMaintenance(json.data);
+        setMessage({
+          type: json.data.enabled ? "info" : "success",
+          text: json.data.enabled
+            ? "Sistem Bakım Modu (503) AKTİF EDİLDİ! Yöneticiler hariç tüm erişimler bakım ekranına yönlendirilecek."
+            : "Sistem Bakım Modu KAPATILDI. Tüm kullanıcılar ve müşteriler sisteme erişebilir.",
+        });
+      } else {
+        setMessage({ type: "error", text: json?.error || "Bakım modu ayarları kaydedilemedi." });
+      }
+    } catch {
+      setMessage({ type: "error", text: "Sunucuya bağlanılamadı." });
+    } finally {
+      setSavingMaintenance(false);
     }
   };
 
@@ -1519,6 +1576,117 @@ export default function SettingsProfilePage() {
                   )}
                 </form>
               </div>
+            </div>
+          </div>
+
+          {/* KART 4: SİSTEM BAKIM MODU (SUNUCU SEVİYESİNDE 503 KORUMASI) */}
+          <div className="bg-white/80 dark:bg-slate-900/60 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-[#FF5400]">
+                  <Wrench className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
+                      Sistem Bakım Modu (503 Koruması)
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                        maintenance.enabled
+                          ? "bg-rose-100 text-rose-700 border border-rose-200"
+                          : "bg-emerald-100 text-emerald-700 border border-emerald-200"
+                      }`}
+                    >
+                      {maintenance.enabled ? "BAKIM AKTİF (503)" : "SİSTEM YAYINDA"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Büyük stok sayımı veya güncelleme sırasında yönetici dışındaki tüm personel ve müşteri (`/iade`) erişimlerini geri sayımlı bakım ekranına alır.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingMaintenance}
+                onClick={() => handleSaveMaintenance({ enabled: !maintenance.enabled })}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-black transition flex items-center gap-2 shrink-0 ${
+                  maintenance.enabled
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    : "bg-rose-600 hover:bg-rose-700 text-white"
+                }`}
+              >
+                {maintenance.enabled ? <ToggleRight className="w-4 h-4" /> : <ToggleLeft className="w-4 h-4" />}
+                <span>{maintenance.enabled ? "Bakım Modunu Kapat" : "Bakım Modunu Aç"}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Bakım Başlığı</label>
+                <input
+                  type="text"
+                  value={maintenance.title}
+                  onChange={(e) => setMaintenance((p) => ({ ...p, title: e.target.value }))}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Tahmini Bitiş Tarihi &amp; Saati (Geri Sayım / Oto Kapanma)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={maintenance.targetDate}
+                  onChange={(e) => setMaintenance((p) => ({ ...p, targetDate: e.target.value }))}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Ziyaretçi / Personel Açıklaması</label>
+              <textarea
+                rows={2}
+                value={maintenance.message}
+                onChange={(e) => setMaintenance((p) => ({ ...p, message: e.target.value }))}
+                className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+              <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={maintenance.showCountdown}
+                    onChange={(e) => setMaintenance((p) => ({ ...p, showCountdown: e.target.checked }))}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Geri sayım sayacını göster</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={maintenance.autoDisable}
+                    onChange={(e) => setMaintenance((p) => ({ ...p, autoDisable: e.target.checked }))}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Hedef saatte otomatik açılsın</span>
+                </label>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingMaintenance}
+                onClick={() => handleSaveMaintenance()}
+                className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center gap-2 disabled:opacity-50"
+              >
+                <Save className="w-4 h-4 text-[#FF5400]" />
+                <span>{savingMaintenance ? "Kaydediliyor..." : "Bakım Ayarlarını Kaydet"}</span>
+              </button>
             </div>
           </div>
         </div>

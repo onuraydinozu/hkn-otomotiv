@@ -943,3 +943,73 @@ export async function deleteCloudReturnAction(id: string): Promise<boolean> {
     return false;
   }
 }
+
+// ─── 12. SİSTEM BAKIM MODU AYARLARI (CLOUD KV + EDGE 503) ───────────────────
+const MAINTENANCE_CLOUD_KEY = "maintenance_settings_v1.json";
+
+export interface MaintenanceSettings {
+  enabled: boolean;
+  title: string;
+  message: string;
+  targetDate: string; // ISO veya datetime-local string
+  showCountdown: boolean;
+  autoDisable: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+const DEFAULT_MAINTENANCE_SETTINGS: MaintenanceSettings = {
+  enabled: false,
+  title: "Sistem Bakım & Sayım Çalışması",
+  message:
+    "HKN Otomotiv ERP ve Müşteri İade Portalı kısa süreli bakım / envanter güncellemesi nedeniyle geçici olarak durdurulmuştur. En kısa sürede yeniden yayındayız.",
+  targetDate: "",
+  showCountdown: true,
+  autoDisable: true,
+};
+
+export async function getMaintenanceSettingsAction(): Promise<MaintenanceSettings> {
+  try {
+    const saved = await readCloudJson<Partial<MaintenanceSettings>>(MAINTENANCE_CLOUD_KEY, {});
+    return {
+      enabled: Boolean(saved?.enabled),
+      title: saved?.title || DEFAULT_MAINTENANCE_SETTINGS.title,
+      message: saved?.message || DEFAULT_MAINTENANCE_SETTINGS.message,
+      targetDate: saved?.targetDate || "",
+      showCountdown:
+        typeof saved?.showCountdown === "boolean"
+          ? saved.showCountdown
+          : DEFAULT_MAINTENANCE_SETTINGS.showCountdown,
+      autoDisable:
+        typeof saved?.autoDisable === "boolean"
+          ? saved.autoDisable
+          : DEFAULT_MAINTENANCE_SETTINGS.autoDisable,
+      updatedAt: saved?.updatedAt,
+      updatedBy: saved?.updatedBy,
+    };
+  } catch {
+    return { ...DEFAULT_MAINTENANCE_SETTINGS };
+  }
+}
+
+export async function saveMaintenanceSettingsAction(
+  settings: Partial<MaintenanceSettings>
+): Promise<MaintenanceSettings> {
+  const current = await getMaintenanceSettingsAction();
+  const next: MaintenanceSettings = {
+    enabled: typeof settings.enabled === "boolean" ? settings.enabled : current.enabled,
+    title: String(settings.title ?? current.title).trim().slice(0, 120) || DEFAULT_MAINTENANCE_SETTINGS.title,
+    message:
+      String(settings.message ?? current.message).trim().slice(0, 500) ||
+      DEFAULT_MAINTENANCE_SETTINGS.message,
+    targetDate: String(settings.targetDate ?? current.targetDate ?? "").trim().slice(0, 40),
+    showCountdown:
+      typeof settings.showCountdown === "boolean" ? settings.showCountdown : current.showCountdown,
+    autoDisable:
+      typeof settings.autoDisable === "boolean" ? settings.autoDisable : current.autoDisable,
+    updatedAt: new Date().toISOString(),
+    updatedBy: settings.updatedBy,
+  };
+  await writeCloudJson(MAINTENANCE_CLOUD_KEY, next);
+  return next;
+}

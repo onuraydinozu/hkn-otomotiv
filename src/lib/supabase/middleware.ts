@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, getFullSession } from "@/lib/auth/session";
+import { getEdgeMaintenanceSettings, renderMaintenanceHtml } from "@/lib/maintenance-edge";
 
 const PUBLIC_PAGES = new Set([
   "/login",
@@ -36,6 +37,21 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Oturum gerekli" }, { status: 401 });
     }
     return NextResponse.next({ request });
+  }
+
+  // Sunucu Seviyesinde Bakım Modu Koruması (Yönetici hariç tüm rotalara 503 döndürür; /login hariç)
+  if (path !== "/login" && session?.role !== "admin") {
+    const maintenance = await getEdgeMaintenanceSettings();
+    if (maintenance?.enabled) {
+      return new NextResponse(renderMaintenanceHtml(maintenance), {
+        status: 503,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Retry-After": "300",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
   }
 
   const isPublic = PUBLIC_PAGES.has(path);
