@@ -9,6 +9,19 @@
  * 2. Excel dosyalarını sahte .csv yerine gerçek Microsoft Excel (.xlsx) formatında oluşturur.
  */
 
+/**
+ * XSS koruması için tüm dinamik metinleri HTML özel karakterlerinden arındırır.
+ */
+function escHtml(val: unknown): string {
+    if (val === null || val === undefined) return "";
+    return String(val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 export interface PrintDocumentOptions {
     title: string;
     subtitle?: string;
@@ -84,7 +97,7 @@ export function printDocument(opts: PrintDocumentOptions): void {
                             } else if (val === "Masraf" || val === "Tedarikçi Ödemesi" || val === "ÇIKIŞ" || val === "Çıkış Yapmış") {
                                 cellStyle += " font-weight: 800; color: #dc2626;";
                             }
-                            return `<td style="${cellStyle}">${val}</td>`;
+                            return `<td style="${cellStyle}">${escHtml(val)}</td>`;
                         }
                     )
                     .join("")}
@@ -99,7 +112,7 @@ export function printDocument(opts: PrintDocumentOptions): void {
         ${opts.metaInfo
             .map(
                 (m) => `
-          <div><strong style="color: #9a3412;">${m.label}:</strong> <span style="color: #0f172a; font-weight: 700;">${m.value}</span></div>
+          <div><strong style="color: #9a3412;">${escHtml(m.label)}:</strong> <span style="color: #0f172a; font-weight: 700;">${escHtml(m.value)}</span></div>
         `
             )
             .join("")}
@@ -113,11 +126,11 @@ export function printDocument(opts: PrintDocumentOptions): void {
         ${opts.summaryCards
             .map(
                 (c) => {
-                    const cardColor = c.color || "#ea580c";
+                    const cardColor = /^#[0-9a-fA-F]{3,8}$/.test(c.color || "") ? (c.color as string) : "#ea580c";
                     return `
           <div style="padding: 10px 14px; background: #ffffff; border: 1.5px solid ${cardColor}; border-left: 5px solid ${cardColor}; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
-            <div style="font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 800; letter-spacing: 0.5px;">${c.label}</div>
-            <div style="font-size: 17px; font-weight: 900; color: ${cardColor}; margin-top: 3px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">${c.value}</div>
+            <div style="font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 800; letter-spacing: 0.5px;">${escHtml(c.label)}</div>
+            <div style="font-size: 17px; font-weight: 900; color: ${cardColor}; margin-top: 3px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">${escHtml(c.value)}</div>
           </div>
         `;
                 }
@@ -127,15 +140,17 @@ export function printDocument(opts: PrintDocumentOptions): void {
     `
         : "";
 
+    const safeOrientation = orientation === "landscape" ? "landscape" : "portrait";
+
     const htmlContent = `
     <!DOCTYPE html>
     <html lang="tr">
     <head>
       <meta charset="utf-8">
-      <title>${opts.title} - ${company}</title>
+      <title>${escHtml(opts.title)} - ${escHtml(company)}</title>
       <style>
         @page {
-          size: A4 ${orientation};
+          size: A4 ${safeOrientation};
           margin: 10mm 12mm 12mm 12mm;
         }
         * {
@@ -238,13 +253,13 @@ export function printDocument(opts: PrintDocumentOptions): void {
             <span style="color: #ea580c;">HKN</span> <span style="color: #0f172a;">OTOMOTİV</span>
             <span class="logo-badge">KURUMSAL ERP</span>
           </div>
-          <div class="doc-title">${opts.title}</div>
-          ${opts.subtitle ? `<div class="doc-subtitle">${opts.subtitle}</div>` : ""}
+          <div class="doc-title">${escHtml(opts.title)}</div>
+          ${opts.subtitle ? `<div class="doc-subtitle">${escHtml(opts.subtitle)}</div>` : ""}
         </div>
         <div class="doc-meta">
-          <div><strong style="color: #0f172a;">Düzenleme Tarihi:</strong> <span style="color: #475569;">${dateStr}</span></div>
+          <div><strong style="color: #0f172a;">Düzenleme Tarihi:</strong> <span style="color: #475569;">${escHtml(dateStr)}</span></div>
           <div><strong style="color: #0f172a;">Belge Türü:</strong> <span style="color: #475569;">Resmi Sistem Raporu</span></div>
-          ${opts.badge ? `<div style="margin-top: 5px; display: inline-block; padding: 3px 8px; background: #fff7ed; color: #c2410c; border: 1.5px solid #ea580c; font-weight: 800; border-radius: 6px; font-size: 10px; letter-spacing: 0.5px;">${opts.badge}</div>` : ""}
+          ${opts.badge ? `<div style="margin-top: 5px; display: inline-block; padding: 3px 8px; background: #fff7ed; color: #c2410c; border: 1.5px solid #ea580c; font-weight: 800; border-radius: 6px; font-size: 10px; letter-spacing: 0.5px;">${escHtml(opts.badge)}</div>` : ""}
         </div>
       </div>
 
@@ -259,7 +274,7 @@ export function printDocument(opts: PrintDocumentOptions): void {
           <thead>
             <tr>
               <th style="width: 36px; text-align: center;">#</th>
-              ${opts.headers.map((h) => `<th>${h}</th>`).join("")}
+              ${opts.headers.map((h) => `<th>${escHtml(h)}</th>`).join("")}
             </tr>
           </thead>
           <tbody>
@@ -271,7 +286,7 @@ export function printDocument(opts: PrintDocumentOptions): void {
         }
 
       <div class="footer-bar">
-        <div><strong style="color: #ea580c;">HKN Otomotiv</strong> • ${opts.footnote || "ERP Bilgi Sistemi Resmi Elektronik Dökümüdür."}</div>
+        <div><strong style="color: #ea580c;">HKN Otomotiv</strong> • ${escHtml(opts.footnote || "ERP Bilgi Sistemi Resmi Elektronik Dökümüdür.")}</div>
         <div>Toplam Kayıt: <strong style="color: #0f172a;">${opts.rows.length} Adet</strong></div>
       </div>
     </body>
@@ -588,7 +603,7 @@ export function printPartLabel(part: {
     <html lang="tr">
     <head>
       <meta charset="utf-8" />
-      <title>Etiket - ${sku}</title>
+      <title>Etiket - ${escHtml(sku)}</title>
       <style>
         @page { size: 80mm 50mm; margin: 2mm; }
         * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -616,22 +631,22 @@ export function printPartLabel(part: {
       <div class="label">
         <div class="top">
           <div class="brand"><span>HKN</span> OTOMOTİV</div>
-          <div class="shelf">RAF: ${shelf}</div>
+          <div class="shelf">RAF: ${escHtml(shelf)}</div>
         </div>
         <div class="mid">
           <div class="info">
-            <div class="name">${part.name}</div>
+            <div class="name">${escHtml(part.name)}</div>
             <div class="meta">
-              <div><strong>SKU:</strong> ${sku}</div>
-              <div><strong>OEM:</strong> ${oem}</div>
-              ${part.brand ? `<div><strong>MRK:</strong> ${part.brand}</div>` : ""}
+              <div><strong>SKU:</strong> ${escHtml(sku)}</div>
+              <div><strong>OEM:</strong> ${escHtml(oem)}</div>
+              ${part.brand ? `<div><strong>MRK:</strong> ${escHtml(part.brand)}</div>` : ""}
             </div>
           </div>
-          <div class="qr"><img src="${qrUrl}" alt="QR" /></div>
+          <div class="qr"><img src="${escHtml(qrUrl)}" alt="QR" /></div>
         </div>
         <div class="bot">
-          <span>${barcodeVal}</span>
-          ${priceStr ? `<span class="price">${priceStr}</span>` : ""}
+          <span>${escHtml(barcodeVal)}</span>
+          ${priceStr ? `<span class="price">${escHtml(priceStr)}</span>` : ""}
         </div>
       </div>
     </body>
@@ -732,8 +747,8 @@ export function printExecutiveReportPDF(data: {
             return `
               <rect x="${gx}" y="${96 - hIn}" width="16" height="${hIn}" rx="3" fill="#10b981" />
               <rect x="${gx + 19}" y="${96 - hOut}" width="16" height="${hOut}" rx="3" fill="#f43f5e" />
-              <text x="${gx + 17}" y="110" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">${d.dayName}</text>
-              <text x="${gx + 17}" y="120" text-anchor="middle" font-size="7.5" fill="#64748b">${d.shortLabel}</text>
+              <text x="${gx + 17}" y="110" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">${escHtml(d.dayName)}</text>
+              <text x="${gx + 17}" y="120" text-anchor="middle" font-size="7.5" fill="#64748b">${escHtml(d.shortLabel)}</text>
             `;
         })
         .join("");
@@ -745,9 +760,9 @@ export function printExecutiveReportPDF(data: {
                       (p, i) => `
                   <tr>
                     <td><strong>#${i + 1}</strong></td>
-                    <td><strong>${p.name}</strong><div style="font-size:9px;color:#64748b;font-family:monospace;">${p.sku}</div></td>
-                    <td style="text-align:right;font-family:monospace;font-weight:800;color:#ea580c;">${p.qty} Adet</td>
-                    <td style="text-align:right;font-family:monospace;font-weight:700;">${fmt(p.revenue)}</td>
+                    <td><strong>${escHtml(p.name)}</strong><div style="font-size:9px;color:#64748b;font-family:monospace;">${escHtml(p.sku)}</div></td>
+                    <td style="text-align:right;font-family:monospace;font-weight:800;color:#ea580c;">${Number(p.qty) || 0} Adet</td>
+                    <td style="text-align:right;font-family:monospace;font-weight:700;">${escHtml(fmt(p.revenue))}</td>
                   </tr>`
                   )
                   .join("")
@@ -760,8 +775,8 @@ export function printExecutiveReportPDF(data: {
                       (a, i) => `
                   <tr>
                     <td><strong>#${i + 1}</strong></td>
-                    <td><strong>${a.name}</strong>${a.phone ? `<div style="font-size:9px;color:#64748b;font-family:monospace;">${a.phone}</div>` : ""}</td>
-                    <td style="text-align:right;font-family:monospace;font-weight:800;color:#4338ca;">${fmt(a.balance)}</td>
+                    <td><strong>${escHtml(a.name)}</strong>${a.phone ? `<div style="font-size:9px;color:#64748b;font-family:monospace;">${escHtml(a.phone)}</div>` : ""}</td>
+                    <td style="text-align:right;font-family:monospace;font-weight:800;color:#4338ca;">${escHtml(fmt(a.balance))}</td>
                   </tr>`
                   )
                   .join("")

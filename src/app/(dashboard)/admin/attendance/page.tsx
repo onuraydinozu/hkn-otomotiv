@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { getTodayAttendance, getAttendanceHistory, deleteAttendanceRecord } from "@/app/actions/attendance";
 import { resetAttendanceToday } from "@/app/actions/deviceLocks";
-import { verifyDeleteSecurityPin } from "@/lib/security-service";
+import { verifyDeleteSecurityPinServer } from "@/lib/security-service";
 import {
   getDeletedAttendanceIds,
   getDeletedAttendanceLog,
@@ -256,7 +256,7 @@ export default function AdminAttendancePage() {
   const handleDeleteAttendanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deleteTargetRecord) return;
-    if (!verifyDeleteSecurityPin(deleteSecurityPinInput)) {
+    if (!(await verifyDeleteSecurityPinServer(deleteSecurityPinInput))) {
       setDeletePinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli silme şifresini giriniz (Varsayılan: 5858).");
       return;
     }

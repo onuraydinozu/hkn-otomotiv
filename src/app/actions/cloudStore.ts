@@ -4,6 +4,8 @@ import { readCloudJson, writeCloudJson } from "@/lib/cloud-kv";
 import { MOCK_PARTS } from "@/lib/mock-data";
 import type { PartWithInventory } from "@/types/inventory";
 import type { AccountRecord, TransactionHistoryItem } from "@/lib/supabase/db-service";
+import { requireActionSession, requireActionAdmin } from "@/lib/auth/server-action";
+import { readSecuritySettingsRaw, writeSecuritySettingsRaw } from "@/lib/server/security-store";
 
 const PARTS_CLOUD_KEY = "parts_v2.json";
 const ACCOUNTS_CLOUD_KEY = "accounts_v2.json";
@@ -176,6 +178,7 @@ const INITIAL_CLOUD_TRANSACTIONS: TransactionHistoryItem[] = [
 
 // ─── 1. PARÇALAR VE STOK (CLOUD KV) ───────────────────────────────────────────
 export async function getCloudPartsAction(): Promise<PartWithInventory[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<PartWithInventory[]>(PARTS_CLOUD_KEY, MOCK_PARTS);
     if (!Array.isArray(list) || list.length === 0) {
@@ -188,6 +191,7 @@ export async function getCloudPartsAction(): Promise<PartWithInventory[]> {
 }
 
 export async function saveCloudPartsAction(parts: PartWithInventory[]): Promise<boolean> {
+  await requireActionAdmin();
   try {
     if (!Array.isArray(parts) || parts.length === 0) return false;
     await writeCloudJson(PARTS_CLOUD_KEY, parts);
@@ -198,6 +202,7 @@ export async function saveCloudPartsAction(parts: PartWithInventory[]): Promise<
 }
 
 export async function upsertCloudPartAction(part: PartWithInventory): Promise<PartWithInventory[]> {
+  await requireActionSession();
   try {
     const current = await getCloudPartsAction();
     const cleanSku = (part.sku || part.hkn_sku || "").trim().toUpperCase();
@@ -231,7 +236,9 @@ export async function adjustCloudPartStockAction(params: {
   delta?: number;
   targetStock?: number;
   shelf_code?: string;
+  sale_price?: number;
 }): Promise<PartWithInventory | null> {
+  await requireActionSession();
   try {
     const current = await getCloudPartsAction();
     const cleanSku = (params.sku || "").trim().toUpperCase();
@@ -247,27 +254,91 @@ export async function adjustCloudPartStockAction(params: {
 
     const existing = current[idx];
     const curStock = Number(existing.available_stock ?? existing.stock_quantity ?? 0);
+    const deltaVal = Number(params.delta) || 0;
     const nextStock =
       typeof params.targetStock === "number"
         ? Math.max(0, Math.round(params.targetStock))
-        : Math.max(0, Math.round(curStock + (Number(params.delta) || 0)));
+        : Math.max(0, Math.round(curStock + deltaVal));
+
+    const targetShelf = (params.shelf_code || "").trim().toUpperCase();
+    let nextLocations: PartWithInventory["locations"];
+
+    if (existing.locations && existing.locations.length > 0) {
+      if (typeof params.targetStock === "number" || !targetShelf) {
+        if (existing.locations.length === 1) {
+          nextLocations = [{ ...existing.locations[0], quantity: nextStock }];
+        } else {
+          const firstQty = Math.max(
+            0,
+            nextStock -
+              existing.locations.slice(1).reduce((s, l) => s + (Number(l.quantity) || 0), 0)
+          );
+          nextLocations = existing.locations.map((l, i) =>
+            i === 0 ? { ...l, quantity: firstQty } : l
+          );
+        }
+      } else {
+        const shelfIdx = existing.locations.findIndex(
+          (l) => (l.location_code || "").trim().toUpperCase() === targetShelf
+        );
+        if (shelfIdx >= 0) {
+          nextLocations = existing.locations.map((l, i) =>
+            i === shelfIdx
+              ? {
+                  ...l,
+                  quantity:
+                    existing.locations!.length === 1
+                      ? nextStock
+                      : Math.max(0, Math.round((Number(l.quantity) || 0) + deltaVal)),
+                }
+              : l
+          );
+        } else if (deltaVal > 0) {
+          nextLocations = [
+            ...existing.locations,
+            {
+              location_id: `loc-${targetShelf.toLowerCase()}`,
+              location_code: targetShelf,
+              quantity: Math.round(deltaVal),
+              status: "AVAILABLE" as const,
+            },
+          ];
+        } else {
+          nextLocations = existing.locations.map((l, i) =>
+            i === 0
+              ? { ...l, quantity: Math.max(0, Math.round((Number(l.quantity) || 0) + deltaVal)) }
+              : l
+          );
+        }
+      }
+    } else {
+      nextLocations = [
+        {
+          location_id: "loc-genel",
+          location_code: targetShelf || "GENEL",
+          quantity: nextStock,
+          status: "AVAILABLE" as const,
+        },
+      ];
+    }
+
+    const nextSalePrice =
+      typeof params.sale_price === "number" && params.sale_price > 0
+        ? params.sale_price
+        : existing.sale_price;
 
     const updated: PartWithInventory = {
       ...existing,
+      sale_price: nextSalePrice,
+      sale_price_try:
+        typeof params.sale_price === "number" && params.sale_price > 0
+          ? params.sale_price
+          : existing.sale_price_try,
       stock_quantity: nextStock,
       total_stock: nextStock,
       available_stock: nextStock,
-      locations:
-        existing.locations && existing.locations.length > 0
-          ? existing.locations.map((l) => ({ ...l, quantity: nextStock }))
-          : [
-              {
-                location_id: "loc-genel",
-                location_code: params.shelf_code || "GENEL",
-                quantity: nextStock,
-                status: "AVAILABLE" as const,
-              },
-            ],
+      updated_at: new Date().toISOString(),
+      locations: nextLocations,
     };
 
     const next = [...current];
@@ -280,6 +351,7 @@ export async function adjustCloudPartStockAction(params: {
 }
 
 export async function deleteCloudPartAction(partIdOrSku: string): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudPartsAction();
     const clean = partIdOrSku.trim().toUpperCase();
@@ -299,6 +371,7 @@ export async function deleteCloudPartAction(partIdOrSku: string): Promise<boolea
 
 // ─── 2. CARİ HESAPLAR (CLOUD KV) ──────────────────────────────────────────────
 export async function getCloudAccountsAction(): Promise<AccountRecord[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<AccountRecord[]>(ACCOUNTS_CLOUD_KEY, INITIAL_CLOUD_ACCOUNTS);
     if (!Array.isArray(list) || list.length === 0) {
@@ -311,6 +384,7 @@ export async function getCloudAccountsAction(): Promise<AccountRecord[]> {
 }
 
 export async function saveCloudAccountsAction(accounts: AccountRecord[]): Promise<boolean> {
+  await requireActionAdmin();
   try {
     if (!Array.isArray(accounts)) return false;
     await writeCloudJson(ACCOUNTS_CLOUD_KEY, accounts);
@@ -321,6 +395,7 @@ export async function saveCloudAccountsAction(accounts: AccountRecord[]): Promis
 }
 
 export async function upsertCloudAccountAction(account: AccountRecord): Promise<AccountRecord[]> {
+  await requireActionSession();
   try {
     const current = await getCloudAccountsAction();
     const existsIdx = current.findIndex((a) => {
@@ -347,6 +422,7 @@ export async function adjustCloudAccountBalanceAction(
   accountId: string,
   delta: number
 ): Promise<AccountRecord | null> {
+  await requireActionSession();
   try {
     const current = await getCloudAccountsAction();
     const cleanId = (accountId || "").trim().toLowerCase();
@@ -376,6 +452,7 @@ export async function adjustCloudAccountBalanceAction(
 }
 
 export async function deleteCloudAccountAction(accountId: string): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudAccountsAction();
     const next = current.filter((a) => a.id !== accountId && a.code !== accountId);
@@ -388,6 +465,7 @@ export async function deleteCloudAccountAction(accountId: string): Promise<boole
 
 // ─── 3. STOK HAREKET GEÇMİŞİ (CLOUD KV) ───────────────────────────────────────
 export async function getCloudTransactionsAction(): Promise<TransactionHistoryItem[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<TransactionHistoryItem[]>(
       TRANSACTIONS_CLOUD_KEY,
@@ -405,6 +483,7 @@ export async function getCloudTransactionsAction(): Promise<TransactionHistoryIt
 export async function appendCloudTransactionAction(
   item: TransactionHistoryItem
 ): Promise<TransactionHistoryItem[]> {
+  await requireActionSession();
   try {
     const current = await getCloudTransactionsAction();
     const next = [item, ...current.filter((t) => t.id !== item.id)].slice(0, 200);
@@ -442,6 +521,7 @@ const INITIAL_CLOUD_CASH_MOVEMENTS: CashMovementRecord[] = [
 ];
 
 export async function getCloudCashMovementsAction(): Promise<CashMovementRecord[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<CashMovementRecord[]>(CASH_MOVEMENTS_CLOUD_KEY, INITIAL_CLOUD_CASH_MOVEMENTS);
     if (!Array.isArray(list)) return INITIAL_CLOUD_CASH_MOVEMENTS;
@@ -452,6 +532,7 @@ export async function getCloudCashMovementsAction(): Promise<CashMovementRecord[
 }
 
 export async function appendCloudCashMovementAction(movement: CashMovementRecord): Promise<CashMovementRecord[]> {
+  await requireActionSession();
   try {
     const current = await getCloudCashMovementsAction();
     const next = [movement, ...current.filter((m) => m.id !== movement.id)].slice(0, 500);
@@ -462,7 +543,16 @@ export async function appendCloudCashMovementAction(movement: CashMovementRecord
   }
 }
 
-export async function deleteCloudCashMovementAction(id: string): Promise<boolean> {
+export async function deleteCloudCashMovementAction(id: string, deletePin?: string): Promise<boolean> {
+  const session = await requireActionSession();
+  if (session.role !== "admin") {
+    const sec = await readSecuritySettingsRaw();
+    const expectedPin = (sec?.deletePin || "5858").trim();
+    const providedPin = String(deletePin || "").trim();
+    if (!providedPin || providedPin !== expectedPin) {
+      return false;
+    }
+  }
   try {
     const current = await getCloudCashMovementsAction();
     const next = current.filter((m) => m.id !== id);
@@ -475,6 +565,7 @@ export async function deleteCloudCashMovementAction(id: string): Promise<boolean
 
 // ─── 5. CARİ HAREKET EKSTRESİ (LEDGER TRANSACTIONS - CLOUD KV) ─────────────────
 export async function getCloudLedgerTransactionsAction(accountId?: string): Promise<LedgerTransactionRecord[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<LedgerTransactionRecord[]>(LEDGER_TRANSACTIONS_CLOUD_KEY, []);
     if (!Array.isArray(list)) return [];
@@ -488,6 +579,7 @@ export async function getCloudLedgerTransactionsAction(accountId?: string): Prom
 }
 
 export async function appendCloudLedgerTransactionAction(tx: LedgerTransactionRecord): Promise<LedgerTransactionRecord[]> {
+  await requireActionSession();
   try {
     const current = await getCloudLedgerTransactionsAction();
     const next = [tx, ...current.filter((t) => t.id !== tx.id)].slice(0, 2000);
@@ -502,6 +594,7 @@ export async function deleteCloudLedgerTransactionAction(
   accountIdOrTxId: string,
   maybeTxId?: string
 ): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudLedgerTransactionsAction();
     const next = current.filter((t) => {
@@ -518,6 +611,7 @@ export async function deleteCloudLedgerTransactionAction(
 }
 
 export async function clearCloudLedgerTransactionsAction(accountId: string): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudLedgerTransactionsAction();
     const next = current.filter((t) => t.accountId !== accountId);
@@ -530,6 +624,7 @@ export async function clearCloudLedgerTransactionsAction(accountId: string): Pro
 
 // ─── 6. SİLİNEN CARİLER (DELETED ACCOUNTS - CLOUD KV) ─────────────────────────
 export async function getCloudDeletedAccountsAction(): Promise<any[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<any[]>(DELETED_ACCOUNTS_CLOUD_KEY, []);
     return Array.isArray(list) ? list : [];
@@ -539,6 +634,7 @@ export async function getCloudDeletedAccountsAction(): Promise<any[]> {
 }
 
 export async function appendCloudDeletedAccountAction(record: any): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudDeletedAccountsAction();
     const next = [record, ...current.filter((r) => r.id !== record.id)].slice(0, 200);
@@ -550,6 +646,7 @@ export async function appendCloudDeletedAccountAction(record: any): Promise<bool
 }
 
 export async function removeCloudDeletedAccountAction(accountId: string): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudDeletedAccountsAction();
     const next = current.filter((r) => r.id !== accountId && r.code !== accountId);
@@ -565,6 +662,7 @@ const SUBMITTED_AUDITS_CLOUD_KEY = "submitted_audits_v1.json";
 const AUDIT_STATE_CLOUD_KEY = "audit_state_v1.json";
 
 export async function getCloudSubmittedAuditsAction(): Promise<any[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<any[]>(SUBMITTED_AUDITS_CLOUD_KEY, []);
     return Array.isArray(list) ? list : [];
@@ -574,6 +672,7 @@ export async function getCloudSubmittedAuditsAction(): Promise<any[]> {
 }
 
 export async function saveCloudSubmittedAuditsAction(audits: any[]): Promise<boolean> {
+  await requireActionAdmin();
   try {
     await writeCloudJson(SUBMITTED_AUDITS_CLOUD_KEY, Array.isArray(audits) ? audits : []);
     return true;
@@ -583,6 +682,7 @@ export async function saveCloudSubmittedAuditsAction(audits: any[]): Promise<boo
 }
 
 export async function appendCloudSubmittedAuditAction(record: any): Promise<any[]> {
+  await requireActionSession();
   try {
     const current = await getCloudSubmittedAuditsAction();
     const next = [record, ...current.filter((r) => r.id !== record.id)].slice(0, 100);
@@ -594,6 +694,7 @@ export async function appendCloudSubmittedAuditAction(record: any): Promise<any[
 }
 
 export async function clearCloudSubmittedAuditsAction(): Promise<boolean> {
+  await requireActionAdmin();
   try {
     await writeCloudJson(SUBMITTED_AUDITS_CLOUD_KEY, []);
     return true;
@@ -617,6 +718,7 @@ export interface CloudAuditState {
 }
 
 export async function getCloudAuditStateAction(): Promise<CloudAuditState> {
+  await requireActionSession();
   try {
     const state = await readCloudJson<CloudAuditState>(AUDIT_STATE_CLOUD_KEY, {
       isActive: false,
@@ -629,9 +731,14 @@ export async function getCloudAuditStateAction(): Promise<CloudAuditState> {
 }
 
 export async function saveCloudAuditStateAction(patch: Partial<CloudAuditState>): Promise<CloudAuditState> {
+  const session = await requireActionSession();
+  const safePatch: Partial<CloudAuditState> =
+    session.role === "admin"
+      ? patch
+      : { rejectionNotice: patch.rejectionNotice ?? null };
   try {
     const current = await getCloudAuditStateAction();
-    const next: CloudAuditState = { ...current, ...patch };
+    const next: CloudAuditState = { ...current, ...safePatch };
     await writeCloudJson(AUDIT_STATE_CLOUD_KEY, next);
     return next;
   } catch {
@@ -650,6 +757,7 @@ export interface CloudBranchStocks {
 }
 
 export async function getCloudBranchStocksAction(): Promise<CloudBranchStocks> {
+  await requireActionSession();
   try {
     const data = await readCloudJson<CloudBranchStocks>(BRANCH_STOCKS_CLOUD_KEY, {
       center: {},
@@ -674,6 +782,7 @@ export async function saveCloudBranchStocksAction(stocks: {
   yedpa?: Record<string, number>;
   sali_cuma?: Record<string, number>;
 }): Promise<CloudBranchStocks> {
+  await requireActionSession();
   try {
     const current = await getCloudBranchStocksAction();
     const next: CloudBranchStocks = {
@@ -690,8 +799,6 @@ export async function saveCloudBranchStocksAction(stocks: {
 }
 
 // ─── 9. GÜVENLİK AYARLARI (SİLME PIN & 2FA - CLOUD KV) ──────────────────────────
-const SECURITY_SETTINGS_CLOUD_KEY = "security_settings_v1.json";
-
 export interface CloudSecuritySettings {
   deletePin: string;
   twoFactorEnabled: boolean;
@@ -700,29 +807,27 @@ export interface CloudSecuritySettings {
 }
 
 export async function getCloudSecuritySettingsAction(): Promise<CloudSecuritySettings> {
-  try {
-    const data = await readCloudJson<CloudSecuritySettings>(SECURITY_SETTINGS_CLOUD_KEY, {
-      deletePin: "5858",
-      twoFactorEnabled: false,
-    });
-    return data && typeof data === "object" ? data : { deletePin: "5858", twoFactorEnabled: false };
-  } catch {
-    return { deletePin: "5858", twoFactorEnabled: false };
-  }
+  await requireActionAdmin();
+  const data = await readSecuritySettingsRaw();
+  // 2FA gizli anahtarı Server Action üzerinden istemciye hiçbir zaman düz metin dönmez
+  return {
+    deletePin: data.deletePin || "5858",
+    twoFactorEnabled: Boolean(data.twoFactorEnabled),
+    updatedAt: data.updatedAt,
+  };
 }
 
 export async function saveCloudSecuritySettingsAction(
   patch: Partial<CloudSecuritySettings>
 ): Promise<CloudSecuritySettings> {
+  await requireActionAdmin();
   try {
-    const current = await getCloudSecuritySettingsAction();
-    const next: CloudSecuritySettings = {
-      ...current,
-      ...patch,
-      updatedAt: new Date().toISOString(),
+    const next = await writeSecuritySettingsRaw(patch);
+    return {
+      deletePin: next.deletePin || "5858",
+      twoFactorEnabled: Boolean(next.twoFactorEnabled),
+      updatedAt: next.updatedAt,
     };
-    await writeCloudJson(SECURITY_SETTINGS_CLOUD_KEY, next);
-    return next;
   } catch {
     return { deletePin: "5858", twoFactorEnabled: false };
   }
@@ -747,6 +852,7 @@ export interface AdminLoginLog {
 }
 
 export async function getCloudAdminLoginLogsAction(): Promise<AdminLoginLog[]> {
+  await requireActionAdmin();
   try {
     const list = await readCloudJson<AdminLoginLog[]>(ADMIN_LOGIN_LOGS_CLOUD_KEY, []);
     return Array.isArray(list) ? list : [];
@@ -756,6 +862,7 @@ export async function getCloudAdminLoginLogsAction(): Promise<AdminLoginLog[]> {
 }
 
 export async function appendCloudAdminLoginLogAction(log: AdminLoginLog): Promise<AdminLoginLog[]> {
+  await requireActionAdmin();
   try {
     const current = await getCloudAdminLoginLogsAction();
     // Son 100 yönetici giriş kaydını sakla (JSON aşırı şişmesin)
@@ -768,6 +875,7 @@ export async function appendCloudAdminLoginLogAction(log: AdminLoginLog): Promis
 }
 
 export async function deleteCloudAdminLoginLogAction(id: string): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudAdminLoginLogsAction();
     const next = current.filter((l) => l.id !== id);
@@ -779,6 +887,7 @@ export async function deleteCloudAdminLoginLogAction(id: string): Promise<boolea
 }
 
 export async function clearCloudAdminLoginLogsAction(): Promise<boolean> {
+  await requireActionAdmin();
   try {
     await writeCloudJson(ADMIN_LOGIN_LOGS_CLOUD_KEY, []);
     return true;
@@ -841,6 +950,7 @@ export interface ReturnRecord {
 }
 
 export async function getReturnPortalSettingsAction(): Promise<ReturnPortalSettings> {
+  await requireActionSession();
   try {
     const saved = await readCloudJson<Partial<ReturnPortalSettings>>(
       RETURN_PORTAL_SETTINGS_KEY,
@@ -874,6 +984,7 @@ export async function getReturnPortalSettingsAction(): Promise<ReturnPortalSetti
 export async function saveReturnPortalSettingsAction(
   settings: ReturnPortalSettings
 ): Promise<ReturnPortalSettings> {
+  await requireActionAdmin();
   const clean: ReturnPortalSettings = {
     portalEnabled: Boolean(settings.portalEnabled),
     allowReturnRequest: Boolean(settings.allowReturnRequest),
@@ -887,6 +998,7 @@ export async function saveReturnPortalSettingsAction(
 }
 
 export async function getCloudReturnsAction(): Promise<ReturnRecord[]> {
+  await requireActionSession();
   try {
     const list = await readCloudJson<ReturnRecord[]>(RETURNS_CLOUD_KEY, []);
     return Array.isArray(list) ? list : [];
@@ -896,6 +1008,7 @@ export async function getCloudReturnsAction(): Promise<ReturnRecord[]> {
 }
 
 export async function appendCloudReturnAction(rec: ReturnRecord): Promise<ReturnRecord[]> {
+  await requireActionSession();
   try {
     const current = await getCloudReturnsAction();
     const next = [rec, ...current.filter((r) => r.id !== rec.id)].slice(0, 500);
@@ -911,6 +1024,7 @@ export async function updateCloudReturnStatusAction(
   status: ReturnRecord["status"],
   patch?: { adminNote?: string; condition?: ReturnRecord["condition"] }
 ): Promise<ReturnRecord[]> {
+  await requireActionAdmin();
   try {
     const current = await getCloudReturnsAction();
     const next = current.map((r) =>
@@ -932,6 +1046,7 @@ export async function updateCloudReturnStatusAction(
 }
 
 export async function deleteCloudReturnAction(id: string): Promise<boolean> {
+  await requireActionAdmin();
   try {
     const current = await getCloudReturnsAction();
     await writeCloudJson(
@@ -969,6 +1084,7 @@ const DEFAULT_MAINTENANCE_SETTINGS: MaintenanceSettings = {
 };
 
 export async function getMaintenanceSettingsAction(): Promise<MaintenanceSettings> {
+  await requireActionAdmin();
   try {
     const saved = await readCloudJson<Partial<MaintenanceSettings>>(MAINTENANCE_CLOUD_KEY, {});
     return {
@@ -995,6 +1111,7 @@ export async function getMaintenanceSettingsAction(): Promise<MaintenanceSetting
 export async function saveMaintenanceSettingsAction(
   settings: Partial<MaintenanceSettings>
 ): Promise<MaintenanceSettings> {
+  await requireActionAdmin();
   const current = await getMaintenanceSettingsAction();
   const next: MaintenanceSettings = {
     enabled: typeof settings.enabled === "boolean" ? settings.enabled : current.enabled,

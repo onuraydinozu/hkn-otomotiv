@@ -9,7 +9,7 @@ import {
 } from "@/lib/auth/session";
 import { cookieOpts, getClientIp } from "@/lib/auth/request";
 import { verifyTotp } from "@/lib/auth/totp";
-import { getCloudSecuritySettingsAction, appendCloudAdminLoginLogAction } from "@/app/actions/cloudStore";
+import { readSecuritySettingsRaw, appendAdminLoginLogRaw } from "@/lib/server/security-store";
 import { readAllUsersRaw } from "@/lib/server/users-store";
 import { setDisplayCookies } from "@/lib/auth/display-cookies";
 
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
         { status: 429 }
       );
     }
-    const sec = await getCloudSecuritySettingsAction();
+    const sec = await readSecuritySettingsRaw();
     if (!sec?.twoFactorEnabled || !sec?.twoFactorSecret) {
       const token = await signSession({ ...pending, totpOk: true }, PENDING_MAX_AGE);
       const res = NextResponse.json({ success: true });
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
     const now = new Date();
     const status = photo ? "SUCCESS" : "PHOTO_BYPASSED";
     try {
-      await appendCloudAdminLoginLogAction({
+      await appendAdminLoginLogRaw({
         id: `adm-log-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
         userId: user.id,
         fullName: user.fullName,

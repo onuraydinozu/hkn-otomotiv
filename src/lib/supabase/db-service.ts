@@ -865,7 +865,51 @@ export async function createPartInDb(part: {
   );
 
   if (existingLocal) {
-    const updatedStock = (existingLocal.available_stock || existingLocal.stock_quantity || 0) + initQty;
+    const curLocalStock = Number(existingLocal.available_stock ?? existingLocal.stock_quantity ?? 0);
+    const updatedStock = Math.max(0, curLocalStock + initQty);
+    const prevLocations =
+      existingLocal.locations && existingLocal.locations.length > 0 ? existingLocal.locations : [];
+    const targetShelf = cleanShelf || prevLocations[0]?.location_code || "GENEL";
+
+    let nextLocations: PartWithInventory["locations"];
+    if (prevLocations.length === 0) {
+      nextLocations = [
+        {
+          location_id: existingLocal.location_id || `loc-${Date.now()}`,
+          location_code: targetShelf,
+          quantity: updatedStock,
+          status: "AVAILABLE" as const,
+        },
+      ];
+    } else {
+      const shelfIdx = prevLocations.findIndex(
+        (l) => (l.location_code || "").trim().toUpperCase() === targetShelf
+      );
+      if (shelfIdx >= 0) {
+        nextLocations = prevLocations.map((l, idx) =>
+          idx === shelfIdx
+            ? {
+                ...l,
+                quantity:
+                  prevLocations.length === 1
+                    ? updatedStock
+                    : Math.max(0, (Number(l.quantity) || 0) + initQty),
+              }
+            : l
+        );
+      } else {
+        nextLocations = [
+          ...prevLocations,
+          {
+            location_id: `loc-${targetShelf.toLowerCase()}`,
+            location_code: targetShelf,
+            quantity: Math.max(0, initQty),
+            status: "AVAILABLE" as const,
+          },
+        ];
+      }
+    }
+
     const updatedPart: PartWithInventory = {
       ...existingLocal,
       sale_price: salePrice > 0 ? salePrice : existingLocal.sale_price,
@@ -874,19 +918,32 @@ export async function createPartInDb(part: {
       total_stock: updatedStock,
       available_stock: updatedStock,
       updated_at: new Date().toISOString(),
-      locations: [
-        {
-          location_id: existingLocal.location_id || `loc-${Date.now()}`,
-          location_code: cleanShelf || existingLocal.locations?.[0]?.location_code || "GENEL",
-          quantity: updatedStock,
-          status: "AVAILABLE" as const,
-        },
-      ],
+      locations: nextLocations,
     };
 
     const nextList = currentCached.map((p) => (p.id === existingLocal.id ? updatedPart : p));
     savePartsToLocalCache(nextList);
-    postCloudSyncApi("parts", "upsert", updatedPart, () => upsertCloudPartAction(updatedPart)).catch(() => {});
+
+    // Eski önbellek değerini buluta upsert etmek yerine sunucuda atomik delta (adjustStock) uygula
+    const adjustPayload = {
+      partId: existingLocal.id,
+      sku: existingLocal.sku || existingLocal.hkn_sku || cleanSku,
+      oem_number: existingLocal.oem_number || cleanOem,
+      delta: initQty,
+      shelf_code: targetShelf,
+      sale_price: salePrice > 0 ? salePrice : undefined,
+    };
+    postCloudSyncApi("parts", "adjustStock", adjustPayload, () =>
+      adjustCloudPartStockAction(adjustPayload)
+    )
+      .then((res) => {
+        const srvPart = res?.data;
+        if (srvPart && srvPart.id) {
+          const latestLocal = getStoredPartsCache() || nextList;
+          savePartsToLocalCache(latestLocal.map((p) => (p.id === srvPart.id ? srvPart : p)));
+        }
+      })
+      .catch(() => {});
 
     if (initQty > 0) {
       const txItem: TransactionHistoryItem = {

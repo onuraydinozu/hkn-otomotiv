@@ -8,7 +8,7 @@ import {
   signSession,
 } from "@/lib/auth/session";
 import { cookieOpts, getClientIp } from "@/lib/auth/request";
-import { getCloudSecuritySettingsAction } from "@/app/actions/cloudStore";
+import { readSecuritySettingsRaw } from "@/lib/server/security-store";
 import { setDisplayCookies } from "@/lib/auth/display-cookies";
 
 export const dynamic = "force-dynamic";
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
   if (user.role === "admin") {
     let requires2fa = false;
     try {
-      const sec = await getCloudSecuritySettingsAction();
+      const sec = await readSecuritySettingsRaw();
       requires2fa = Boolean(sec?.twoFactorEnabled && sec?.twoFactorSecret);
     } catch {}
 

@@ -81,11 +81,39 @@ if (typeof window !== "undefined") {
 }
 
 /**
- * Girilen şifrenin doğruluğunu kontrol eder.
+ * Girilen şifrenin doğruluğunu kontrol eder (yerel önbellek).
  */
 export function verifyDeleteSecurityPin(inputPin: string): boolean {
   const currentPin = getDeleteSecurityPin();
   return inputPin.trim() === currentPin;
+}
+
+/**
+ * Farklı cihaz ve personel oturumlarında güncel yönetici PIN kodunu
+ * PIN değerini istemciye sızdırmadan doğrudan sunucu (Cloud KV) üzerinden doğrular.
+ */
+export async function verifyDeleteSecurityPinServer(inputPin: string): Promise<boolean> {
+  const clean = (inputPin || "").trim();
+  if (!clean) return false;
+  if (typeof window === "undefined") return verifyDeleteSecurityPin(clean);
+  try {
+    const res = await fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "security_settings",
+        action: "verifyPin",
+        payload: { pin: clean },
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (typeof json?.valid === "boolean") {
+        return json.valid;
+      }
+    }
+  } catch {}
+  return verifyDeleteSecurityPin(clean);
 }
 
 

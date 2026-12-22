@@ -651,21 +651,27 @@ export async function savePasswordResetRequest(
     channel.close();
   } catch {}
 
-  // Bulut KV'ye hemen gönder ve yanıtı bekle
+  // Bulut KV'ye hemen gönder ve sunucunun ürettiği güvenli kriptografik ID'yi yerel önbelleğe yaz
   if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/cloud-sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "password_reset", action: "request", payload: newReq }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.data) {
-          return json.data;
-        }
-      }
-    } catch {}
+    const res = await fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "password_reset", action: "request", payload: newReq }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      try {
+        localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(existing));
+      } catch {}
+      throw new Error(json?.error || "Şifre sıfırlama talebi iletilemedi.");
+    }
+    if (json?.data) {
+      const serverReq: PasswordResetRequest = json.data;
+      try {
+        localStorage.setItem(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify([serverReq, ...filtered]));
+      } catch {}
+      return serverReq;
+    }
   }
 
   return newReq;
@@ -901,19 +907,27 @@ export async function saveAccountRegistrationRequest(
     channel.close();
   } catch {}
 
-  // Bulut KV'ye hemen gönder ve bekle
+  // Bulut KV'ye hemen gönder ve sunucunun ürettiği kriptografik ID'yi yerel önbelleğe kaydet
   if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/cloud-sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "account_registration", action: "request", payload: newReq }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.data) return json.data;
-      }
-    } catch {}
+    const res = await fetch("/api/cloud-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "account_registration", action: "request", payload: newReq }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      try {
+        localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify(existing));
+      } catch {}
+      throw new Error(json?.error || "Hesap başvurusu iletilemedi.");
+    }
+    if (json?.data) {
+      const serverReq: AccountRegistrationRequest = json.data;
+      try {
+        localStorage.setItem(ACCOUNT_REGISTRATION_REQUESTS_KEY, JSON.stringify([serverReq, ...filtered]));
+      } catch {}
+      return serverReq;
+    }
   }
 
   return newReq;

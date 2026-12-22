@@ -3,12 +3,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { readCloudJson, writeCloudJson } from "@/lib/cloud-kv";
 import { getMergedAttendanceRecords, type DeviceLockItem } from "./attendance";
+import { requireActionAdmin } from "@/lib/auth/server-action";
 
 const ATTENDANCE_CLOUD_KEY = "attendance_v1.json";
 const DEVICE_LOCKS_CLOUD_KEY = "device_locks_v1.json";
 
 export async function removeDeviceLock(staffName: string) {
   try {
+    await requireActionAdmin();
     const clean = (staffName || "").trim();
     if (!clean) return { success: false, error: "Personel adı belirtilmedi." };
 
@@ -33,6 +35,7 @@ export async function removeDeviceLock(staffName: string) {
 
 export async function forceRebindDevice(staffName: string, newDeviceId: string) {
   try {
+    await requireActionAdmin();
     const clean = (staffName || "").trim();
     if (!clean || !newDeviceId) return { success: false, error: "Eksik bilgi." };
 
@@ -64,6 +67,7 @@ export async function forceRebindDevice(staffName: string, newDeviceId: string) 
 
 export async function getAllDeviceLocks() {
   try {
+    await requireActionAdmin();
     const cloudLocks = await readCloudJson<DeviceLockItem[]>(DEVICE_LOCKS_CLOUD_KEY, []);
     const map = new Map<string, DeviceLockItem>();
     for (const item of cloudLocks) {
@@ -79,6 +83,7 @@ export async function getAllDeviceLocks() {
 
 export async function resetAttendanceToday(staffName: string) {
   try {
+    await requireActionAdmin();
     const clean = (staffName || "").trim();
     if (!clean) return { success: false, error: "Personel adı belirtilmedi." };
 

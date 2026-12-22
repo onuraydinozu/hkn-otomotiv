@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getCloudUsersAction,
@@ -35,8 +36,6 @@ import {
   saveCloudAuditStateAction,
   getCloudBranchStocksAction,
   saveCloudBranchStocksAction,
-  getCloudSecuritySettingsAction,
-  saveCloudSecuritySettingsAction,
   getCloudAdminLoginLogsAction,
   deleteCloudAdminLoginLogAction,
   clearCloudAdminLoginLogsAction,
@@ -65,9 +64,63 @@ import { writeCloudJson, readCloudJson } from "@/lib/cloud-kv";
 import { getRequestSession } from "@/lib/auth/request";
 import { hashPassword, isHashedPassword } from "@/lib/auth/password";
 import { setUserPasswordByMatch, addUserIfMissing, syncUsers, readAllUsersRaw } from "@/lib/server/users-store";
+import { readSecuritySettingsRaw, writeSecuritySettingsRaw } from "@/lib/server/security-store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+// Bellek içi IP hız sınırlayıcıları (Brute-force, spam ve kuyruk taşması koruması)
+const publicAuthRateMap = new Map<string, { count: number; resetAt: number }>();
+const pinFailRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(req: NextRequest): string {
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) return xff.split(",")[0].trim();
+  return req.headers.get("x-real-ip") || "unknown";
+}
+
+function checkRateLimit(
+  store: Map<string, { count: number; resetAt: number }>,
+  key: string,
+  maxReq: number,
+  windowMs: number
+): boolean {
+  const now = Date.now();
+  if (store.size > 300) {
+    store.forEach((v, k) => {
+      if (now > v.resetAt) store.delete(k);
+    });
+  }
+  const entry = store.get(key);
+  if (!entry || now > entry.resetAt) {
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxReq) return false;
+  entry.count += 1;
+  return true;
+}
+
+function recordPinFailure(ip: string): void {
+  const now = Date.now();
+  const windowMs = 15 * 60_000;
+  const entry = pinFailRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    pinFailRateMap.set(ip, { count: 1, resetAt: now + windowMs });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function isPinLockedOut(ip: string): boolean {
+  const entry = pinFailRateMap.get(ip);
+  if (!entry) return false;
+  if (Date.now() > entry.resetAt) {
+    pinFailRateMap.delete(ip);
+    return false;
+  }
+  return entry.count >= 5;
+}
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -75,9 +128,18 @@ export async function GET(req: NextRequest) {
   const session = await getRequestSession(req);
 
   try {
-    // 1. Şifre sıfırlama ve hesap başvuru sorguları: oturumsuz ise yalnızca kendi requestId'sini sorgulayabilir
+    // 1. Şifre sıfırlama ve hesap başvuru sorguları: oturumsuz ise yalnızca sunucu üretimi kriptografik requestId ile sorgulayabilir
     if (type === "password_reset") {
       const requestId = searchParams.get("requestId");
+      if (!session || session.role !== "admin") {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(publicAuthRateMap, `get-pwd:${ip}`, 30, 60_000)) {
+          return NextResponse.json({ success: false, error: "Çok fazla sorgu gönderildi." }, { status: 429 });
+        }
+        if (!requestId || requestId.trim().length < 20) {
+          return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
+        }
+      }
       const raw = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
       const clean = raw.filter(
         (r) =>
@@ -88,16 +150,29 @@ export async function GET(req: NextRequest) {
       const sanitized = clean.map((r) => ({ ...r, password: "" }));
       if (requestId) {
         const item = sanitized.find((r) => r.id === requestId);
+        if (item && (!session || session.role !== "admin")) {
+          const allUsers = await readAllUsersRaw();
+          const targetUser = allUsers.find((u) => u.id === item.userId);
+          if (targetUser?.role === "admin") {
+            return NextResponse.json({ success: true, data: [] });
+          }
+        }
         return NextResponse.json({ success: true, data: item ? [item] : [] });
-      }
-      if (!session || session.role !== "admin") {
-        return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
       }
       return NextResponse.json({ success: true, data: sanitized });
     }
 
     if (type === "account_registration") {
       const requestId = searchParams.get("requestId");
+      if (!session || session.role !== "admin") {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(publicAuthRateMap, `get-reg:${ip}`, 30, 60_000)) {
+          return NextResponse.json({ success: false, error: "Çok fazla sorgu gönderildi." }, { status: 429 });
+        }
+        if (!requestId || requestId.trim().length < 20) {
+          return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
+        }
+      }
       const raw = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
       const clean = raw.filter(
         (r) =>
@@ -109,9 +184,6 @@ export async function GET(req: NextRequest) {
       if (requestId) {
         const item = sanitized.find((r) => r.id === requestId);
         return NextResponse.json({ success: true, data: item ? [item] : [] });
-      }
-      if (!session || session.role !== "admin") {
-        return NextResponse.json({ success: false, error: "Yetkisiz erişim" }, { status: 401 });
       }
       return NextResponse.json({ success: true, data: sanitized });
     }
@@ -205,7 +277,7 @@ export async function GET(req: NextRequest) {
       if (session.role !== "admin") {
         return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
       }
-      const data = await getCloudSecuritySettingsAction();
+      const data = await readSecuritySettingsRaw();
       // 2FA gizli anahtarını istemciye maskeleyerek ilet
       return NextResponse.json({
         success: true,
@@ -249,8 +321,15 @@ export async function POST(req: NextRequest) {
     const { type, action, payload } = body || {};
     const session = await getRequestSession(req);
 
-    // ── HALKA AÇIK İZİNLİ EYLEMLER (Giriş öncesi işlemler) ──
+    // ── HALKA AÇIK İZİNLİ EYLEMLER (Giriş öncesi işlemler — Hız Sınırlı & Doğrulamalı) ──
     if (type === "password_reset" && action === "lookup" && payload?.identifier) {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(publicAuthRateMap, `lookup:${ip}`, 12, 60_000)) {
+        return NextResponse.json(
+          { success: false, error: "Çok fazla deneme yaptınız. Lütfen 1 dakika sonra tekrar deneyin." },
+          { status: 429 }
+        );
+      }
       const clean = String(payload.identifier || "").trim().toLowerCase();
       const inputPhone = clean.replace(/\D/g, "");
       if (!clean) {
@@ -270,6 +349,15 @@ export async function POST(req: NextRequest) {
       if (!found) {
         return NextResponse.json({ success: true, data: null });
       }
+      if (found.role === "admin") {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Yönetici hesaplarının parolası güvenlik gereği halka açık ekrandan sıfırlanamaz.",
+          },
+          { status: 403 }
+        );
+      }
       return NextResponse.json({
         success: true,
         data: {
@@ -284,34 +372,159 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "password_reset" && action === "request" && payload) {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(publicAuthRateMap, `pwd-req:${ip}`, 8, 60_000)) {
+        return NextResponse.json(
+          { success: false, error: "Çok fazla talep gönderildi. Lütfen biraz bekleyin." },
+          { status: 429 }
+        );
+      }
+      const allUsers = await readAllUsersRaw();
+      const targetUser = allUsers.find(
+        (u) =>
+          (payload.userId && u.id === String(payload.userId)) ||
+          (payload.userEmail &&
+            (u.email || "").trim().toLowerCase() === String(payload.userEmail).trim().toLowerCase())
+      );
+      if (!targetUser) {
+        return NextResponse.json({ success: false, error: "Kullanıcı hesabı bulunamadı." }, { status: 404 });
+      }
+      if (targetUser.role === "admin") {
+        return NextResponse.json(
+          { success: false, error: "Yönetici şifreleri bu ekrandan sıfırlanamaz." },
+          { status: 403 }
+        );
+      }
+      if (targetUser.is_suspended) {
+        return NextResponse.json({ success: false, error: "Bu hesap askıya alınmıştır." }, { status: 403 });
+      }
+
       const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
-      const filtered = currentList.filter((r: any) => r.userId !== payload.userId);
+      const filtered = currentList.filter((r: any) => r.userId !== targetUser.id);
       const newReq = {
-        ...payload,
-        id: payload.id || `pwd-reset-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        id: `pwd-reset-${crypto.randomBytes(16).toString("hex")}`,
+        userId: targetUser.id,
+        userFullName: targetUser.fullName,
+        userEmail: targetUser.email,
+        userRoleName: targetUser.roleName || "Personel",
+        userPhone: String(payload.userPhone || targetUser.phone || "").trim().slice(0, 30),
+        note: String(payload.note || "Şifre sıfırlama talebi").trim().slice(0, 300),
         status: "PENDING",
         requestedAt: new Date().toISOString(),
       };
-      const updated = [newReq, ...filtered];
+      const updated = [newReq, ...filtered].slice(0, 100);
       await writeCloudJson("password_reset_requests.json", updated);
       return NextResponse.json({ success: true, data: newReq });
     }
 
+    if (type === "password_reset" && (action === "verifyPin" || action === "resetWithPin") && payload) {
+      const ip = getClientIp(req);
+      if (isPinLockedOut(ip)) {
+        return NextResponse.json(
+          { success: false, error: "Çok fazla hatalı PIN denemesi! Güvenlik için 15 dakika kilitlendi." },
+          { status: 429 }
+        );
+      }
+      const allUsers = await readAllUsersRaw();
+      const targetUser = allUsers.find(
+        (u) =>
+          (payload.userId && u.id === String(payload.userId)) ||
+          (payload.identifier &&
+            ((u.email || "").trim().toLowerCase() === String(payload.identifier).trim().toLowerCase() ||
+              (u.fullName || "").trim().toLowerCase() === String(payload.identifier).trim().toLowerCase()))
+      );
+      if (!targetUser || targetUser.is_suspended) {
+        return NextResponse.json({ success: false, error: "Geçerli bir personel hesabı seçilmedi." }, { status: 400 });
+      }
+      if (targetUser.role === "admin") {
+        return NextResponse.json(
+          { success: false, error: "Yönetici hesaplarının şifresi PIN ile sıfırlanamaz." },
+          { status: 403 }
+        );
+      }
+      const sec = await readSecuritySettingsRaw();
+      const expectedPin = (sec?.deletePin || "5858").trim();
+      const providedPin = String(payload.pin || "").trim();
+      if (!providedPin || providedPin !== expectedPin) {
+        recordPinFailure(ip);
+        return NextResponse.json(
+          { success: false, valid: false, error: "Girdiğiniz Plaza Güvenlik PIN kodu hatalı!" },
+          { status: 403 }
+        );
+      }
+      if (action === "verifyPin") {
+        return NextResponse.json({ success: true, valid: true });
+      }
+      const newPw = String(payload.newPassword || "").trim();
+      if (newPw.length < 2 || newPw.length > 128) {
+        return NextResponse.json(
+          { success: false, error: "Yeni şifre en az 2, en fazla 128 karakter olmalıdır." },
+          { status: 400 }
+        );
+      }
+      await setUserPasswordByMatch(
+        { userId: targetUser.id, email: targetUser.email, fullName: targetUser.fullName },
+        newPw
+      );
+      const currentList = (await readCloudJson<any[]>("password_reset_requests.json", [])) || [];
+      const cleaned = currentList.filter((r: any) => r.userId !== targetUser.id);
+      if (cleaned.length !== currentList.length) {
+        await writeCloudJson("password_reset_requests.json", cleaned);
+      }
+      return NextResponse.json({ success: true });
+    }
+
     if (type === "account_registration" && action === "request" && payload) {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(publicAuthRateMap, `reg-req:${ip}`, 8, 60_000)) {
+        return NextResponse.json(
+          { success: false, error: "Çok fazla başvuru gönderildi. Lütfen biraz bekleyin." },
+          { status: 429 }
+        );
+      }
+      const cleanUsername = String(payload.username || "").trim();
+      const cleanFullName = String(payload.fullName || "").trim();
+      const rawPw = typeof payload.password === "string" ? payload.password.trim() : "";
+      if (!cleanUsername || !cleanFullName || rawPw.length < 2) {
+        return NextResponse.json(
+          { success: false, error: "Ad soyad, kullanıcı adı ve şifre zorunludur." },
+          { status: 400 }
+        );
+      }
+      const allUsers = await readAllUsersRaw();
+      const duplicateUser = allUsers.some(
+        (u) => (u.email || "").trim().toLowerCase() === cleanUsername.toLowerCase()
+      );
+      if (duplicateUser) {
+        return NextResponse.json(
+          { success: false, error: "Bu kullanıcı adı sistemde zaten kayıtlı. Farklı bir kullanıcı adı seçin." },
+          { status: 409 }
+        );
+      }
+
       const currentList = (await readCloudJson<any[]>("account_registration_requests.json", [])) || [];
       const filtered = currentList.filter(
-        (r: any) => !(r.username === payload.username && (r.status === "PENDING" || r.status === "REJECTED"))
+        (r: any) =>
+          !(
+            String(r.username || "").toLowerCase() === cleanUsername.toLowerCase() &&
+            (r.status === "PENDING" || r.status === "REJECTED")
+          )
       );
-      const rawPw = typeof payload.password === "string" ? payload.password.trim() : "";
-      const hashedPw = !rawPw ? "" : isHashedPassword(rawPw) ? rawPw : hashPassword(rawPw);
+      const hashedPw = isHashedPassword(rawPw) ? rawPw : hashPassword(rawPw);
       const newReq = {
-        ...payload,
+        id: `acc-req-${crypto.randomBytes(16).toString("hex")}`,
+        companyName: String(payload.companyName || "HKN Otomotiv").trim().slice(0, 120),
+        department: String(payload.department || "").trim().slice(0, 80),
+        fullName: cleanFullName.slice(0, 120),
+        phone: String(payload.phone || "").trim().slice(0, 30),
+        username: cleanUsername.slice(0, 80),
+        email: String(payload.email || cleanUsername).trim().slice(0, 120),
         password: hashedPw,
-        id: payload.id || `reg-req-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        note: String(payload.note || "").trim().slice(0, 300),
         status: "PENDING",
         requestedAt: new Date().toISOString(),
       };
-      const updated = [newReq, ...filtered];
+      const updated = [newReq, ...filtered].slice(0, 100);
       await writeCloudJson("account_registration_requests.json", updated);
       return NextResponse.json({ success: true, data: { ...newReq, password: "" } });
     }
@@ -341,12 +554,30 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "security_settings") {
+      // Oturumlu tüm personel/yönetici cihazları PIN kodunu ifşa etmeden sunucuda doğrulayabilir
+      if (action === "verifyPin") {
+        const sec = await readSecuritySettingsRaw();
+        const expectedPin = (sec?.deletePin || "5858").trim();
+        const providedPin = String(payload?.pin || "").trim();
+        return NextResponse.json({
+          success: true,
+          valid: Boolean(providedPin) && providedPin === expectedPin,
+        });
+      }
       if (session.role !== "admin") {
         return NextResponse.json({ success: false, error: "Yönetici yetkisi gerekli" }, { status: 403 });
       }
       if (action === "save" && payload) {
-        const data = await saveCloudSecuritySettingsAction(payload);
-        return NextResponse.json({ success: true, data });
+        const saved = await writeSecuritySettingsRaw(payload);
+        return NextResponse.json({
+          success: true,
+          data: {
+            deletePin: saved.deletePin,
+            twoFactorEnabled: Boolean(saved.twoFactorEnabled),
+            hasTwoFactorSecret: Boolean(saved.twoFactorSecret),
+            updatedAt: saved.updatedAt,
+          },
+        });
       }
     }
 
@@ -580,16 +811,19 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
       if (action === "delete" && (payload?.id || typeof payload === "string")) {
+        const providedPin = String(payload?.deletePin || "").trim();
         if (session.role !== "admin") {
-          const sec = await getCloudSecuritySettingsAction();
+          const sec = await readSecuritySettingsRaw();
           const expectedPin = (sec?.deletePin || "5858").trim();
-          const providedPin = String(payload?.deletePin || "").trim();
           if (!providedPin || providedPin !== expectedPin) {
             return NextResponse.json({ success: false, error: "Geçersiz güvenlik PIN kodu" }, { status: 403 });
           }
         }
         const id = payload?.id || payload;
-        await deleteCloudCashMovementAction(id);
+        const ok = await deleteCloudCashMovementAction(id, providedPin);
+        if (!ok) {
+          return NextResponse.json({ success: false, error: "Kasa hareketi silinemedi" }, { status: 403 });
+        }
         return NextResponse.json({ success: true });
       }
       if (action === "saveAll" && Array.isArray(payload)) {

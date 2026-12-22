@@ -15,7 +15,7 @@ import {
   DeletedCashMovementLog,
 } from "@/lib/cash-service";
 import { getAccounts, AccountRecord } from "@/lib/supabase/db-service";
-import { verifyDeleteSecurityPin } from "@/lib/security-service";
+import { verifyDeleteSecurityPinServer } from "@/lib/security-service";
 import { getActiveUserName } from "@/lib/audit-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -279,31 +279,36 @@ export default function StaffCashDeskPage() {
     setDeletePinError("");
   };
 
-  const handleDeleteMovementSubmit = (e: React.FormEvent) => {
+  const handleDeleteMovementSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deleteTargetMovement) return;
 
-    if (!verifyDeleteSecurityPin(deletePinInput)) {
+    const pinOk = await verifyDeleteSecurityPinServer(deletePinInput);
+    if (!pinOk) {
       setDeletePinError("Hatalı Güvenlik PIN Kodu! Lütfen tekrar deneyin.");
       return;
     }
 
     const activeUser = getActiveUserName();
-    const success = deleteCashMovement(deleteTargetMovement.id, activeUser, deletePinInput);
+    const success = await deleteCashMovement(deleteTargetMovement.id, activeUser, deletePinInput);
     if (success) {
-      showToast("Kasa hareketi başarıyla silindi ve geçmişe kaydedildi.");
+      showToast("Kasa hareketi başarıyla silindi ve bağlı cari bakiyesi güncellendi.");
       setDeleteTargetMovement(null);
       setDeletePinInput("");
       setDeletePinError("");
       refreshMovements();
+      loadAccounts();
+    } else {
+      setDeletePinError("Kasa hareketi silinemedi. Lütfen PIN kodunu ve bağlantınızı kontrol edin.");
     }
   };
 
-  const handleRestoreMovement = (id: string, title: string) => {
-    const restored = restoreDeletedCashMovement(id);
+  const handleRestoreMovement = async (id: string, title: string) => {
+    const restored = await restoreDeletedCashMovement(id);
     if (restored) {
       showToast(`"${title}" kasa hareketi başarıyla geri yüklendi.`);
       refreshMovements();
+      loadAccounts();
     }
   };
 

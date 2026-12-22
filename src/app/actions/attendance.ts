@@ -2,8 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
 import { readCloudJson, writeCloudJson } from "@/lib/cloud-kv";
+import { requireActionSession, requireActionAdmin } from "@/lib/auth/server-action";
 
 const ATTENDANCE_CLOUD_KEY = "attendance_v1.json";
 const DEVICE_LOCKS_CLOUD_KEY = "device_locks_v1.json";
@@ -138,6 +138,7 @@ function mergeAttendanceRecords(...lists: AttendanceRecordItem[][]): AttendanceR
 }
 
 export async function getMergedAttendanceRecords(): Promise<AttendanceRecordItem[]> {
+  await requireActionSession();
   const cloudRecords = await readCloudJson<AttendanceRecordItem[]>(
     ATTENDANCE_CLOUD_KEY,
     INITIAL_ATTENDANCE_RECORDS
@@ -148,6 +149,7 @@ export async function getMergedAttendanceRecords(): Promise<AttendanceRecordItem
 export async function syncAttendanceRecordsAction(
   clientRecords: AttendanceRecordItem[]
 ): Promise<AttendanceRecordItem[]> {
+  await requireActionAdmin();
   const current = await getMergedAttendanceRecords();
   const merged = mergeAttendanceRecords(current, clientRecords);
   await writeCloudJson(ATTENDANCE_CLOUD_KEY, merged);
@@ -162,23 +164,15 @@ export async function processQRScan(
   longitude: number | null = null,
   clientStaffName?: string
 ) {
-  let rawUserCookie: string | undefined;
-  try {
-    const cookieStore = await cookies();
-    rawUserCookie = cookieStore.get("hkn_user")?.value;
-  } catch {}
-
-  const rawStaffName =
-    clientStaffName && clientStaffName.trim()
-      ? clientStaffName.trim()
-      : rawUserCookie
-      ? decodeURIComponent(rawUserCookie).trim()
-      : null;
-
-  if (!rawStaffName) {
+  const session = await requireActionSession().catch(() => null);
+  if (!session) {
     return { success: false, error: "Oturum açılmamış (Lütfen giriş yapın)." };
   }
-  const staffName = rawStaffName;
+
+  const staffName =
+    session.role === "admin" && clientStaffName && clientStaffName.trim()
+      ? clientStaffName.trim()
+      : session.name.trim();
 
   if (qrCode !== "HKN-STORE-GATE-1") {
     return { success: false, error: "Geçersiz QR Kod! Yanlış bir yeri okuttunuz." };
@@ -426,6 +420,7 @@ export async function getAttendanceHistory(days = 365) {
 
 export async function deleteAttendanceRecord(recordId: string) {
   try {
+    await requireActionAdmin();
     const allRecords = await getMergedAttendanceRecords();
     const target = allRecords.find((r) => r.id === recordId);
     const nextList = allRecords.filter((r) => r.id !== recordId);

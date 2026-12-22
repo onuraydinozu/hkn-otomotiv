@@ -234,8 +234,8 @@ export default function RequestAccountPage() {
         "Hesap açılış talebiniz şirket yöneticisinin paneline anlık bildirim olarak gönderildi.",
         "success"
       );
-    } catch {
-      setError("Başvuru iletilirken bir hata oluştu. Lütfen tekrar deneyiniz.");
+    } catch (err: any) {
+      setError(err?.message || "Başvuru iletilirken bir hata oluştu. Lütfen tekrar deneyiniz.");
     } finally {
       setLoading(false);
     }

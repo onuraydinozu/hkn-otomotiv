@@ -21,7 +21,7 @@ import {
 } from "@/lib/app-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { verifyDeleteSecurityPin } from "@/lib/security-service";
+import { verifyDeleteSecurityPinServer } from "@/lib/security-service";
 import { saveDeletedUser, getDeletedUsersLog, restoreDeletedUser, getActiveUserName, DeletedUserLog } from "@/lib/audit-service";
 import {
   UserPlus,
@@ -328,7 +328,7 @@ export default function AdminUsersPage() {
   const handleDeleteUserConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deleteTargetUser) return;
-    if (!verifyDeleteSecurityPin(deleteUserPinInput)) {
+    if (!(await verifyDeleteSecurityPinServer(deleteUserPinInput))) {
       setDeleteUserPinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli silme şifresini giriniz (Varsayılan: 5858).");
       return;
     }

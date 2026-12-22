@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  getReturnPortalSettingsAction,
-  getCloudReturnsAction,
-  appendCloudReturnAction,
-  ReturnRecord,
-} from "@/app/actions/cloudStore";
+  readReturnPortalSettingsRaw,
+  readReturnsRaw,
+  appendReturnRaw,
+} from "@/lib/server/security-store";
+import type { ReturnRecord } from "@/app/actions/cloudStore";
 import { sendPushToAdmins } from "@/lib/push-service";
 
 // Basit bellek içi rate-limit (IP başına dakikada 15 istek)
@@ -55,7 +55,7 @@ function projectPublicReturn(r: ReturnRecord) {
 
 export async function GET(request: NextRequest) {
   try {
-    const settings = await getReturnPortalSettingsAction();
+    const settings = await readReturnPortalSettingsRaw();
     const { searchParams } = new URL(request.url);
     const mode = searchParams.get("mode");
 
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const all = await getCloudReturnsAction();
+    const all = await readReturnsRaw();
     const qUpper = query.toUpperCase();
     const qPhone = normalizePhone(query);
 
@@ -126,7 +126,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const settings = await getReturnPortalSettingsAction();
+    const settings = await readReturnPortalSettingsRaw();
     if (!settings.portalEnabled || !settings.allowReturnRequest) {
       return NextResponse.json(
         { success: false, error: "Müşteri iade talebi oluşturma şu anda yönetici tarafından kapatılmıştır." },
@@ -189,7 +189,7 @@ export async function POST(request: NextRequest) {
         .slice(0, 3);
     }
 
-    const existingReturns = await getCloudReturnsAction();
+    const existingReturns = await readReturnsRaw();
     const existingCodes = new Set(
       existingReturns.map((r) => (r.trackingCode || "").toUpperCase()).filter(Boolean)
     );
@@ -231,7 +231,7 @@ export async function POST(request: NextRequest) {
       updatedAt: nowIso,
     };
 
-    await appendCloudReturnAction(record);
+    await appendReturnRaw(record);
 
     // Yönetici cihazlarına anlık mobil/tarayıcı push bildirimi gönder (hata olursa talebi engelleme)
     sendPushToAdmins({

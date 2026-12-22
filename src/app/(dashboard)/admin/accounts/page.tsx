@@ -30,7 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { exportToExcel, printDocument, shareAccountStatementWhatsApp } from "@/lib/export-utils";
-import { verifyDeleteSecurityPin } from "@/lib/security-service";
+import { verifyDeleteSecurityPinServer } from "@/lib/security-service";
 import {
   Users,
   Search,
@@ -384,12 +384,11 @@ export default function AdminAccountsPage() {
     setPaymentDesc("");
   };
 
-  // 3. Bakiye Düşme İşlemi
+  // 3. Bakiye Düşme İşlemi (recordBalanceDeduction hem cari bakiyeyi atomik düşer, hem kasaya ve 5 yıllık ekstreye işler)
   const handleDeductBalanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deductModalAccount || deductAmount === "" || deductAmount <= 0) return;
 
-    await deductAccountBalance(deductModalAccount.id, deductAmount);
     await recordBalanceDeduction({
       accountId: deductModalAccount.id,
       accountName: deductModalAccount.name,
@@ -398,21 +397,6 @@ export default function AdminAccountsPage() {
     });
 
     const newBal = deductModalAccount.balance - deductAmount;
-
-    appendCustomLedgerTransaction({
-      id: `tx-deduct-${Date.now()}`,
-      accountId: deductModalAccount.id,
-      date: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }),
-      time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
-      type: "BAKIYE_DUSUMU",
-      title: `Bakiye Düşümü (${deductReason})`,
-      description: deductDesc || `${deductReason} kapsamında düşülen bakiye`,
-      documentNo: `BD-${Date.now().toString().slice(-6)}`,
-      debit: 0,
-      credit: deductAmount,
-      balanceAfter: newBal,
-      paymentMethod: "HAVALE",
-    });
 
     setAccounts((prev) =>
       prev.map((item) =>
@@ -488,7 +472,7 @@ export default function AdminAccountsPage() {
       return;
     }
 
-    if (!verifyDeleteSecurityPin(deleteTxPin)) {
+    if (!(await verifyDeleteSecurityPinServer(deleteTxPin))) {
       setDeleteTxPinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli şifreyi giriniz (Varsayılan: 5858).");
       return;
     }
@@ -541,7 +525,7 @@ export default function AdminAccountsPage() {
       return;
     }
 
-    if (!verifyDeleteSecurityPin(deleteAccountPin)) {
+    if (!(await verifyDeleteSecurityPinServer(deleteAccountPin))) {
       setDeleteAccountPinError("Hatalı Silme Güvenlik Şifresi! Lütfen geçerli şifreyi giriniz (Varsayılan: 5858).");
       return;
     }

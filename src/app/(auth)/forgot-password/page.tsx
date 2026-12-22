@@ -250,8 +250,8 @@ export default function ForgotPasswordPage() {
           );
         }
       }
-    } catch {
-      setError("Kullanıcı sorgulama sırasında hata oluştu. Lütfen tekrar deneyiniz.");
+    } catch (err: any) {
+      setError(err?.message || "Kullanıcı sorgulama sırasında hata oluştu. Lütfen tekrar deneyiniz.");
     } finally {
       setLoading(false);
     }
@@ -280,8 +280,8 @@ export default function ForgotPasswordPage() {
         `Şifre sıfırlama talebiniz HKN yöneticilerine iletildi. Onay bekleniyor...`,
         "info"
       );
-    } catch {
-      setError("Talep iletilirken bir hata oluştu.");
+    } catch (err: any) {
+      setError(err?.message || "Talep iletilirken bir hata oluştu.");
     } finally {
       setLoading(false);
     }
@@ -297,8 +297,8 @@ export default function ForgotPasswordPage() {
     setError(null);
   };
 
-  // ── 4. PLAZA GÜVENLİK PIN'İ İLE ANINDA DOĞRULAMA (ALTERNATİF) ──
-  const handleVerifyPlazaPin = (e: React.FormEvent) => {
+  // ── 4. PLAZA GÜVENLİK PIN'İ İLE ANINDA DOĞRULAMA (SUNUCU TARAFLI & HIZ SINIRLI) ──
+  const handleVerifyPlazaPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -307,21 +307,47 @@ export default function ForgotPasswordPage() {
       setError("Lütfen Kurumsal Plaza Güvenlik PIN kodunu giriniz.");
       return;
     }
-
-    if (!verifyDeleteSecurityPin(cleanPin) && cleanPin !== DEFAULT_DELETE_PIN && cleanPin !== "58") {
-      setError("Girdiğiniz Plaza Güvenlik PIN kodu hatalı! Lütfen geçerli PIN kodunu giriniz.");
+    if (!matchedUser) {
+      setError("Lütfen önce şifresi sıfırlanacak personel hesabını doğrulayınız.");
+      setViewMode("IDENTIFY");
       return;
     }
 
-    setIsPinValidated(true);
-    showHud(
-      "YETKİ DOĞRULANDI",
-      "Kurumsal PIN onaylandı. Yeni şifrenizi belirleyebilirsiniz.",
-      "success"
-    );
+    setLoading(true);
+    try {
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "password_reset",
+          action: "verifyPin",
+          payload: {
+            userId: matchedUser.id,
+            identifier: matchedUser.email,
+            pin: cleanPin,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.valid) {
+        setError(json?.error || "Girdiğiniz Plaza Güvenlik PIN kodu hatalı! Lütfen geçerli PIN kodunu giriniz.");
+        return;
+      }
+
+      setIsPinValidated(true);
+      showHud(
+        "YETKİ DOĞRULANDI",
+        "Kurumsal PIN onaylandı. Yeni şifrenizi belirleyebilirsiniz.",
+        "success"
+      );
+    } catch {
+      setError("Sunucu doğrulaması sırasında bağlantı hatası oluştu.");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // ── 5. YENİ ŞİFREYİ KAYDET (PIN DOĞRULANDIKTAN SONRA) ──
+  // ── 5. YENİ ŞİFREYİ KAYDET (SUNUCUDA PIN İLE ATOMİK GÜNCELLEME) ──
   const handleSaveNewPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -346,11 +372,28 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      await updateSystemUser({ ...matchedUser, password: pass });
+      const res = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "password_reset",
+          action: "resetWithPin",
+          payload: {
+            userId: matchedUser.id,
+            pin: enteredPin.trim(),
+            newPassword: pass,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setError(json?.error || "Yeni şifre kaydedilemedi. Lütfen tekrar deneyiniz.");
+        setLoading(false);
+        return;
+      }
 
-      // Varsa açık bekleyen talebi de onaylandı yap
       if (activeRequest) {
-        cancelPasswordResetRequest(activeRequest.id);
+        setActiveRequest(null);
       }
 
       showHud(
