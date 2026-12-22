@@ -109,13 +109,16 @@ export default function StaffAttendancePage() {
   useEffect(() => {
     const checkSuspension = () => {
       if (currentUser) {
-        const systemUsers = JSON.parse(localStorage.getItem("hkn_system_users") || "[]");
-        const activeUser = systemUsers.find((u: any) => u.fullName === currentUser);
-        
-        if (activeUser && activeUser.is_suspended) {
-          setStatus("ERROR");
-          setMessage("Hesabınız yöneticiniz tarafından askıya alınmıştır. İşlem yapamazsınız.");
-        }
+        try {
+          const systemUsers = JSON.parse(localStorage.getItem("hkn_system_users") || "[]");
+          const activeUser = Array.isArray(systemUsers)
+            ? systemUsers.find((u: any) => u.fullName === currentUser)
+            : null;
+          if (activeUser && activeUser.is_suspended) {
+            setStatus("ERROR");
+            setMessage("Hesabınız yöneticiniz tarafından askıya alınmıştır. İşlem yapamazsınız.");
+          }
+        } catch {}
       }
     };
     if (status === "SCANNING_QR") {
