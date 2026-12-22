@@ -216,15 +216,19 @@ export default function StaffBlindAuditPage() {
   const handleSendToAdmin = async () => {
     if (auditList.length === 0) return;
 
-    // LocalStorage ve Bulut (Cloud KV) kaydı oluştur
-    const existing = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
     const newRecord = {
       id: `audit-${Date.now()}`,
       date: new Date().toISOString(),
       shelf: selectedShelf,
       items: auditList,
     };
-    localStorage.setItem("hkn_submitted_audits", JSON.stringify([newRecord, ...existing]));
+
+    // LocalStorage ve Bulut (Cloud KV) kaydı oluştur
+    try {
+      const existing = JSON.parse(localStorage.getItem("hkn_submitted_audits") || "[]");
+      const safeExisting = Array.isArray(existing) ? existing : [];
+      localStorage.setItem("hkn_submitted_audits", JSON.stringify([newRecord, ...safeExisting].slice(0, 50)));
+    } catch {}
 
     // Buluta (Cloud KV) anında gönder — Yönetici Mac / diğer cihazlarda anında görünsün
     try {
