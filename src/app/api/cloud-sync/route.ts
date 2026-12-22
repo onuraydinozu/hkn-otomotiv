@@ -695,7 +695,21 @@ export async function POST(req: NextRequest) {
 
     if (type === "returns") {
       if (action === "append" && payload) {
-        const data = await appendCloudReturnAction(payload);
+        const partName = String(payload.partName || "").trim();
+        const qty = Number(payload.quantity);
+        if (!partName || !Number.isFinite(qty) || qty <= 0) {
+          return NextResponse.json(
+            { success: false, error: "Geçersiz iade kaydı (parça adı ve adet zorunlu)." },
+            { status: 400 }
+          );
+        }
+        const data = await appendCloudReturnAction({
+          ...payload,
+          id: String(payload.id || `ret-${Date.now()}`),
+          partName: partName.slice(0, 160),
+          quantity: Math.round(qty),
+          createdBy: payload.createdBy || session.name || session.email,
+        });
         return NextResponse.json({ success: true, data });
       }
       if (action === "updateStatus" && payload?.id && payload?.status) {

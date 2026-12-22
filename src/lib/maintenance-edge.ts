@@ -95,6 +95,9 @@ export async function getEdgeMaintenanceSettings(): Promise<EdgeMaintenanceConfi
       `AWS4-HMAC-SHA256 Credential=${R2_ACCESS_KEY_ID}/${credentialScope}, ` +
       `SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+
     const res = await fetch(url.toString(), {
       method: "GET",
       headers: {
@@ -103,8 +106,10 @@ export async function getEdgeMaintenanceSettings(): Promise<EdgeMaintenanceConfi
         "x-amz-date": amzDate,
         Authorization: authHeader,
       },
+      signal: controller.signal,
       cache: "no-store",
     });
+    clearTimeout(timer);
 
     let data: EdgeMaintenanceConfig | null = null;
     if (res.ok) {
@@ -126,6 +131,7 @@ export async function getEdgeMaintenanceSettings(): Promise<EdgeMaintenanceConfi
     globalCache.__hknEdgeMaintenance = { data, fetchedAt: nowMs };
     return evaluateMaintenance(data);
   } catch {
+    globalCache.__hknEdgeMaintenance = { data: null, fetchedAt: nowMs };
     return null;
   }
 }
